@@ -132,7 +132,7 @@ internal object WorkbookWriter {
         contentTypes.append("""<Default Extension="xml" ContentType="application/xml"/>""")
         contentTypes.append("""<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
         parts.forEach { part ->
-            contentTypes.append("""<Override PartName="/""").append(part)
+            contentTypes.append("""<Override PartName="/""").append(part).append("\"")
                 .append(""" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""")
         }
         contentTypes.append("""<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""")
@@ -176,9 +176,9 @@ internal object WorkbookWriter {
         if (plan.rightToLeft) sheet.append(""" rightToLeft="1"""")
         sheet.append(""" workbookViewId="0">""")
         if (headerRow > 0) {
-            sheet.append("""<pane ySplit=""").append(headerRow)
-                .append(""" topLeftCell="A""").append(headerRow + 1)
-                .append("""" activePane="bottomLeft" state="frozen"/>""")
+            sheet.append("<pane ySplit=\"").append(headerRow)
+                .append("\" topLeftCell=\"A").append(headerRow + 1)
+                .append("\" activePane=\"bottomLeft\" state=\"frozen\"/>")
         }
         sheet.append("</sheetView></sheetViews>")
 
