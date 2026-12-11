@@ -128,9 +128,10 @@ object ReconcileReport {
             summary.append("@ الفترة: ").append(Dates.printed(statement.periodFrom))
                 .append(" - ").append(Dates.printed(statement.periodTo)).append('\n')
         }
-        summary.append("@ الملفان: ").append(bankName).append(" مقابل ").append(ledgerName).append('\n')
-        summary.append("@ الطريقة: مطابقة في الكود على المبلغ بالهللة والاتجاه نفسه داخل ±")
-            .append(result.windowDays).append(" أيام، والوصف يرجّح بين المرشحين فقط\n")
+        summary.append("@ الكشف: ").append(bankName).append('\n')
+        summary.append("@ الأستاذ: ").append(ledgerName).append('\n')
+        summary.append("@ الطريقة: مطابقة في الكود على المبلغ والاتجاه داخل ±")
+            .append(result.windowDays).append(" أيام\n")
         summary.append("البند,المبلغ\n")
         summary.append("==كشف الحساب: ${statement.rows.size} حركة\n")
         summary.append(row("رصيد الافتتاح", show(statement.openingBalance)) + "\n")

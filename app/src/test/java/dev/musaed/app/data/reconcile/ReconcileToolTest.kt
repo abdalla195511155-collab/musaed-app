@@ -51,6 +51,8 @@ class ReconcileToolTest {
         // the bands, so every amount on the sheet is a number the sheet can total.
         assertTrue(text, text.contains("@ الحساب:"))
         assertTrue(text, text.contains("@ الطريقة: مطابقة في الكود"))
+        assertTrue(text, text.contains("@ الكشف: statement-september-2026.pdf"))
+        assertTrue(text, text.contains("@ الأستاذ: gl-september-2026.xlsx"))
         assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
         assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
         assertTrue(text, text.contains("==المطابقة: 267 زوج مطابق"))
