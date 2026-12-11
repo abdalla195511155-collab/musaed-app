@@ -1,0 +1,116 @@
+package dev.musaed.app.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.test.core.app.ApplicationProvider
+import dev.musaed.app.data.composer.AddOnComponent
+import dev.musaed.app.data.composer.ComponentSkill
+import dev.musaed.app.data.extensions.ComponentKind
+import dev.musaed.app.ui.composer.AddOnComponentsScreen
+import dev.musaed.app.ui.composer.AddOnSkillsScreen
+import dev.musaed.app.ui.composer.ComposerAddMenuSheet
+import dev.musaed.app.ui.theme.MusaedTheme
+import java.io.File
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Renders the composer add-on screens and saves a PNG of each. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "ar-rSA-ldrtl-w411dp-h891dp-xxhdpi", application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ComposerScreensShotTest {
+
+    private val finance = AddOnComponent(
+        id = "c1",
+        name = "المالية",
+        description = "تقارير وميزانيات وتوقعات من anthropics/knowledge-work-plugins",
+        source = "anthropics/knowledge-work-plugins",
+        kind = ComponentKind.PLUGIN,
+        enabled = true,
+        verified = true,
+        version = "1.2.0",
+        commit = "6f8ce9f",
+        skills = listOf(
+            ComponentSkill("c1/s1", "budget", "ميزانية ربع سنوية", "skills/budget/SKILL.md"),
+            ComponentSkill("c1/s2", "forecast", "توقعات التدفق النقدي", "skills/forecast/SKILL.md"),
+            ComponentSkill("c1/s3", "close-books", "إقفال الشهر", "skills/close-books/SKILL.md")
+        )
+    )
+
+    private val other = AddOnComponent(
+        id = "c2",
+        name = "مهارة مسودة",
+        description = "مهارة واحدة من ريبو تاني",
+        source = "owner/repo",
+        kind = ComponentKind.SKILL,
+        enabled = true,
+        verified = false,
+        skills = listOf(ComponentSkill("c2/s1", "outline", "مخطط مقال", "SKILL.md"))
+    )
+
+    private fun render(name: String, content: @Composable () -> Unit) {
+        ApplicationProvider.getApplicationContext<Application>()
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.setContent {
+            MusaedTheme(darkTheme = false) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    content()
+                }
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        val metrics = activity.resources.displayMetrics
+        val root: View = activity.window.decorView
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY)
+        )
+        root.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+        shadowOf(Looper.getMainLooper()).idle()
+        val bitmap = Bitmap.createBitmap(metrics.widthPixels, metrics.heightPixels, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        val dir = File("/downloads").apply { mkdirs() }
+        File(dir, "shot-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun plusSheet() = render("composer-plus-sheet") {
+        ComposerAddMenuSheet(onDismiss = {}, onAttachFiles = {}, onAddOns = {})
+    }
+
+    @Test
+    fun addOnsList() = render("composer-addons-list") {
+        AddOnComponentsScreen(
+            components = listOf(finance, other),
+            onBack = {},
+            onOpenComponent = {},
+            onManage = {}
+        )
+    }
+
+    @Test
+    fun addOnSkills() = render("composer-addon-skills") {
+        AddOnSkillsScreen(
+            component = finance,
+            selectedSkillId = "c1/s2",
+            onBack = {},
+            onSelect = { _, _ -> },
+            onManage = {}
+        )
+    }
+}
