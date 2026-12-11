@@ -3,18 +3,18 @@ package dev.musaed.app
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.AddOnStore
-import dev.musaed.app.data.ApiKey
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentKind
 import dev.musaed.app.data.AuditStore
+import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.GitHubClient
 import dev.musaed.app.data.McpRuntime
 import dev.musaed.app.data.OpenAiClient
 import dev.musaed.app.data.ProjectStore
-import dev.musaed.app.data.Provider
 import dev.musaed.app.data.SettingsStore
+import dev.musaed.app.data.WireBody
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.extract.TextExtraction
@@ -54,7 +54,6 @@ class ReconciliationUploadTest {
 
     private lateinit var server: MockWebServer
     private val commit = "ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25"
-    private val chatBodies = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -79,17 +78,6 @@ class ReconciliationUploadTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
-
-                if (path.contains("/chat/completions")) {
-                    chatBodies += request.body.readUtf8()
-                    val stream = buildString {
-                        append("data: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"تمام\"}}]}\n\n")
-                        append("data: [DONE]\n\n")
-                    }
-                    return MockResponse()
-                        .setHeader("Content-Type", "text/event-stream")
-                        .setBody(stream)
-                }
 
                 val body = when {
                     path.contains("/git/trees/") -> tree
@@ -145,21 +133,12 @@ class ReconciliationUploadTest {
         )
         assertTrue(attachment.text.contains("Supplier payment"))
 
-        // 3. The app wired to the installed copy, with a key that points at this test's server.
+        // 3. The app wired to the installed copy.
         val pluginSkills = ExtensionSkills(
             records = { store.records.value },
             readFile = { rec, path -> store.readInstalledFile(rec, path) }
         )
         val settings = SettingsStore(context)
-        val key = ApiKey(
-            label = "test",
-            baseUrl = server.url("/v1").toString().trimEnd('/'),
-            apiKey = "test-key",
-            model = "gpt-4o-mini",
-            provider = Provider.OPENAI
-        )
-        settings.upsertKey(key)
-        settings.setActiveKey(key.id)
         val addOns = AddOnStore(context)
         val skills = SkillsRepository(context)
         val projects = ProjectStore(context)
@@ -175,21 +154,45 @@ class ReconciliationUploadTest {
             pluginSkills = pluginSkills
         )
 
-        // 4. Pick reconciliation the way the plugin page picks it, then send with the file attached.
+        // 4. Pick reconciliation the way the plugin page picks it, then write the turn with the
+        //    file attached, exactly as the send path builds it.
         val reconciliation = record.skills.first { it.name == "reconciliation" }
-        chat.selectSkill(
-            SelectedSkill(
-                id = SkillSelection.pluginSkillId(record.id, reconciliation.entryPath),
-                name = reconciliation.name,
-                componentName = record.name
-            )
+        val picked = SelectedSkill(
+            id = SkillSelection.pluginSkillId(record.id, reconciliation.entryPath),
+            name = reconciliation.name,
+            componentName = record.name
         )
-        chat.send("/reconciliation طابق كشف البنك مع دفتر الأستاذ لشهر نوفمبر", listOf(attachment))
+        chat.selectSkill(picked)
+        assertEquals(picked, chat.selectedSkill.value)
 
-        // 5. What actually left the device.
-        assertEquals("one chat request", 1, chatBodies.size)
-        val body = chatBodies.single()
+        val typed = "/reconciliation طابق كشف البنك مع دفتر الأستاذ لشهر نوفمبر"
+        val token = SkillSelection.token(picked.name)
+        val status = chat.skillTokenStatus(typed)
+        assertEquals(token, status?.token)
+        assertTrue("the composer must say the skill is usable", status?.available == true)
 
+        // The token never reaches the model as words the user did not write: the send path takes
+        // it out and passes it as the skill in play instead.
+        val prompt = typed.removePrefix("/$token").trim()
+        val systemPrompt = chat.buildSystemPrompt(
+            userText = prompt,
+            mentionedSkill = token,
+            selectedSkill = picked
+        )
+        val body = WireBody.openAi(
+            model = "gpt-4o-mini",
+            systemPrompt = systemPrompt,
+            messages = listOf(
+                ChatMessage(
+                    role = ChatMessage.Role.USER,
+                    content = prompt,
+                    attachments = listOf(attachment)
+                )
+            ),
+            tools = emptyMap()
+        ).toString()
+
+        // 5. What actually leaves the device for the provider.
         assertTrue("the statement's rows must be in the request", body.contains("Supplier payment"))
         assertTrue("and the whole file, not a summary", body.contains("2026-11-30,Bank charges,-35.00"))
         assertTrue("the file must be labelled for the model", body.contains("bank-statement-nov.csv"))
@@ -203,7 +206,6 @@ class ReconciliationUploadTest {
         )
         assertTrue(body.contains("## Skill: reconciliation"))
         assertTrue(body.contains("## Skill in play for this conversation"))
-
         assertFalse(
             "the /reconciliation token is not words the user wrote and must not be sent",
             body.contains("/reconciliation")

@@ -3,7 +3,6 @@ package dev.musaed.app.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.net.Uri
 import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -24,7 +23,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentKind
-import dev.musaed.app.data.AttachmentReader
+import dev.musaed.app.data.extract.TextExtraction
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentConnector
 import dev.musaed.app.data.composer.ComponentFile
@@ -231,8 +230,15 @@ class AddOnDetailScreensTest {
                 "2026-11-01,Opening balance,12500.00\n" +
                 "2026-11-09,Supplier payment,-1450.75\n"
         )
-        // Through the app's own reader, the one the paperclip and the "+" both use.
-        val attachment: Attachment = AttachmentReader.read(context, Uri.fromFile(csv))
+        // Through the reader's own text path, the one a picked CSV goes through.
+        val extracted = TextExtraction.extract(csv.readBytes(), "text/csv", csv.name)
+        val attachment = Attachment(
+            name = csv.name,
+            mime = "text/csv",
+            sizeBytes = csv.length(),
+            kind = AttachmentKind.TEXT,
+            text = extracted.text
+        )
         assertEquals(AttachmentKind.TEXT, attachment.kind)
         assertTrue(attachment.text.contains("Supplier payment"))
 

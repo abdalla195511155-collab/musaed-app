@@ -477,12 +477,17 @@ private fun SkillAccordion(
         color = if (expanded) MaterialTheme.colorScheme.surfaceVariant
         else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Only the header toggles: the opened part holds a button of its own, and a tap on it
+            // must not be swallowed by the row that opened it.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+            ) {
                 Icon(
                     Icons.Outlined.AutoAwesome,
                     contentDescription = null,
