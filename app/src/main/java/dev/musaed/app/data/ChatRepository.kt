@@ -8,6 +8,9 @@ import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionSkills
+import dev.musaed.app.data.python.CodeRunner
+import dev.musaed.app.data.python.PythonRuntime
+import dev.musaed.app.data.python.PythonTool
 import dev.musaed.app.data.reconcile.ReconcileTool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +61,9 @@ class ChatRepository(
     /** How long a turn may run before it is asked to wrap up. Not a kill switch: see [send]. */
     private val turnBudgetMs: Long = TURN_BUDGET_MS,
     /** The clock the budget is measured on, so a test can compress three minutes into a millisecond. */
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** The Python behind run_python. A test passes a fake so no interpreter is needed. */
+    private val codeRunner: CodeRunner = PythonRuntime(context)
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -410,14 +415,20 @@ class ChatRepository(
             // where the list is built, not only where the call is made.
             ToolBridge.offered(found, settings.settings.value.toolPolicies)
         } + ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
-            (
-                SkillFiles.SERVER to listOf(
-                    SkillFiles.declaration,
-                    ArtifactWriter.declaration,
-                    ReconcileTool.declaration,
-                    PlanSteps.declaration
-                )
-                )
+            // The app's own tools are offered through the same block list as a connector's: a tool
+            // the user blocked is not offered at all, whichever side it comes from.
+            ToolBridge.offered(
+                mapOf(
+                    SkillFiles.SERVER to listOf(
+                        SkillFiles.declaration,
+                        ArtifactWriter.declaration,
+                        ReconcileTool.declaration,
+                        PlanSteps.declaration,
+                        PythonTool.declaration
+                    )
+                ),
+                settings.settings.value.toolPolicies
+            )
 
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
@@ -535,7 +546,9 @@ class ChatRepository(
                                 ToolCallEntry(
                                     connector = parsed?.server ?: use.name.substringBefore("__"),
                                     tool = parsed?.tool ?: use.name,
-                                    argumentsJson = use.argumentsJson.take(4000),
+                                    argumentsJson = use.argumentsJson.take(
+                                        if (parsed?.tool == PythonTool.TOOL) 20_000 else 4000
+                                    ),
                                     result = result.text.take(2000),
                                     isError = result.isError,
                                     decision = if (result.text.contains("declined")) "deny" else "allow",
@@ -692,7 +705,9 @@ class ChatRepository(
                 tool = call.tool,
                 argumentsJson = use.argumentsJson,
                 policyKey = key,
-                changeNote = ToolBridge.changeNote(tool)
+                changeNote = if (call.tool == PythonTool.TOOL) PythonTool.CHANGE_NOTE
+                else ToolBridge.changeNote(tool),
+                code = if (call.tool == PythonTool.TOOL) ApprovalPreview.code(use.argumentsJson) else ""
             )
             val allowed = try {
                 kotlinx.coroutines.withTimeoutOrNull(APPROVAL_TIMEOUT_MS) { gate.await() }
@@ -731,6 +746,18 @@ class ChatRepository(
             }
             if (call.tool == ReconcileTool.TOOL) {
                 return ReconcileTool.run(fileRecords, call.arguments.toString())
+            }
+            // Code execution runs on the phone, in the conversation's own run folder: the files
+            // are mounted, the output is capped, and what the script writes lands in Files.
+            if (call.tool == PythonTool.TOOL) {
+                return PythonTool.run(
+                    files = fileRecords,
+                    artifacts = artifacts,
+                    conversationId = _currentId.value,
+                    argumentsJson = call.arguments.toString(),
+                    runner = codeRunner,
+                    root = File(appContext.filesDir, "python")
+                )
             }
             return skills.readSkillFileTool(call.tool, call.arguments.toString())
         }
@@ -1053,5 +1080,7 @@ data class ToolApproval(
     val argumentsJson: String,
     val policyKey: String = "",
     /** What this call may change, in one honest line. Never a promise about the server's behaviour. */
-    val changeNote: String = ""
+    val changeNote: String = "",
+    /** The code a run_python call would execute, so the card can show it before the user agrees. */
+    val code: String = ""
 )

@@ -158,7 +158,10 @@ const val UNTRUSTED_CONTENT_RULE =
 const val DEFAULT_SYSTEM_PROMPT =
     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
         "Be concise and practical. Use the user's language (Arabic or English). " +
-        "When a skill below applies, follow its instructions."
+        "When a skill below applies, follow its instructions. " +
+        "Files the user attached are mounted for the run_python tool: work on them with code " +
+        "and print only what you need to decide the next step, instead of asking for the " +
+        "document's contents in the conversation."
 
 /** A chat turn as shown in the UI and sent to the model. */
 @Serializable

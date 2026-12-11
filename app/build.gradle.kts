@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.chaquo.python")
 }
 
 android {
@@ -20,6 +21,8 @@ android {
         versionCode = ciBuild?.let { 10_000 + it } ?: 48
         versionName = ciBuild?.let { "1.48.$it" } ?: "1.48.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildTypes {
@@ -118,4 +121,21 @@ tasks.withType<Test>().configureEach {
         "robolectric.dependency.dir",
         layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath
     )
+}
+
+/**
+ * The Python the run_python tool executes. CPython 3.12 with the packages a document job needs:
+ * openpyxl for workbooks, pdfplumber for PDFs, pandas/numpy for tables. Everything is built into
+ * the APK at build time, so the phone runs Python offline and never sends a document anywhere.
+ */
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        pip {
+            install("openpyxl==3.1.5")
+            install("pdfplumber==0.11.4")
+            install("pandas==2.1.3")
+            install("numpy==1.26.2")
+        }
+    }
 }

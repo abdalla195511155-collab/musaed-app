@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Turns a tool call's arguments into a short readable list for the approval card, so the user
@@ -24,6 +25,18 @@ object ApprovalPreview {
     private const val MAX_FIELDS = 8
     private const val MAX_VALUE = 140
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * The script a run_python call carries, as the card shows it. Code execution is the one call
+     * where the user has to see the actual thing that will run, not a one-line summary of it, so
+     * this keeps the line breaks and the first [maxChars] characters.
+     */
+    fun code(argumentsJson: String, maxChars: Int = 1600): String {
+        val root = runCatching { json.parseToJsonElement(argumentsJson) }.getOrNull() as? JsonObject
+            ?: return ""
+        val raw = (root["code"] as? JsonPrimitive)?.contentOrNull.orEmpty().trimEnd()
+        return if (raw.length <= maxChars) raw else raw.take(maxChars).trimEnd() + "\n..."
+    }
 
     fun preview(argumentsJson: String): Preview {
         val root = runCatching { json.parseToJsonElement(argumentsJson) }.getOrNull() as? JsonObject
