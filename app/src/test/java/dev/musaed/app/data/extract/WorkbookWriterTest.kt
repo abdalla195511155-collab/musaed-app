@@ -153,6 +153,37 @@ class WorkbookWriterTest {
     }
 
     @Test
+    fun `a sheet with no title block freezes its header and nothing else`() {
+        val xml = parts(
+            WorkbookWriter.write(
+                listOf(
+                    WorkbookWriter.Sheet(
+                        name = "مطابقات",
+                        columns = listOf(
+                            WorkbookWriter.Column("البيان", WorkbookWriter.Kind.TEXT),
+                            WorkbookWriter.Column("المبلغ", WorkbookWriter.Kind.MONEY)
+                        ),
+                        rows = listOf(
+                            WorkbookWriter.Row(listOf("شركة مشد", "572.00")),
+                            WorkbookWriter.Row(listOf("محطة النجاح", "-11,040.00"))
+                        )
+                    )
+                )
+            )
+        )
+        val sheet = xml.getValue("xl/worksheets/sheet1.xml")
+
+        // The header is row 1, so exactly one row is frozen and the first data row stays scrollable.
+        assertTrue("only the header row is frozen: $sheet", sheet.contains("ySplit=\"1\""))
+        assertTrue("the pane starts at the first data row", sheet.contains("topLeftCell=\"A2\""))
+        assertTrue("the header cell is in row 1", sheet.contains("<c r=\"A1\" s=\"4\""))
+        assertTrue(
+            "the used range covers the header and both data rows",
+            sheet.contains("<dimension ref=\"A1:B3\"/>")
+        )
+    }
+
+    @Test
     fun `column widths fit the content and are capped so amounts stay on screen`() {
         val xml = parts(workbook())
         val widths = Regex("""width="([0-9.]+)"""")

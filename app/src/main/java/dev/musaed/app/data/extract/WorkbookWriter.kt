@@ -181,7 +181,10 @@ internal object WorkbookWriter {
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
 
         val titleRows = plan.title.size
-        val headerRow = titleRows + 2 // one blank line between the title block and the header
+        // How many rows sit above the first data row: the title block, one blank line between it
+        // and the header, and the header itself. With no title block the header is row one, and
+        // counting the blank line anyway froze the first data row along with it.
+        val headerRow = if (titleRows > 0) titleRows + 2 else 1
         val totalRows = headerRow + 1 + plan.rows.size
         sheet.append("""<dimension ref="A1:""")
             .append(Cell.addressOf((totalRows - 1).coerceAtLeast(0), width - 1)).append(""""/>""")
