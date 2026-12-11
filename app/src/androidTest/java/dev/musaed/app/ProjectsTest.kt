@@ -47,7 +47,10 @@ class ProjectsTest : AppUiTest() {
         waitForText("إيه اللي في دماغك")
 
         step("back to the list")
-        back()
+        // "محادثة جديدة في المشروع" pops the whole stack back to the chat, so the project list is
+        // no longer underneath and a system back would finish the app instead of returning to it.
+        // Go back to the list the way a person does.
+        drawer("المشاريع")
         waitForText("مشروع الكتاب")
         step("delete it")
         tapDesc("حذف")
