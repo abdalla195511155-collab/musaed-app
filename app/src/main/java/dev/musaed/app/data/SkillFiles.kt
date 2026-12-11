@@ -20,7 +20,9 @@ object SkillFiles {
     val declaration = McpTool(
         name = TOOL,
         description = "Read one file that belongs to an installed skill, such as " +
-            "arabic-style/references/words.md. The path is relative to the skills folder.",
+            "arabic-style/references/words.md, or a file inside an imported component, " +
+            "written as component-name/path, such as finance/CONNECTORS.md. The path is " +
+            "relative to the skills folder.",
         inputSchema = """{"type":"object","properties":{"path":{"type":"string",""" +
             """"description":"path relative to the skills folder"}},"required":["path"]}""",
         readOnly = true

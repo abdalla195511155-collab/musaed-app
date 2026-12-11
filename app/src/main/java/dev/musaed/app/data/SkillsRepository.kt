@@ -1,6 +1,7 @@
 package dev.musaed.app.data
 
 import android.content.Context
+import dev.musaed.app.data.extensions.ExtensionSkills
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -21,7 +22,11 @@ import kotlinx.serialization.json.jsonPrimitive
  *  ---
  *  Instructions the model should follow...
  */
-class SkillsRepository(context: Context) {
+class SkillsRepository(
+    context: Context,
+    /** Skills an imported component brought, so a plugin's own reference files are reachable. */
+    private val plugins: ExtensionSkills = ExtensionSkills()
+) {
 
 
     private val appContext = context.applicationContext
@@ -110,7 +115,15 @@ class SkillsRepository(context: Context) {
             appContext.assets.open(assetPath).bufferedReader().use { it.readText() }
         }.getOrNull()
         if (bundled != null) return Result.success(bundled.take(SkillFiles.MAX_CHARS))
-        return Result.failure(IllegalStateException("مفيش ملف بالمسار ده جوه المهارات: $path"))
+        // A skill that came from an imported component keeps its files in that component's
+        // installed copy, so the same path is looked for there before saying it does not exist.
+        plugins.readNamedFile(path)?.let { return Result.success(it.take(SkillFiles.MAX_CHARS)) }
+        return Result.failure(
+            IllegalStateException(
+                "مفيش ملف بالمسار ده. المسار لازم يكون جوه مهارة متثبتة، أو " +
+                    "<اسم-المكوّن>/<المسار> لملف جوه مكوّن مستورد: $path"
+            )
+        )
     }
 
     /** Handles the model's call to read_skill_file. */
