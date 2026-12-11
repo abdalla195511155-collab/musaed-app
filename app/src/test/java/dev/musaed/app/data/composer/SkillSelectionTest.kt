@@ -125,6 +125,22 @@ class SkillSelectionTest {
     }
 
     @Test
+    fun `the body that reaches the prompt is the one that was picked`() {
+        val picked = SelectedSkill("addon:owner/two:تسوية", "تسوية", "two")
+        val addOns = listOf(
+            addOn("one", skills = listOf(AddOnSkill("تسوية", "", "نص الأول"))),
+            addOn("two", skills = listOf(AddOnSkill("تسوية", "", "نص التاني")))
+        )
+
+        val body = SkillResolution.body(picked, addOns) { _, _ -> null }!!
+        val block = SkillInPlay.block(picked, body)
+
+        assertTrue(block.contains("نص التاني"))
+        assertFalse(block.contains("نص الأول"))
+        assertTrue(block.contains("«two»"))
+    }
+
+    @Test
     fun `the prompt says the skill is in play and carries its body`() {
         val skill = SelectedSkill("addon:owner/tools:تسوية", "تسوية", "أدوات")
 
