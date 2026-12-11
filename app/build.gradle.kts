@@ -22,7 +22,11 @@ android {
         versionName = ciBuild?.let { "1.48.$it" } ?: "1.48.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,
+        // so the cost of shipping both can be measured instead of estimated. Nothing else about
+        // the build changes, and no ordinary build passes the property.
+        val arm64Only = providers.gradleProperty("arm64Only").isPresent
+        ndk { abiFilters += if (arm64Only) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
     }
 
     buildTypes {
