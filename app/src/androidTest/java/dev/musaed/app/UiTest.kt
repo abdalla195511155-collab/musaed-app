@@ -67,7 +67,7 @@ abstract class AppUiTest {
 
     protected fun settle() {
         if (manualClock) {
-            compose.mainClock.advanceTimeBy(500)
+            compose.mainClock.advanceTimeBy(800)
         } else {
             compose.waitForIdle()
         }
@@ -229,7 +229,10 @@ abstract class AppUiTest {
             block()
         } finally {
             compose.mainClock.advanceTimeBy(1_000)
-            compose.mainClock.autoAdvance = true
+            // Restore what the test asked for: a test running on the manual clock must not have
+            // auto-advance switched back on underneath it, or a pending animation keeps the main
+            // thread busy and Espresso.onIdle never returns.
+            compose.mainClock.autoAdvance = !manualClock
         }
     }
 
