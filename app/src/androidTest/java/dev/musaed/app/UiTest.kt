@@ -260,6 +260,22 @@ abstract class AppUiTest {
         settle()
     }
 
+    /**
+     * Tap the node whose whole content description equals this. Substring matching is wrong as soon
+     * as a second control carries the same word: the composer's attach button is "مرفق" and each
+     * attachment chip's remove button is "شيل المرفق", so tapDesc("مرفق") tapped the chip and took
+     * the attachment back off instead of opening the picker for the next one.
+     */
+    protected fun tapDescExact(desc: String) {
+        awaitTrue(15_000) {
+            compose.onAllNodesWithContentDescription(desc, substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        val node = compose.onAllNodesWithContentDescription(desc, substring = false).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        settle()
+    }
+
     /** Text fields in visual order; index 0 is the first field on screen. */
     protected fun typeIntoField(index: Int, value: String) {
         val fields = compose.onAllNodes(hasSetTextAction())

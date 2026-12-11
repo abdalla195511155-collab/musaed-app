@@ -215,7 +215,9 @@ class LiveReconciliationTest : AppUiTest() {
     /** One attachment, picked from Downloads, waiting until the composer shows the chip. */
     private fun attachFromDownloads(name: String, expected: Int) {
         step("attach: $name")
-        tapDesc("مرفق")
+        // Exact: a chip already in the composer carries "شيل المرفق", which contains "مرفق", and
+        // substring matching tapped that instead of the attach button.
+        tapDescExact("مرفق")
         pickFromDownloads(name)
         awaitTrue(45_000) { attachedCount() >= expected }
     }
@@ -230,6 +232,10 @@ class LiveReconciliationTest : AppUiTest() {
         // and matching the whole name is why the second attachment was never offered. Match a
         // prefix that still tells the two statements apart.
         val probe = name.take(14)
+        // Say plainly whether the picker even opened: the attach tap going to the wrong node used
+        // to show up only as a 20 s wait for a file in a window that never appeared.
+        val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 15_000)
+        step("picker: open = $opened")
         step("picker: waiting for $probe")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
         if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
