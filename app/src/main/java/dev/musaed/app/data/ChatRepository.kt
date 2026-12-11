@@ -857,7 +857,7 @@ class ChatRepository(
      * connector's, a connector that failed - comes back through the one place that knows what
      * decision let it run.
      */
-    private suspend fun runDecided(call: ToolCall): McpToolResult {
+    private suspend fun runDecided(call: ToolBridge.ToolCall): McpToolResult {
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
