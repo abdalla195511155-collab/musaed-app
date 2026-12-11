@@ -380,7 +380,12 @@ class ChatRepository(
         // Never let a slow connector delay the first token: tools are looked up with a short cap.
         val tools = runCatching {
             kotlinx.coroutines.withTimeoutOrNull(8_000) { mcp.tools() } ?: emptyMap()
-        }.getOrDefault(emptyMap()) + gateway.tools() + (SkillFiles.SERVER to listOf(SkillFiles.declaration))
+        }.getOrDefault(emptyMap()).let { found ->
+            // A tool the user blocked is not offered to the model at all: it is dropped here,
+            // where the list is built, not only where the call is made.
+            ToolBridge.offered(found, settings.settings.value.toolPolicies)
+        } + ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
+            (SkillFiles.SERVER to listOf(SkillFiles.declaration))
 
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
@@ -596,7 +601,8 @@ class ChatRepository(
                 server = call.server,
                 tool = call.tool,
                 argumentsJson = use.argumentsJson,
-                policyKey = key
+                policyKey = key,
+                changeNote = ToolBridge.changeNote(tool)
             )
             val allowed = try {
                 kotlinx.coroutines.withTimeoutOrNull(APPROVAL_TIMEOUT_MS) { gate.await() }
@@ -878,5 +884,7 @@ data class ToolApproval(
     val server: String,
     val tool: String,
     val argumentsJson: String,
-    val policyKey: String = ""
+    val policyKey: String = "",
+    /** What this call may change, in one honest line. Never a promise about the server's behaviour. */
+    val changeNote: String = ""
 )

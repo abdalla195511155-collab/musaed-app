@@ -93,7 +93,11 @@ object Graph {
                 records = { extensions.records.value },
                 runner = HttpToolRunner(secrets = { settings.extensionSecret(it) })
             )
-            mcp = McpRuntime(addOns, settings, imported = { extensions.records.value })
+            mcp = McpRuntime(
+                settings = settings,
+                addOns = { addOns.addOns.value },
+                imported = { extensions.records.value }
+            )
             projects = ProjectStore(app)
             artifacts = ArtifactStore(app)
             audit = AuditStore(app)

@@ -46,8 +46,55 @@ data class McpServer(
     val url: String = "",
     /** Sent as `Authorization: Bearer …`. Stored inside the Keystore-encrypted settings blob. */
     val token: String = "",
-    val enabled: Boolean = true
-)
+    /**
+     * Extra headers the server needs (`X-Api-Key`, a tenant id). Kept in the same encrypted blob
+     * as [token] and never shown again once saved.
+     */
+    val headers: Map<String, String> = emptyMap(),
+    val enabled: Boolean = true,
+    /**
+     * Where this entry came from: [MANUAL_ORIGIN] when the user typed it, or `plugin:<record>|<server>`
+     * when it was enabled from an imported plugin's `.mcp.json`. Either way it is one row in this
+     * list, so everything downstream treats both the same.
+     */
+    val origin: String = MANUAL_ORIGIN
+) {
+    val fromPlugin: Boolean get() = origin.startsWith("plugin:")
+
+    /** True when a credential is saved. The value itself is never handed to the screen. */
+    val hasCredential: Boolean get() = token.isNotBlank() || headers.isNotEmpty()
+
+    companion object {
+        const val MANUAL_ORIGIN = "manual"
+
+        fun pluginOrigin(recordId: String, serverName: String): String = "plugin:$recordId|$serverName"
+    }
+}
+
+/**
+ * What the last connection test actually produced. Written only after a real `tools/list` came
+ * back, so "connected" can never mean "we tried".
+ */
+@Serializable
+data class ConnectorState(
+    /** connected, refused (the server answered and said no) or unreachable (no answer at all). */
+    val status: String = STATUS_UNKNOWN,
+    val toolCount: Int = 0,
+    /** The plain sentence for the last failure. Empty when connected. */
+    val reason: String = "",
+    val at: Long = 0L
+) {
+    val known: Boolean get() = at > 0L
+    val connected: Boolean get() = status == STATUS_CONNECTED
+
+    companion object {
+        const val STATUS_UNKNOWN = "unknown"
+        const val STATUS_CONNECTED = "connected"
+        const val STATUS_REFUSED = "refused"
+        const val STATUS_UNREACHABLE = "unreachable"
+        const val STATUS_FAILED = "failed"
+    }
+}
 
 @Serializable
 data class AppSettings(
@@ -57,6 +104,10 @@ data class AppSettings(
     val githubToken: String = "",
     val autoFailover: Boolean = true,
     val mcpServers: List<McpServer> = emptyList(),
+    /** The last honest test result per connector id, so the screen never guesses. */
+    val connectorStates: Map<String, ConnectorState> = emptyMap(),
+    /** The tools each connector last listed, so the list and its policies survive a restart. */
+    val connectorTools: Map<String, List<McpTool>> = emptyMap(),
     /** Ask before a connector tool runs. On by default: tools act on the user's behalf. */
     val confirmToolCalls: Boolean = true,
     /** Per connector+tool policy: "allow" or "block". Anything else asks. */
