@@ -20,7 +20,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -154,6 +156,39 @@ abstract class AppUiTest {
         }
         compose.waitForIdle()
         return reached && hasText(text)
+    }
+
+    /** True when a node's whole text equals this, not merely contains it. */
+    protected fun hasExactText(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * Scrolls until a node whose whole text equals this is composed. scrollToText matches
+     * substrings, so on the review screen "تثبيت" matches the section title "الفحص قبل التثبيت"
+     * and returns without scrolling, leaving the install button at the end of the LazyColumn
+     * never composed and therefore untappable.
+     *
+     * It scrolls with the scrollable's own ScrollBy action rather than performScrollToNode: that
+     * helper animates and waits for the scroll to settle, and this test drives the clock by hand,
+     * so the animation never advances and the call never returns. ScrollBy is a synchronous jump.
+     */
+    protected fun scrollToExactText(text: String, maxSteps: Int = 14): Boolean {
+        if (hasExactText(text)) return true
+        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+        for (index in 0 until scrollables) {
+            repeat(maxSteps) {
+                if (hasExactText(text)) return true
+                runCatching {
+                    compose.onAllNodes(hasScrollAction())[index].performSemanticsAction(
+                        SemanticsActions.ScrollBy
+                    ) { it(0f, 1_000f) }
+                }
+                if (manualClock) compose.mainClock.advanceTimeBy(150)
+                compose.waitForIdle()
+            }
+            if (hasExactText(text)) return true
+        }
+        return hasExactText(text)
     }
 
     protected fun waitForText(text: String, timeoutMs: Long = 15_000) {

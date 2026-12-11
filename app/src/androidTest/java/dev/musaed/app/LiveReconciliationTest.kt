@@ -2,6 +2,7 @@ package dev.musaed.app
 
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -54,6 +55,15 @@ class LiveReconciliationTest : AppUiTest() {
 
     override fun onBeforeLaunch() {
         skipOnboarding()
+        // The GitHub token is CI plumbing, not the flow being proven: it exists so the scan is not
+        // rate limited on a shared runner IP. Scrolling the settings screen to its field blocks the
+        // main thread on this emulator, so it is put in the store before the app starts. The API
+        // key still goes in through the real add-key screen, which is the screen being proven.
+        val githubToken = InstrumentationRegistry.getArguments().getString("musaedGithubToken")
+            ?.trim().orEmpty()
+        if (githubToken.isNotEmpty()) {
+            Graph.settings.update { it.copy(githubToken = githubToken) }
+        }
     }
 
     @Test
@@ -64,6 +74,7 @@ class LiveReconciliationTest : AppUiTest() {
         // 1. The real add-key screen, typed into like a person would.
         step("open settings")
         openSettings()
+
         tapDesc("ضيف مفتاح")
         waitForText("مفتاح API")
         typeIntoDialogField(0, "مفتاح التجربة")
@@ -72,6 +83,8 @@ class LiveReconciliationTest : AppUiTest() {
         typeIntoDialogField(3, key)
         tap("حفظ")
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
+        step("key saved")
+
 
         // 2. The finance plugin, imported from github.com over the real network.
         // Settings is a full screen with a back arrow, not the drawer: back to the chat first.
@@ -82,29 +95,45 @@ class LiveReconciliationTest : AppUiTest() {
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
         step("scan the repository")
         tap("افحص")
-        waitForText("تثبيت", 240_000)
-        tap("تثبيت")
-        awaitTrue(150_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        // The scan reaches github.com, so it can be slow or refused; either way the answer is on
+        // screen within two minutes, and waiting longer only turns a failure into a timeout.
+        // Either the review screen arrives or GitHub says it is out of budget, and the second one
+        // is a real state the app has to name, so the test stops on it instead of waiting it out.
+        awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+        assertTrue(
+            "the scan did not reach the review screen; the app says: " +
+                (if (hasText("GitHub رفض الطلب")) "GitHub refused the request (rate limit)" else "nothing"),
+            hasText("تثبيت")
+        )
+        step("review screen is up")
+        // The install button sits at the end of the review list, under the skills, the connectors
+        // and the permissions: scroll it into view and tap the button itself, not the first node
+        // that happens to contain the word.
+        // scrollToText matches substrings, and "تثبيت" is inside the section title
+        // "الفحص قبل التثبيت", so it returns without scrolling and the button at the end of the
+        // list is never composed. Scroll to the exact label instead.
+        scrollToExactText("تثبيت")
+        tapExact("تثبيت")
+        step("install tapped")
+        awaitTrue(180_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        step("installed: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
+        // The import screen is a full screen with its own back arrow, not the drawer: leave it the
+        // same way settings is left, or the drawer tap has no hamburger to find.
+        back()
         step("back to the chat")
         drawer("محادثة جديدة")
         waitForText("إيه اللي في دماغك")
-        step("open the file picker")
-        tapDesc("مرفق")
-        pickWorkbookFromDownloads()
-        // The attachment chip carries its own remove action, so it is on screen only once the
-        // workbook really is attached.
-        var attached = false
-        val attachDeadline = System.currentTimeMillis() + 30_000
-        while (System.currentTimeMillis() < attachDeadline && !attached) {
-            compose.mainClock.advanceTimeBy(200)
-            attached = hasDesc("شيل المرفق")
-            if (!attached) Thread.sleep(200)
-        }
-        assertTrue("the workbook has to be attached to the message", attached)
-
-        typeIntoField(0, "/reconciliation طابق كشف البنك في الملف ده")
+        // Three real files: the general ledger workbook and both statements. Each is picked from
+        // the device's Downloads through the system picker, one at a time, because the picker's
+        // multi-select needs a long press and this path is the same one a person takes.
+        step("attach the three files")
+        val artifactsBefore = artifactCount()
+        attachFromDownloads("gl-september-2026.xlsx", 1)
+        attachFromDownloads("statement-september-2026.pdf", 2)
+        attachFromDownloads("statement-august-september-2026.pdf", 3)
+        typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
         step("send the turn")
         tapDesc("إرسال")
@@ -123,7 +152,12 @@ class LiveReconciliationTest : AppUiTest() {
             (answer?.content ?: "").isNotBlank()
         )
 
-        // 5. A device screenshot of the answer, saved where the workflow pulls from.
+        // 5. The turn has to leave a written artifact behind, not only an answer in the chat.
+        step("waiting for the written artifact")
+        awaitTrue(120_000) { artifactCount() > artifactsBefore }
+        step("artifact written: ${artifactNames()}")
+
+        // 6. A device screenshot of the answer, saved where the workflow pulls from.
         shoot("live-reconciliation-answer")
 
         // 6. Whatever the turn wrote as an artifact, copied out so it can be pulled with adb.
@@ -133,15 +167,33 @@ class LiveReconciliationTest : AppUiTest() {
     /** The system file picker is a different app: only the device UI can reach it. */
     private fun step(name: String) = Log.i("MusaedLive", "step: $name")
 
-    private fun pickWorkbookFromDownloads() {
+    private fun artifactCount(): Int = File(app.filesDir, "artifacts").listFiles()?.count { it.isFile } ?: 0
+
+    private fun artifactNames(): String =
+        File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }?.joinToString(",") { it.name }.orEmpty()
+
+    /** One attachment, picked from Downloads, waiting until the composer shows the chip. */
+    private fun attachFromDownloads(name: String, expected: Int) {
+        step("attach: $name")
+        tapDesc("مرفق")
+        pickFromDownloads(name)
+        awaitTrue(45_000) { attachedCount() >= expected }
+    }
+
+    private fun attachedCount(): Int =
+        compose.onAllNodesWithContentDescription("شيل المرفق", substring = true).fetchSemanticsNodes().size
+
+    private fun pickFromDownloads(name: String) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val name = "musaed-reconcile.xlsx"
         step("picker: waiting for $name")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
         if (!device.wait(Until.hasObject(By.textContains(name)), 20_000)) {
-            val downloads = device.findObject(By.text("Downloads"))
-                ?: device.findObject(By.descContains("Show roots"))
-            downloads?.click()
+            // The file is not in Recents: open the roots drawer and choose Downloads itself. The
+            // old fallback clicked "Show roots" and then waited for a file that was still one tap
+            // away, so it could only ever time out.
+            device.findObject(By.descContains("Show roots"))?.click()
+            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+            device.findObject(By.text("Downloads"))?.click()
             device.wait(Until.hasObject(By.textContains(name)), 20_000)
         }
         val file = device.findObject(By.textContains(name))

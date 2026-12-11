@@ -74,9 +74,12 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
 # A workbook in the device's Downloads, so the live test can attach a real file through the
 # system picker instead of pretending one is already there.
-adb push app/src/androidTest/assets/musaed-reconcile.xlsx /sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-  -d file:///sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
+for f in musaed-reconcile.xlsx gl-september-2026.xlsx statement-september-2026.pdf statement-august-september-2026.pdf; do
+  adb push "app/src/androidTest/assets/$f" "/sdcard/Download/$f" >/dev/null 2>&1 || true
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d "file:///sdcard/Download/$f" >/dev/null 2>&1 || true
+done
+echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
 # wholesale, and the first version of this silently dropped the key whenever a class was chosen.
@@ -86,6 +89,9 @@ if [ -n "${MUSAED_API_KEY:-}" ]; then
   LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
   if [ -n "${MUSAED_BASE_URL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
+  fi
+  if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
   fi
   if [ -n "${MUSAED_MODEL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
