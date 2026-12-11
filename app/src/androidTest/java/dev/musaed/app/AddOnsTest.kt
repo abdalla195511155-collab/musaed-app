@@ -12,6 +12,8 @@ import org.junit.Test
 /** An installed add-on: its row, detail screen, switches and buttons, plus the install dialog. */
 class AddOnsTest : AppUiTest() {
 
+    override val startRoute: String get() = "addons"
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
@@ -34,7 +36,6 @@ class AddOnsTest : AppUiTest() {
 
     @Test
     fun addOnDetailEveryControl() {
-        drawer("الإضافات")
         waitForText("إضافة تجريبية")
         tap("إضافة تجريبية")
 
@@ -59,7 +60,6 @@ class AddOnsTest : AppUiTest() {
 
     @Test
     fun installDialogOpensTakesInputAndCancels() {
-        drawer("الإضافات")
         tapDesc("ضيف إضافة")
         waitForText("owner/repo")
         typeIntoDialogField(0, "owner/repo")

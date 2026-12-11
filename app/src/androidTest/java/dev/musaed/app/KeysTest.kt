@@ -10,13 +10,15 @@ import org.junit.Test
 /** Adding, editing, reordering, enabling and deleting API keys through the settings screen. */
 class KeysTest : AppUiTest() {
 
+    override val startRoute: String get() = "settings"
+
     override fun onBeforeLaunch() {
         skipOnboarding()
     }
 
     @Test
     fun addAKeyThroughTheDialog() {
-        openSettings()
+        waitForText("المفاتيح والموديل")
         tapDesc("ضيف مفتاح")
         waitForText("ضيف مفتاح API")
 
@@ -36,7 +38,7 @@ class KeysTest : AppUiTest() {
     @Test
     fun editAKeyChangesTheModel() {
         seedKey(label = "الأساسي", model = "gpt-4o-mini")
-        openSettings()
+        waitForText("المفاتيح والموديل")
         tapDesc("تعديل")
         waitForText("تعديل المفتاح")
 
@@ -50,7 +52,7 @@ class KeysTest : AppUiTest() {
     fun reorderKeysWithTheArrows() {
         seedKey(label = "الأول", model = "gpt-4o-mini")
         seedKey(label = "التاني", model = "gpt-4o")
-        openSettings()
+        waitForText("المفاتيح والموديل")
         waitForText("التاني")
         assertEquals(listOf("الأول", "التاني"), Graph.settings.settings.value.keys.map { it.label })
 
@@ -64,7 +66,7 @@ class KeysTest : AppUiTest() {
     @Test
     fun disableThenDeleteAKey() {
         val key = seedKey(label = "مؤقت")
-        openSettings()
+        waitForText("المفاتيح والموديل")
         waitForText("مؤقت")
 
         // The first toggle on the screen belongs to the first key card.

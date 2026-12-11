@@ -7,6 +7,8 @@ import org.junit.Test
 /** Create a project, open it, edit its instructions, start a chat in it, delete it. */
 class ProjectsTest : AppUiTest() {
 
+    override val startRoute: String get() = "projects"
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
@@ -14,8 +16,7 @@ class ProjectsTest : AppUiTest() {
 
     @Test
     fun createEditAndDeleteAProject() {
-        drawer("المشاريع")
-        waitForText("مشروع جديد")
+        waitForText("مفيش مشاريع لسه")
 
         tapDesc("مشروع جديد")
         waitForText("اسم المشروع")
@@ -34,7 +35,7 @@ class ProjectsTest : AppUiTest() {
         tap("محادثة جديدة في المشروع")
         waitForText("إيه اللي في دماغك")
 
-        drawer("المشاريع")
+        back()
         waitForText("مشروع الكتاب")
         tapDesc("حذف")
         waitForText("تحذف المشروع؟")

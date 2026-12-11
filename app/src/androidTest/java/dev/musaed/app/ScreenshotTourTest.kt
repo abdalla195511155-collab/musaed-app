@@ -75,6 +75,7 @@ class ScreenshotTourTest : AppUiTest() {
         drawer("استكشف (بيتا)")
         shoot("09-explore")
         back()
+        compose.waitForIdle()
 
         openSettings()
         shoot("10-settings")

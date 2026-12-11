@@ -294,7 +294,7 @@ private fun RootScreen(startRoute: String? = null) {
 }
 
 @Composable
-private fun DrawerContent(
+internal fun DrawerContent(
     conversations: List<Conversation>,
     currentId: String,
     onNewChat: () -> Unit,

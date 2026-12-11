@@ -33,6 +33,8 @@ class FilesIngestTest : AppUiTest() {
     private lateinit var content: ContentStore
     private lateinit var ingestor: FileIngestor
 
+    override val startRoute: String get() = "files"
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
@@ -108,9 +110,7 @@ class FilesIngestTest : AppUiTest() {
 
     @Test
     fun theFilesScreenShowsTheEmptyStateThenTheRows() {
-        drawer("الملفات")
         waitForText("مفيش ملفات لسه")
-        back()
 
         runBlocking {
             Graph.ingest.ingestAll(
@@ -122,8 +122,7 @@ class FilesIngestTest : AppUiTest() {
             )
         }
 
-        drawer("الملفات")
-        waitForText("كشف الحساب")
+        compose.waitUntil(20_000) { hasText("كشف الحساب") }
         assertTrue(hasText("PDF"))
         assertTrue(hasText("جاهز"))
         waitForText("تالف")

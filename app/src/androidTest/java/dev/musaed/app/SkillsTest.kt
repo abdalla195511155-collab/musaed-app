@@ -9,6 +9,8 @@ import org.junit.Test
 /** The skills list, its switches, importing a SKILL.md and deleting one. */
 class SkillsTest : AppUiTest() {
 
+    override val startRoute: String get() = "skills"
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
@@ -16,7 +18,6 @@ class SkillsTest : AppUiTest() {
 
     @Test
     fun toggleImportAndDeleteASkill() {
-        drawer("المهارات")
         waitForDesc("ضيف مهارة")
 
         val builtIn = Graph.skills.all().first()

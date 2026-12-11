@@ -7,6 +7,8 @@ import org.junit.Test
 /** The artifacts list, its four filters, the viewer, copy and delete. */
 class ArtifactsTest : AppUiTest() {
 
+    override val startRoute: String get() = "artifacts"
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
@@ -17,7 +19,6 @@ class ArtifactsTest : AppUiTest() {
 
     @Test
     fun filtersOpenCopyAndDelete() {
-        drawer("المخرجات")
         waitForText("الكل")
         assertTrue(hasText("script.py"))
         assertTrue(hasText("تقرير.md"))
