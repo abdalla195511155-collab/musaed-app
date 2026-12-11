@@ -50,6 +50,11 @@ jobs:
         with:
           cache-read-only: false
 
+      # The retry rule is what decides whether a red gate means a failing test or a lost download,
+      # so it is checked before it is trusted. Seconds, no Gradle.
+      - name: Test the retry rule
+        run: bash .github/scripts/gradle-retry-selftest.sh
+
       - name: Unit tests
         run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
