@@ -178,12 +178,39 @@ class LiveReconciliationTest : AppUiTest() {
         step("send the turn")
         tapDesc("إرسال")
 
-        // 4. The answer, waited for by watching the app stop streaming. Not a sleep.
-        awaitTrue(180_000) {
+        // 4. The answer, waited for by watching the app stop streaming. Not a sleep. A turn that
+        //    reads a sixty page statement with the Python runtime makes several round trips, so the
+        //    ceiling is generous, and the wait says what the app is doing every fifteen seconds: a
+        //    turn that is still working and a turn that died look identical from outside.
+        val waitingFrom = System.currentTimeMillis()
+        var lastNote = waitingFrom
+        val answered = runCatching {
+            awaitTrue(600_000) {
+                val messages = Graph.chat.messages.value
+                val done = messages.isNotEmpty() && messages.none { it.streaming } &&
+                    Graph.chat.status.value is ChatStatus.Idle
+                val now = System.currentTimeMillis()
+                if (!done && now - lastNote > 15_000) {
+                    lastNote = now
+                    step(
+                        "waiting for the answer: ${(now - waitingFrom) / 1000}s" +
+                            ", messages=${messages.size}" +
+                            ", streaming=${messages.count { it.streaming }}" +
+                            ", status=${Graph.chat.status.value::class.simpleName}"
+                    )
+                }
+                done
+            }
+        }.isSuccess
+        if (!answered) {
             val messages = Graph.chat.messages.value
-            messages.isNotEmpty() &&
-                messages.none { it.streaming } &&
-                Graph.chat.status.value is ChatStatus.Idle
+            val state = "messages=${messages.size}" +
+                ", streaming=${messages.count { it.streaming }}" +
+                ", status=${Graph.chat.status.value::class.simpleName}" +
+                ", last=${messages.lastOrNull()?.role}:${messages.lastOrNull()?.content?.take(120)}"
+            step("no answer: $state")
+            shoot("no-answer")
+            throw AssertionError("the turn never finished: $state")
         }
         val answer = Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
         assertNotNull("the model has to answer", answer)
