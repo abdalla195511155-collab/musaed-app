@@ -28,13 +28,13 @@ they are corrected below and the tests that were missing were added.
 | Path | Entry point | Result the user sees | Test |
 | --- | --- | --- | --- |
 | Send a message | composer, `ChatRepository.send` | the answer streams into the bubble | `UiTest`, `StreamParseTest` (transport), `TruncatedReplyTest` (cut reply) |
-| Attach files and send | composer picker, `ChatViewModel.attach` -> `FileIngestor.ingest` | the file becomes a record and the model receives its text | `ComposerAttachTest` (the picker), `AttachmentIntakeTest` (the ingestor), `SkillOnlyTurnTest` (the request body) |
+| Attach files and send | composer picker, `ChatViewModel.attach` -> `FileIngestor.ingest` | the record and the model's text are asserted; **no user test** for the chip the composer draws - a screenshot test renders it and nothing asserts it | `ComposerAttachTest` (the picker), `AttachmentIntakeTest` (the ingestor), `SkillOnlyTurnTest` (the request body) |
 | Send with nothing typed but a skill and files | composer skill chip | the turn goes out with both | `SkillOnlyTurnTest` |
 | Answer cut at the model's output limit | provider stream | a notice naming the cut call, nothing half-written runs | `TruncatedReplyTest`, `StreamParseTest` |
 | Provider key fails | any turn | the turn moves to the next key and says which one served it | `KeyFailoverTest` |
 | Every key fails | any turn | one message naming what each key said | `KeyFailoverTest` |
 | Tool call needs approval | tool with confirmation on | the approval sheet; a decline is returned to the model, not swallowed | `ApprovalCardTest`, `AgentLoopTest` |
-| Connector did not answer | any turn with connectors | a line naming the connector that did not answer, and why it was not used | `ConnectorSilenceTest`, `ToolLookupTimeoutTest` |
+| Connector did not answer | any turn with connectors | a line naming the connector that did not answer | `ConnectorSilenceTest`, `ToolLookupTimeoutTest` |
 | Tool loop runs away | any turn | stops at 40 rounds or the turn budget, and says so | `AgentLoopTest` |
 | Corrupted conversation store | opening the chat | the damaged-data banner, with a copy to save | `ChatDamagedBannerTest` (the screen), `DamagedDataTest` (the store and the kept copy) |
 | A conversation that did not reach the disk | any settled message | a line in the transcript saying it was not saved, and what is at risk | `TranscriptSaveFailureTest`, `TranscriptWriterTest` |
