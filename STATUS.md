@@ -51,6 +51,14 @@ Last updated: 2026-12-12 00:00 UTC+3.
 - `fix-retry-infra`: the retry rule above, with its selftest wired into the fast gate.
 - This file and the corrected test paragraph in `ARCHITECTURE.md`.
 
+## The gate trade, on the record
+
+The emulator suite runs on `main` and on dispatch, not on every pull request, because its queue was
+delaying the fast gate that guards every merge. The trade is written into `GOVERNANCE.md` as a
+release condition: nothing is built, released or handed over unless the emulator suite is green on
+that exact `main` commit. A UI break can land on `main`; it then blocks the release instead of the
+merge.
+
 ## Red right now
 
 - Nothing is red in `main`: the fast gate is green on `2e0b8ee`.
@@ -61,7 +69,7 @@ Last updated: 2026-12-12 00:00 UTC+3.
 
 - The emulator suite has not been seen green since before the attachment change, so the UI paths it
   covers are unproven for the last seven merges. Named here rather than assumed.
-- Every pull request triggers the full emulator workflow, which is three shards of up to an hour.
-  That queue is what delays the fast gate on the branches queued behind it.
+- Until the emulator suite is green on a given `main` commit, that commit is not releasable. The
+  suite has not been seen green this session, so nothing on `main` is releasable right now.
 - The reconciliation tool's answer (up to 200,000 characters) is appended to the transcript as a
   tool message and re-sent on every later request in that conversation.

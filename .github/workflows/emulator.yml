@@ -5,7 +5,11 @@ name: Android emulator UI tests
 on:
   push:
     branches: [ main, master ]
-  pull_request:
+  # Deliberately not on pull_request. Three shards of up to an hour per branch filled the queue and
+  # delayed the fast gate that is the actual PR gate. The emulator suite is a release condition
+  # instead (GOVERNANCE.md): nothing is built, released or handed over unless this suite is green
+  # on that exact main commit, so a UI break lands on main and blocks the release rather than the
+  # merge. A branch can still be checked by hand with the dispatch below.
   workflow_dispatch:
     inputs:
       test_class:
