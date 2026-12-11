@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# One Gradle invocation for the whole instrumented suite: the three-step split re-resolved the
-# dependency graph three times in parallel and got rate limited by Maven Central. Warm the cache
-# in a prior step, run offline here, and retry a bounded number of times if something is missing.
+# One Gradle invocation for this shard of the instrumented suite. Selection is by package, so a
+# class added tomorrow runs without anyone updating a list. ART's dex2oat stall on a cold AVD is
+# what made unrelated tests sit until the per-test ceiling, so the app is compiled on the device
+# before the suite starts.
 set -uo pipefail
 
-# The emulator can drop off adb partway through; wait for it to be there and finished booting
-# before Gradle starts, so a device that is not ready is a clear failure and not a test timeout.
+SHARD_INDEX=${SHARD_INDEX:-0}
+NUM_SHARDS=${NUM_SHARDS:-1}
+
 adb wait-for-device
-for _ in $(seq 1 60); do
+for _ in $(seq 1 90); do
   if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
     break
   fi
@@ -15,9 +17,17 @@ for _ in $(seq 1 60); do
 done
 adb devices
 
+# Install once, compile the dex on the device, then run: the same APK, already ahead of ART.
+./gradlew installDebug installDebugAndroidTest --no-daemon --offline >/dev/null 2>&1 || \
+  ./gradlew installDebug installDebugAndroidTest --no-daemon
+adb shell cmd package compile -m speed -f dev.musaed.app || true
+adb shell cmd package compile -m speed -f dev.musaed.app.test || true
+
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   -Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app
-  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000)
+  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000
+  -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
+  -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
 
 LOG=$(mktemp)
 ./gradlew "${ARGS[@]}" --offline 2>&1 | tee "$LOG"
@@ -32,5 +42,8 @@ fi
 if [ "$STATUS" -ne 0 ] && grep -qE "429 Too Many Requests|Could not GET" "$LOG"; then
   echo "::error::The suite failed while downloading dependencies, not in a test."
 fi
+
+# Pictures of what the tests saw, when this shard ran the tour.
+adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
 
 exit "$STATUS"
