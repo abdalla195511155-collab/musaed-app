@@ -207,6 +207,23 @@ object ClaudePluginReader {
         return ComponentClassifier.isCode(path)
     }
 
+    /**
+     * The name and description each skill's own front matter declares, once its file is in hand.
+     *
+     * The tree only knows folder names; the front matter is what the skill calls itself, and it
+     * is what the skills list shows. Kept here so the importer and the composer's list agree.
+     */
+    fun refineSkills(
+        skills: List<PluginSkill>,
+        contents: Map<String, String>
+    ): List<PluginSkill> = skills.map { skill ->
+        val meta = contents[skill.entryPath]?.let { frontMatter(it) }.orEmpty()
+        skill.copy(
+            name = meta["name"]?.takeIf { it.isNotBlank() } ?: skill.name,
+            description = meta["description"].orEmpty()
+        )
+    }
+
     /** YAML front matter of a SKILL.md, for the name and description only. */
     fun frontMatter(raw: String): Map<String, String> {
         val normalized = raw.replace("\r\n", "\n")

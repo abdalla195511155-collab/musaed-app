@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import dev.musaed.app.Graph
 import dev.musaed.app.ui.addons.AddOnsViewModel
 import dev.musaed.app.ui.chat.ChatViewModel
+import dev.musaed.app.ui.composer.ComposerAddOnsViewModel
 import dev.musaed.app.ui.connectors.ConnectorViewModel
 import dev.musaed.app.ui.files.FilesViewModel
 import dev.musaed.app.ui.github.GitHubViewModel
@@ -23,7 +24,13 @@ object AppViewModels {
 
     private val builders: Map<Class<out ViewModel>, () -> ViewModel> = mapOf(
         ChatViewModel::class.java to {
-            ChatViewModel(Graph.chat, Graph.settings, Graph.skills, Graph.addOns, Graph.projects, Graph.artifacts)
+            ChatViewModel(
+                Graph.chat, Graph.settings, Graph.skills, Graph.addOns, Graph.projects,
+                Graph.artifacts, Graph.extensionSkills
+            )
+        },
+        ComposerAddOnsViewModel::class.java to {
+            ComposerAddOnsViewModel(Graph.addOns, Graph.extensions, Graph.chat)
         },
         AddOnsViewModel::class.java to { AddOnsViewModel(Graph.addOns, Graph.installer) },
         GitHubViewModel::class.java to { GitHubViewModel(Graph.github) },

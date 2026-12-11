@@ -1,6 +1,11 @@
 package dev.musaed.app.data
 
 import android.content.Context
+import dev.musaed.app.data.composer.ConversationSkill
+import dev.musaed.app.data.composer.SelectedSkill
+import dev.musaed.app.data.composer.SkillInPlay
+import dev.musaed.app.data.composer.SkillResolution
+import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionSkills
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +74,19 @@ class ChatRepository(
     val approval: StateFlow<ToolApproval?> = _approval.asStateFlow()
     private var approvalGate: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
+    /** The skill in play for the open conversation, mirrored from the conversation it is stored on. */
+    private val _selected = MutableStateFlow<SelectedSkill?>(null)
+    val selectedSkill: StateFlow<SelectedSkill?> = _selected.asStateFlow()
+
+    /**
+     * Text the composer should put at the cursor, as a one-shot request.
+     *
+     * Picking a skill happens on another screen, so the request has to outlive the chat screen
+     * being off the back stack: it is state, and the composer clears it once it has been inserted.
+     */
+    private val _composerInsertion = MutableStateFlow<String?>(null)
+    val composerInsertion: StateFlow<String?> = _composerInsertion.asStateFlow()
+
     init {
         load()
     }
@@ -93,6 +111,7 @@ class ChatRepository(
             _currentId.value = newest.id
             _messages.value = newest.messages
         }
+        _selected.value = ConversationSkill.of(_conversations.value, _currentId.value)
         persist()
     }
 
@@ -108,6 +127,7 @@ class ChatRepository(
         _conversations.value = listOf(fresh) + _conversations.value
         _currentId.value = fresh.id
         _messages.value = emptyList()
+        _selected.value = null
         _status.value = ChatStatus.Idle
         persist()
     }
@@ -118,7 +138,112 @@ class ChatRepository(
         val target = _conversations.value.firstOrNull { it.id == id } ?: return
         _currentId.value = target.id
         _messages.value = target.messages
+        _selected.value = target.skill
         _status.value = ChatStatus.Idle
+    }
+
+    // ---------------------------------------------------------------- the skill in play
+
+    /**
+     * Puts a skill in play for the open conversation, or clears it with null.
+     *
+     * It is stored on the conversation, so switching chats switches skills with it, and it
+     * survives a restart. The composer shows it and can clear it; nothing else may change it.
+     */
+    fun selectSkill(skill: SelectedSkill?) {
+        val id = _currentId.value
+        _conversations.value = ConversationSkill.with(_conversations.value, id, skill)
+        _selected.value = skill
+        persist()
+    }
+
+    /** Asks the composer to insert this text at the cursor. Cleared once it has been inserted. */
+    fun insertIntoComposer(text: String) {
+        _composerInsertion.value = text
+    }
+
+    fun composerInsertionConsumed() {
+        _composerInsertion.value = null
+    }
+
+    /** The body of a chosen skill, or null when the files behind it are not on the device. */
+    fun skillBody(skill: SelectedSkill): String? {
+        if (skill.id.startsWith(SkillSelection.LOCAL + ":")) {
+            val id = skill.id.removePrefix(SkillSelection.LOCAL + ":")
+            val local = skills.all().firstOrNull { it.id == id } ?: return null
+            return if (skills.isEnabled(local)) local.body else null
+        }
+        return SkillResolution.body(skill, addOns.addOns.value) { recordId, entryPath ->
+            pluginSkills.body(recordId, entryPath)
+        }
+    }
+
+    /** Every `/token` that names something installed, so a token in the text can be recognised. */
+    fun skillTokens(): Set<String> = buildSet {
+        for (skill in skills.all()) {
+            add(SkillSelection.token(skill.name))
+            add(skill.name.trim().lowercase())
+        }
+        for (addOn in addOns.addOns.value.filter { it.kind == AddOnKind.SKILL }) {
+            for (skill in addOn.skills) {
+                add(SkillSelection.token(skill.name))
+                add(skill.name.trim().lowercase())
+            }
+        }
+        for (skill in pluginSkills.names()) {
+            add(SkillSelection.token(skill.first))
+            add(skill.first.trim().lowercase())
+        }
+    }
+
+    /** The skill a `/token` names, across built-in skills, add-ons and imported plugins. */
+    fun resolveSkillByToken(token: String): SelectedSkill? {
+        skills.all().firstOrNull { SkillSelection.matches(it.name, token) }
+            ?.let { return SelectedSkill(SkillSelection.LOCAL + ":" + it.id, it.name) }
+        addOns.addOns.value.filter { it.kind == AddOnKind.SKILL && it.enabled }.forEach { addOn ->
+            addOn.skills.firstOrNull { SkillSelection.matches(it.name, token) }?.let { skill ->
+                return SelectedSkill(
+                    SkillSelection.addOnSkillId(addOn.id, skill.name), skill.name, addOn.name
+                )
+            }
+        }
+        pluginSkills.enabled().forEach { record ->
+            record.skills.firstOrNull {
+                SkillSelection.matches(it.name, token) ||
+                    SkillSelection.matches(it.folder.substringAfterLast('/'), token)
+            }?.let { skill ->
+                return SelectedSkill(
+                    SkillSelection.pluginSkillId(record.id, skill.entryPath), skill.name, record.name
+                )
+            }
+        }
+        return null
+    }
+
+    private fun isKnownToken(token: String): Boolean {
+        val needle = token.trim().removePrefix("/").lowercase()
+        return needle in skillTokens()
+    }
+
+    /**
+     * Why a message cannot go out because of its skill token, or null when it can.
+     *
+     * A `/name` that matches nothing is said plainly and the message is not sent, rather than
+     * being quietly sent as if the slash were ordinary text.
+     */
+    fun skillTokenProblem(text: String): String? {
+        val token = SkillMention.find(text, skillTokens()).second ?: return null
+        if (resolveSkillByToken(token) != null) return null
+        return if (isKnownToken(token)) {
+            "المهارة «/$token» مقفولة. فعّلها الأول من شاشة المهارات أو الإضافات."
+        } else {
+            "مفيش مهارة اسمها «/$token». اكتب / تشوف المهارات المتاحة."
+        }
+    }
+
+    /** Puts a message on the status line without sending anything. */
+    fun reportStatus(message: String) {
+        _status.value = ChatStatus.Failed(message)
     }
 
     /** Moves the open conversation into a project, or out of one when [projectId] is null. */
@@ -146,6 +271,7 @@ class ChatRepository(
                 _messages.value = next.messages
             }
         }
+        _selected.value = ConversationSkill.of(_conversations.value, _currentId.value)
         persist()
     }
 
@@ -191,7 +317,10 @@ class ChatRepository(
         if (raw.isEmpty() && attachments.isEmpty()) return
         if (_status.value is ChatStatus.Thinking) return
 
-        val (prompt, skillToken) = SkillMention.split(raw)
+        // A token that names a skill becomes the skill in play for this conversation; the token
+        // itself never reaches the model as text.
+        val (prompt, skillToken) = SkillMention.find(raw, skillTokens())
+        skillToken?.let { token -> resolveSkillByToken(token)?.let { selectSkill(it) } }
         if (prompt.isBlank() && skillToken != null) return
         if (prompt.isBlank() && attachments.isEmpty()) return
 
@@ -216,7 +345,11 @@ class ChatRepository(
             )
         )
 
-        val systemPrompt = buildSystemPrompt(userText = prompt, mentionedSkill = skillToken)
+        val systemPrompt = buildSystemPrompt(
+            userText = prompt,
+            mentionedSkill = skillToken,
+            selectedSkill = _selected.value
+        )
         val autoFailover = settings.settings.value.autoFailover
         // Never let a slow connector delay the first token: tools are looked up with a short cap.
         val tools = runCatching {
@@ -500,7 +633,12 @@ class ChatRepository(
         _status.value = ChatStatus.Thinking(key.label)
         try {
             val history = listOf(question)
-            client.stream(key, buildSystemPrompt(userText = question.content), history, emptyMap())
+            client.stream(
+                key,
+                buildSystemPrompt(userText = question.content, selectedSkill = _selected.value),
+                history,
+                emptyMap()
+            )
                 .collect { event ->
                     if (event is StreamEvent.Delta) {
                         updateMessage(id) { it.copy(content = it.content + event.text, servedBy = key.label) }
@@ -543,7 +681,11 @@ class ChatRepository(
      *    whose name appears in the message
      * That keeps a chat with twenty installed skills from paying for twenty documents.
      */
-    fun buildSystemPrompt(userText: String = "", mentionedSkill: String? = null): String {
+    fun buildSystemPrompt(
+        userText: String = "",
+        mentionedSkill: String? = null,
+        selectedSkill: SelectedSkill? = null
+    ): String {
         val base = settings.settings.value.systemPrompt.ifBlank { DEFAULT_SYSTEM_PROMPT }
         // The rule is added after the base prompt and cannot be edited away from the UI.
         val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE)
@@ -572,12 +714,14 @@ class ChatRepository(
 
         skills.enabledSkills().forEach { skill ->
             val name = skill.name.lowercase()
-            val hit = name == mentioned || (lower.isNotBlank() && lower.contains(name))
+            val hit = (mentioned != null && SkillSelection.matches(skill.name, mentioned)) ||
+                (lower.isNotBlank() && lower.contains(name))
             if (hit) loaded += skill.promptBlock()
         }
         addOns.enabledSkillBodies().forEach { skill ->
             val name = skill.name.lowercase()
-            val hit = name == mentioned || (lower.isNotBlank() && lower.contains(name))
+            val hit = (mentioned != null && SkillSelection.matches(skill.name, mentioned)) ||
+                (lower.isNotBlank() && lower.contains(name))
             if (hit) loaded += "## Skill: ${skill.name}\n${skill.body}"
         }
         pluginSkills.bodies(lower, mentioned).forEach { loaded += it }
@@ -587,6 +731,16 @@ class ChatRepository(
         if (loaded.isNotEmpty()) {
             parts += "## Loaded skills\n" + loaded.joinToString("\n\n")
         }
+
+        // The skill picked for the conversation applies to every turn of it. When this very
+        // message carried the token, the block above already loaded it: one copy, not two.
+        val loadedThisTurn = mentioned != null && selectedSkill != null &&
+            SkillSelection.matches(selectedSkill.name, mentioned)
+        if (selectedSkill != null && !loadedThisTurn) {
+            val body = skillBody(selectedSkill)
+            parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
+            else SkillInPlay.missing(selectedSkill)
+        }
         return parts.joinToString("\n\n")
     }
 
@@ -594,13 +748,25 @@ class ChatRepository(
         if (token == null) return null
         val needle = token.lowercase()
         skills.all().firstOrNull {
-            it.name.lowercase() == needle || it.id.substringAfterLast(':').lowercase() == needle
+            SkillSelection.matches(it.name, needle) ||
+                it.id.substringAfterLast(':').lowercase() == needle
         }?.let { return it.promptBlock() }
         addOns.addOns.value.asSequence()
             .filter { it.kind == AddOnKind.SKILL && it.enabled }
             .flatMap { it.skills.asSequence() }
-            .firstOrNull { it.name.lowercase() == needle }
+            .firstOrNull { SkillSelection.matches(it.name, needle) }
             ?.let { return "## Skill: ${it.name}\n${it.body}" }
+        // An imported plugin's skill is read from the installed copy, never from GitHub.
+        pluginSkills.enabled().forEach { record ->
+            record.skills.firstOrNull {
+                SkillSelection.matches(it.name, needle) ||
+                    SkillSelection.matches(it.folder.substringAfterLast('/'), needle)
+            }?.let { skill ->
+                pluginSkills.body(record.id, skill.entryPath)?.let {
+                    return "## Skill: ${skill.name}\n$it"
+                }
+            }
+        }
         pluginSkills.resolve(token)?.let { return it }
         return null
     }

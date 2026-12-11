@@ -26,11 +26,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
@@ -75,6 +78,9 @@ import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.ErrorText
 import dev.musaed.app.data.ToolApproval
+import dev.musaed.app.data.composer.SelectedSkill
+import dev.musaed.app.data.composer.SkillSelection
+import dev.musaed.app.ui.composer.ComposerAddMenuSheet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,7 +89,8 @@ fun ChatHomeScreen(
     viewModel: ChatViewModel,
     userName: String,
     onOpenDrawer: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAddOns: () -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     val status by viewModel.status.collectAsState()
@@ -95,6 +102,8 @@ fun ChatHomeScreen(
     val projects by viewModel.projects.collectAsState()
     val conversations by viewModel.conversations.collectAsState()
     val currentId by viewModel.currentId.collectAsState()
+    val selectedSkill by viewModel.selectedSkill.collectAsState()
+    val pendingInsertion by viewModel.composerInsertion.collectAsState()
     val projectName = conversations.firstOrNull { it.id == currentId }
         ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
 
@@ -109,6 +118,7 @@ fun ChatHomeScreen(
     var showModels by remember { mutableStateOf(false) }
     var showProjects by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -208,13 +218,20 @@ fun ChatHomeScreen(
                 onAttach = { filePicker.launch(arrayOf("*/*")) },
                 pending = pending,
                 readingFiles = readingFiles,
+                selectedSkill = selectedSkill,
+                skillAvailable = remember(selectedSkill) { viewModel.skillAvailable(selectedSkill) },
+                skillToken = remember(input) { viewModel.skillTokenStatus(input) },
+                pendingInsertion = pendingInsertion,
+                onInsertionConsumed = viewModel::composerInsertionConsumed,
+                onClearSkill = viewModel::clearSkill,
                 onRemoveAttachment = viewModel::removePending,
                 onVoice = {
                     scope.launch { snackbar.showSnackbar("الإدخال بالصوت في النسخة الجاية") }
                 },
                 onSkills = { showSkills = true },
                 onModels = { showModels = true },
-                onProjects = { showProjects = true }
+                onProjects = { showProjects = true },
+                onAddMenu = { showAddMenu = true }
             )
         }
     }
@@ -253,9 +270,23 @@ fun ChatHomeScreen(
             skills = viewModel.skillsForMenu().map { it.name to it.description },
             onDismiss = { showSkills = false },
             onPick = { name ->
-                val current = input.trim()
-                viewModel.onInputChange("/" + name.replace(" ", "-").lowercase() + " " + current)
+                viewModel.onSkillPicked(name)
                 showSkills = false
+            }
+        )
+    }
+
+    if (showAddMenu) {
+        ComposerAddMenuSheet(
+            onDismiss = { showAddMenu = false },
+            onAttachFiles = {
+                showAddMenu = false
+                // The same picker the composer's paperclip uses: one attach path, not two.
+                filePicker.launch(arrayOf("*/*"))
+            },
+            onAddOns = {
+                showAddMenu = false
+                onOpenAddOns()
             }
         )
     }
@@ -603,6 +634,12 @@ private fun Composer(
     modelLabel: String,
     pending: List<Attachment>,
     readingFiles: Boolean,
+    selectedSkill: SelectedSkill?,
+    skillAvailable: Boolean,
+    skillToken: ComposerSkillStatus?,
+    pendingInsertion: String?,
+    onInsertionConsumed: () -> Unit,
+    onClearSkill: () -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onValueChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -611,8 +648,27 @@ private fun Composer(
     onVoice: () -> Unit,
     onSkills: () -> Unit,
     onModels: () -> Unit,
-    onProjects: () -> Unit
+    onProjects: () -> Unit,
+    onAddMenu: () -> Unit
 ) {
+    // The field carries its own cursor so an inserted `/skill-name` lands where he is writing.
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+
+    LaunchedEffect(value, pendingInsertion) {
+        var next = field
+        if (next.text != value) next = TextFieldValue(value, TextRange(value.length))
+        if (pendingInsertion != null) {
+            val cursor = next.selection.end.coerceIn(0, next.text.length)
+            val text = next.text.substring(0, cursor) + pendingInsertion + next.text.substring(cursor)
+            next = TextFieldValue(text, TextRange(cursor + pendingInsertion.length))
+            onInsertionConsumed()
+        }
+        if (next != field) {
+            field = next
+            onValueChange(next.text)
+        }
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(24.dp),
@@ -654,8 +710,11 @@ private fun Composer(
             }
 
             TextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = field,
+                onValueChange = {
+                    field = it
+                    onValueChange(it.text)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp, max = 160.dp),
@@ -677,7 +736,64 @@ private fun Composer(
                 keyboardOptions = KeyboardOptions.Default
             )
 
+            // What will actually be used, said in words: the token in the text, or the skill the
+            // conversation is carrying. Never a badge for something that is not there.
+            val line: Pair<String, Boolean>? = when {
+                skillToken != null && skillToken.available ->
+                    "المهارة في الرسالة: ${skillToken.name}" to true
+
+                skillToken != null -> "مفيش مهارة اسمها «/${skillToken.token}»" to false
+                selectedSkill != null && skillAvailable ->
+                    "المهارة في المحادثة: ${SkillSelection.label(selectedSkill)}" to true
+
+                selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
+                else -> null
+            }
+            line?.let { (text, ok) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = if (ok) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (ok) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selectedSkill != null) {
+                        IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "شيل المهارة",
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onAddMenu) {
+                    Icon(
+                        Icons.Outlined.Add,
+                        contentDescription = "قائمة الإضافة",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IconButton(onClick = onAttach) {
                     Icon(
                         Icons.Outlined.AttachFile,

@@ -21,6 +21,9 @@ import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.Skill
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.ToolApproval
+import dev.musaed.app.data.composer.SelectedSkill
+import dev.musaed.app.data.composer.SkillSelection
+import dev.musaed.app.data.extensions.ExtensionSkills
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +35,9 @@ class ChatViewModel(
     private val skillsRepository: SkillsRepository,
     private val addOns: AddOnStore,
     private val projectStore: ProjectStore,
-    private val artifactStore: ArtifactStore
+    private val artifactStore: ArtifactStore,
+    /** Skills an imported plugin brought, so the `/` menu offers them too. */
+    private val pluginSkills: ExtensionSkills = ExtensionSkills()
 ) : ViewModel() {
 
     val messages = chat.messages
@@ -43,6 +48,8 @@ class ChatViewModel(
     val addOnsFlow = addOns.addOns
     val approval: StateFlow<ToolApproval?> = chat.approval
     val projects: StateFlow<List<Project>> = projectStore.projects
+    val selectedSkill: StateFlow<SelectedSkill?> = chat.selectedSkill
+    val composerInsertion: StateFlow<String?> = chat.composerInsertion
 
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input.asStateFlow()
@@ -91,6 +98,12 @@ class ChatViewModel(
         val text = _input.value
         val attachments = _pending.value
         if (text.isBlank() && attachments.isEmpty()) return
+        // A `/name` that matches nothing is said plainly, and the message stays where it is so it
+        // can be fixed instead of being sent as if the slash were ordinary text.
+        chat.skillTokenProblem(text)?.let { problem ->
+            chat.reportStatus(problem)
+            return
+        }
         _input.value = ""
         _pending.value = emptyList()
         viewModelScope.launch { chat.send(text, attachments) }
@@ -144,6 +157,47 @@ class ChatViewModel(
 
     fun resolveApproval(allow: Boolean, always: Boolean = false) = chat.resolveApproval(allow, always)
 
+    // ---- the skill in play ---------------------------------------------------------------
+
+    /** True when the picked skill can still be read, so the composer never claims more than it has. */
+    fun skillAvailable(skill: SelectedSkill?): Boolean =
+        skill != null && !chat.skillBody(skill).isNullOrBlank()
+
+    /**
+     * Clears the conversation's skill. If the composer still starts with its token, the token
+     * goes too: leaving it there would put the same skill straight back on the next send.
+     */
+    fun clearSkill() {
+        val current = chat.selectedSkill.value ?: return
+        chat.selectSkill(null)
+        val token = "/" + SkillSelection.token(current.name)
+        val text = _input.value
+        val trimmed = text.trimStart()
+        if (trimmed.startsWith(token)) {
+            _input.value = trimmed.removePrefix(token).trimStart()
+        }
+    }
+
+    /** What the composer should say about a `/token` in the text, or null when there is none. */
+    fun skillTokenStatus(text: String): ComposerSkillStatus? {
+        val token = dev.musaed.app.data.SkillMention.find(text, chat.skillTokens()).second ?: return null
+        val resolved = chat.resolveSkillByToken(token)
+        return ComposerSkillStatus(
+            token = token,
+            name = resolved?.name ?: token,
+            available = resolved != null
+        )
+    }
+
+    /** The `/` menu was used: drop the trigger slash, then put the token at the cursor. */
+    fun onSkillPicked(name: String) {
+        val text = _input.value
+        if (text == "/" || text.endsWith(" /")) _input.value = text.dropLast(1)
+        chat.insertIntoComposer("/" + SkillSelection.token(name) + " ")
+    }
+
+    fun composerInsertionConsumed() = chat.composerInsertionConsumed()
+
     fun newChat() = chat.newChat()
 
     fun newChatInProject(projectId: String) = chat.newChat(projectId)
@@ -180,6 +234,24 @@ class ChatViewModel(
                     )
                 }
             }
-        return (local + fromAddOns).distinctBy { it.name }
+        val fromPlugins = pluginSkills.enabled().flatMap { record ->
+            record.skills.map { skill ->
+                Skill(
+                    id = SkillSelection.pluginSkillId(record.id, skill.entryPath),
+                    name = skill.name,
+                    description = skill.description.ifBlank { record.description },
+                    body = "",
+                    builtIn = false
+                )
+            }
+        }
+        return (local + fromAddOns + fromPlugins).distinctBy { it.name }
     }
 }
+
+/** The composer's one-line report about a `/token` in the text. */
+data class ComposerSkillStatus(
+    val token: String,
+    val name: String,
+    val available: Boolean
+)
