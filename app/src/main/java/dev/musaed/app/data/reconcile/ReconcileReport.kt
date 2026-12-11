@@ -109,12 +109,53 @@ object ReconcileReport {
             }
         }
 
-        out.append("\nEvery block below is CSV with its header row first, ready to pass to ")
-            .append("write_file as content. Amounts are signed the way the statement prints them: ")
+        out.append("\nThe four blocks below are the four sheets of the workbook: pass them to ")
+            .append("write_file as they are, in this order, in one call with format xlsx. Each block ")
+            .append("starts with '## ' and its sheet name, then a header row; a row starting with ")
+            .append("'==' is a coloured band. Amounts are signed the way the statement prints them: ")
             .append("positive is money in, negative is money out.\n")
 
         val blocks = ArrayList<String>()
-        blocks += "## matched pairs (" + result.pairs.size + ")" + "\n" +
+
+        // 1. The summary: what each side says, and the difference. Bands group the sections.
+        val summary = StringBuilder()
+        summary.append("## الملخص\n")
+        summary.append("البند,المبلغ\n")
+        summary.append("==كشف الحساب,${statement.rows.size} حركة\n")
+        summary.append(row("رصيد الافتتاح", show(statement.openingBalance)) + "\n")
+        summary.append(row("رصيد الإقفال", show(statement.closingBalance)) + "\n")
+        summary.append(row("إجمالي الداخل", Money.format(statement.inTotal)) + "\n")
+        summary.append(row("إجمالي الخارج", Money.format(statement.outTotal)) + "\n")
+        summary.append(row("الصافي", Money.format(statement.net)) + "\n")
+        summary.append("==دفتر الأستاذ,${ledger.rows.size} قيد\n")
+        summary.append(row("رصيد الافتتاح", show(ledger.opening)) + "\n")
+        summary.append(row("رصيد الإقفال", show(ledger.closing)) + "\n")
+        summary.append(row("إجمالي المدين", Money.format(ledger.inTotal)) + "\n")
+        summary.append(row("إجمالي الدائن", Money.format(ledger.outTotal)) + "\n")
+        summary.append(row("الصافي", Money.format(ledger.net)) + "\n")
+        summary.append("==الفرق\n")
+        summary.append(row("فرق رصيد الافتتاح", show(result.openingDifference)) + "\n")
+        summary.append(row("فرق رصيد الإقفال", show(result.closingDifference)) + "\n")
+        summary.append(row("فرق الداخل", Money.format(ledger.inTotal - statement.inTotal)) + "\n")
+        summary.append(row("فرق الخارج", Money.format(ledger.outTotal - statement.outTotal)) + "\n")
+        summary.append("==المطابقة\n")
+        summary.append(row("مطابق", "${result.pairs.size} زوج") + "\n")
+        summary.append(row("على الكشف فقط", "${result.bankOnly.size} حركة") + "\n")
+        summary.append(row("على الأستاذ فقط", "${result.ledgerOnly.size} قيد") + "\n")
+        // The postings the statement has no answer for, so nothing the tool found is dropped from
+        // the workbook a person reads: the tool's own text has them, and so does this sheet.
+        result.ledgerOnly.forEach { item ->
+            summary.append(
+                row(
+                    "${Dates.printed(item.row.date)} ${item.row.description}",
+                    Money.format(item.row.signed)
+                )
+            ).append('\n')
+        }
+        blocks += summary.toString()
+
+        // 2. The pairs themselves, one row per pair.
+        blocks += "## المطابقات\n" +
             "bank_date,bank_description,bank_amount,ledger_date,ledger_description,ledger_debit," +
             "ledger_credit,days_apart\n" +
             result.pairs.joinToString("\n") { pair ->
@@ -128,31 +169,64 @@ object ReconcileReport {
                     Money.format(pair.ledger.credit),
                     pair.dayGap.toString()
                 )
-            }
+            } + "\n"
 
-        blocks += "## only on the statement (" + result.bankOnly.size + ")" + "\n" +
-            "bank_date,bank_description,bank_amount,reference,why_unmatched\n" +
-            result.bankOnly.joinToString("\n") { item ->
-                row(
-                    item.row.date,
-                    item.row.description,
-                    Money.format(item.row.amount),
-                    item.row.reference,
-                    item.reason
-                )
+        // 3. Every statement row with the running balance the statement printed, and whether the
+        //    balance follows from the row above it: the check that says the rows were read right.
+        val extract = StringBuilder()
+        extract.append("## مستخرج الكشف\n")
+        extract.append("page,date,description,amount,balance,chain_ok,why_unmatched\n")
+        val reasons = result.bankOnly.associate { it.row.index to it.reason }
+        val matchedBank = result.pairs.map { it.bank.index }.toHashSet()
+        statement.rows.forEachIndexed { position, item ->
+            val newer = statement.rows.getOrNull(position - 1)
+            val chain = if (newer == null) {
+                ""
+            } else if (Money.cents(newer.balance - newer.amount) == Money.cents(item.balance)) {
+                "yes"
+            } else {
+                "no"
             }
+            extract.append(
+                row(
+                    item.page.toString(),
+                    item.date,
+                    item.description,
+                    Money.format(item.amount),
+                    Money.format(item.balance),
+                    chain,
+                    if (item.index in matchedBank) "" else reasons[item.index].orEmpty()
+                )
+            ).append('\n')
+        }
+        blocks += extract.toString()
 
-        blocks += "## only on the ledger (" + result.ledgerOnly.size + ")" + "\n" +
-            "ledger_date,ledger_description,ledger_debit,ledger_credit,why_unmatched\n" +
-            result.ledgerOnly.joinToString("\n") { item ->
+        // 4. The same day by day: how much of each day's activity matched, and how much did not.
+        val days = LinkedHashSet<String>()
+        statement.rows.forEach { days += it.date }
+        ledger.rows.forEach { days += it.date }
+        val daily = StringBuilder()
+        daily.append("## المطابقة اليومية\n")
+        daily.append("day,matched_count,matched_total,statement_only_count,statement_only_total,")
+            .append("ledger_only_count,ledger_only_total\n")
+        days.sorted().forEach { day ->
+            val pairsToday = result.pairs.filter { it.bank.date == day }
+            val bankOnlyToday = result.bankOnly.filter { it.row.date == day }
+            val ledgerOnlyToday = result.ledgerOnly.filter { it.row.date == day }
+            if (pairsToday.isEmpty() && bankOnlyToday.isEmpty() && ledgerOnlyToday.isEmpty()) return@forEach
+            daily.append(
                 row(
-                    item.row.date,
-                    item.row.description,
-                    Money.format(item.row.debit),
-                    Money.format(item.row.credit),
-                    item.reason
+                    day,
+                    pairsToday.size.toString(),
+                    Money.format(Money.round2(pairsToday.sumOf { it.bank.amount })),
+                    bankOnlyToday.size.toString(),
+                    Money.format(Money.round2(bankOnlyToday.sumOf { it.row.amount })),
+                    ledgerOnlyToday.size.toString(),
+                    Money.format(Money.round2(ledgerOnlyToday.sumOf { it.row.signed }))
                 )
-            }
+            ).append('\n')
+        }
+        blocks += daily.toString()
 
         for (block in blocks) {
             if (out.length + block.length + 2 > maxChars) {

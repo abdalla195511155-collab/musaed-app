@@ -45,12 +45,14 @@ class ReconcileToolTest {
     fun `every unmatched row comes with a reason, and the blocks are csv for write_file`() {
         val text = run().text
 
-        assertTrue(text, text.contains("## matched pairs (267)"))
+        // The four sheets of the workbook, in the order the report tells the model to send them.
+        assertTrue(text, text.contains("## الملخص"))
+        assertTrue(text, text.contains("## المطابقات"))
         assertTrue(text, text.contains("bank_date,bank_description,bank_amount,ledger_date"))
-        assertTrue(text, text.contains("## only on the statement (333)"))
-        assertTrue(text, text.contains("bank_date,bank_description,bank_amount,reference,why_unmatched"))
-        assertTrue(text, text.contains("## only on the ledger (47)"))
-        assertTrue(text, text.contains("ledger_date,ledger_description,ledger_debit,ledger_credit,why_unmatched"))
+        assertTrue(text, text.contains("## مستخرج الكشف"))
+        assertTrue(text, text.contains("page,date,description,amount,balance,chain_ok,why_unmatched"))
+        assertTrue(text, text.contains("## المطابقة اليومية"))
+        assertTrue(text, text.contains("day,matched_count,matched_total,statement_only_count"))
 
         // The unmatched rows carry the matcher's reason, so the classification that follows is
         // about categories, not about guessing why a row did not match.
