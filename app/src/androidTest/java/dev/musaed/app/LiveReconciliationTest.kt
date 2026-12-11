@@ -1,5 +1,6 @@
 package dev.musaed.app
 
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -58,6 +59,7 @@ class LiveReconciliationTest : AppUiTest() {
         val key = apiKey!!
 
         // 1. The real add-key screen, typed into like a person would.
+        step("add-key screen")
         waitForText("المفاتيح والموديل")
         tapDesc("ضيف مفتاح")
         waitForText("مفتاح API")
@@ -69,17 +71,21 @@ class LiveReconciliationTest : AppUiTest() {
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
 
         // 2. The finance plugin, imported from github.com over the real network.
+        step("import screen")
         drawer("استيراد من GitHub")
         waitForText("github.com/owner/repo")
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        step("scan the repository")
         tap("افحص")
         waitForText("تثبيت", 240_000)
         tap("تثبيت")
         awaitTrue(240_000) { Graph.extensions.records.value.any { it.name == "finance" } }
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
+        step("back to the chat")
         drawer("محادثة جديدة")
         waitForText("إيه اللي في دماغك")
+        step("open the file picker")
         tapDesc("مرفق")
         pickWorkbookFromDownloads()
         // The attachment chip carries its own remove action, so it is on screen only once the
@@ -95,6 +101,7 @@ class LiveReconciliationTest : AppUiTest() {
 
         typeIntoField(0, "/reconciliation طابق كشف البنك في الملف ده")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
+        step("send the turn")
         tapDesc("إرسال")
 
         // 4. The answer, waited for by watching the app stop streaming. Not a sleep.
@@ -119,9 +126,12 @@ class LiveReconciliationTest : AppUiTest() {
     }
 
     /** The system file picker is a different app: only the device UI can reach it. */
+    private fun step(name: String) = Log.i("MusaedLive", "step: $name")
+
     private fun pickWorkbookFromDownloads() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val name = "musaed-reconcile.xlsx"
+        step("picker: waiting for $name")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
         if (!device.wait(Until.hasObject(By.textContains(name)), 20_000)) {
             val downloads = device.findObject(By.text("Downloads"))
@@ -132,6 +142,10 @@ class LiveReconciliationTest : AppUiTest() {
         val file = device.findObject(By.textContains(name))
         assertNotNull("the workbook has to be offered by the picker", file)
         file.click()
+        // The picker is another app: wait until the app is in front again before touching
+        // Compose again, or the next query lands while a different window has focus.
+        val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
+        step("picker: closed, app in front = $back")
     }
 
     private fun exportArtifacts() {
