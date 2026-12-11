@@ -1,0 +1,70 @@
+# Status
+
+The board, as it actually is. Updated in the same pull request as every merge. If something is red,
+it says so here.
+
+Last updated: 2026-12-12 01:00 UTC+3.
+
+## Merged, with the run that proves it
+
+Every row is a fast gate that ran green on that commit. "Tests" is the number of JVM tests the run
+executed, read off its own unit-test report, not an estimate.
+
+| Change | Merge commit | Evidence |
+| --- | --- | --- |
+| An attachment is a file record, so a tool can find what the chat brought in | `d6c3175` | run `48862986818`, 444 tests, `AttachmentIntakeTest` |
+| A file the chat cannot use is not copied first (review of the above) | `d6c3175` | same run, `AttachmentIntakeTest`, fourth case |
+| A damaged index says so, and keeps a copy, instead of looking like a fresh install | `6e11048` | run `48868029039`, 479 tests, `DamagedDataTest`, 8 cases |
+| A connector that does not answer is said out loud, not turned into no tools | `e87351e` | run `48870670532`, 481 tests, `ToolLookupTimeoutTest`, 2 cases |
+| The gate, written down: `GOVERNANCE.md` and this file | `ecf956f` | run `48870781580`, 481 tests, docs only |
+| The user's files and the assistant's outputs in one list, and a workbook opens as its sheets | `069c343` | run `48873483807`, 490 tests, `ArtifactPreviewTest`, `FilesViewModelTest`, `FilesOpenTest` |
+| A reply the provider cut at its output limit is reported, and the half-written call does not run | `ffb6272` | run `48873620150`, 494 tests, `StreamParseTest`, `TruncatedReplyTest` |
+| `read_skill_file` reads a file that ships inside an imported component | `2e0b8ee` | run `48874409172`, 497 tests, `PluginSkillFileTest` |
+| The emulator suite is a release condition, and an infrastructure failure is no longer reported as a red test gate | `d94f436` | run `48875861497`, 497 tests |
+| A sheet with no title block freezes its header, its used range is right, and a connector that refused is not read as "no connectors" | `0eddbd3` | run `48876545156`, 492 tests, `ConnectorSilenceTest` |
+| Nine functions nothing calls are cut, and the switch that was kept gets the test it was kept for | `9a3930e` | run `48877915505`, 500 tests, `ConfirmToolCallsSettingTest` |
+| The damaged-data banner is drawn on the components library and the connectors | `ec37451` | run `48879129007`, 502 tests, `BannerOnEveryScreenTest` |
+| The stores are built when a screen asks, not on the launch path | `be38e40` | run `48879621341`, 503 tests |
+| The path map and the leak-and-drain map | `ce192d4` | run `48880627864`, 504 tests, docs only |
+| A tool result is capped at 20,000 characters on the wire | `1c57431` | run `48882000637`, 506 tests, `ToolResultCeilingTest` |
+| The Files screen says how much room the files take, and never deletes one to make room | `22179b3` | run `48883045289`, 509 tests, `StoragePressureTest`, 3 cases |
+| The conversation file is written on the writer's thread, and a save that did not land says so | PR `#38` (squash of it is this row's merge) | run `48883749166`, 517 tests, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
+
+## The two numbers this merge was asked for
+
+Printed by the tests into the gate log of run `48883749166`, on a 3,054 KiB history (40 chats, 150
+messages each):
+
+- **The conversation file.** Caller-thread cost of a settled message: **13.59 ms before, 0.64 ms
+  after**, 21x less. The encode is on the writer thread now; what is left on the caller is the
+  snapshot copy.
+- **A streamed answer.** 5,000 fragments cost **99 list rebuilds, not 5,000**: one per 50 ms flush
+  instead of one per token.
+
+## Open, in order
+
+1. **The emulator gate is not yet a gate.** The retry rule now matches the plugin form Gradle writes
+   in lower case, covers plugin resolution, says plainly that no test result was produced, and
+   carries a selftest the fast gate runs. Still open: a run that shows `Starting N tests` with N
+   greater than zero. The emulator suite on `live-on-main` `9cb8850` failed tonight; that suite and
+   the live three-file test belong to the device agent, and this board reports them rather than
+   fixing them.
+2. **Fix 5, second half**: the audit row's `decision` is guessed from the result text instead of the
+   decision taken, so a blocked tool and a timed-out approval are recorded as `allow`. Not started.
+3. **Release shrinking**: the release build is unminified and carries the full icon set. Not
+   started, and it changes what is shipped, so the owner decides.
+4. **Duplicate helpers and stale strings**: nothing has been cut since the owner froze deletions.
+   Anything unreferenced stays in the tree and is recorded in `docs/PATH-MAP.md` as "not called,
+   kept".
+
+## In flight, not merged
+
+Nothing. PR `#38` is the last one, and it carries this file.
+
+## The gate trade, on the record
+
+The emulator suite runs on `main` and on dispatch, not on every pull request, because its queue was
+delaying the fast gate that guards every merge. The trade is written into `GOVERNANCE.md` as a
+release condition: nothing is built, released or handed over unless the emulator suite is green on
+that exact `main` commit. A UI break can land on `main`; it then blocks the release instead of the
+merge.
