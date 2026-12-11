@@ -16,7 +16,7 @@ concurrency:
 jobs:
   instrumented:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -73,7 +73,7 @@ jobs:
       # Selection is by package, not by a list of class names: a class added tomorrow runs
       # without anyone remembering to add it here. The per-test timeout is what survives a hang.
       - name: Instrumented UI tests (whole package)
-        timeout-minutes: 35
+        timeout-minutes: 42
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30

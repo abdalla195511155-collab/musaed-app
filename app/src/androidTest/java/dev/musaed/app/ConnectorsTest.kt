@@ -14,6 +14,10 @@ class ConnectorsTest : AppUiTest() {
 
     private val mcp = MockWebServer()
 
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+    }
+
     private fun startMcp() {
         mcp.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {

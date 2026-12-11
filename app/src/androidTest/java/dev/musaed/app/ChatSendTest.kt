@@ -91,7 +91,7 @@ class ChatSendTest : AppUiTest() {
     @Test
     fun theVerifyButtonAsksAnotherKey() {
         startProvider()
-        seedMockKeys(1)
+        seedMockKeys(2)
 
         waitForText("إيه اللي في دماغك")
         typeIntoField(0, "سؤال")
