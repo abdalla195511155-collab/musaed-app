@@ -48,6 +48,11 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // A test that measures something prints the number, and the number has to land in the gate
+        // log: "before and after" is only evidence if it can be read off the run that proved it.
+        unitTests.all { test ->
+            test.testLogging { showStandardStreams = true }
+        }
     }
 
     packaging {

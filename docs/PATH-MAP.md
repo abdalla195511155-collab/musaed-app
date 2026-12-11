@@ -1,7 +1,8 @@
 # Path map
 
 Every path in the app, from the thing the user does to the thing they see, marked **working**,
-**removed**, or **not called, kept**. Written 2026-12-12, after the merges up to `ec37451`.
+**removed**, or **not called, kept**. Written 2026-12-12, after the merges up to `ec37451`, and
+kept current with each merge since.
 
 The rule for this file: an entry is only "working" if there is a test that proves the user-visible
 end of it, named here. Where there is no such test, the entry says so instead of claiming one. That
@@ -29,6 +30,7 @@ is the honest state of the tree, not a wish for it.
 | Connector did not answer | any turn with connectors | a line saying the connector refused, and which one | `ConnectorSilenceTest`, `ToolLookupTimeoutTest` |
 | Tool loop runs away | any turn | stops at 40 rounds or the turn budget, and says so | `AgentLoopTest` |
 | Corrupted conversation store | opening the chat | the damaged-data banner, with a copy to save | `DamagedDataTest` |
+| A conversation that did not reach the disk | any settled message | a line in the transcript saying it was not saved, and what is at risk | `TranscriptSaveFailureTest`, `TranscriptWriterTest` |
 
 ## Files and outputs
 
@@ -38,6 +40,7 @@ is the honest state of the tree, not a wish for it.
 | Open a file the user brought in | tap a row | text, sheets, an image, or a plain sentence | `FilesOpenTest`, `ArtifactPreviewTest` |
 | See what the assistant wrote | Files screen, outputs section | the same row and the same viewer | `FilesViewModelTest` |
 | Delete an output | row, delete | the row and its bytes go | `FilesViewModelTest` |
+| How much room the files take | Files screen, above the list | the total, that nothing was deleted, and the delete button as the action | `StoragePressureTest` |
 | Save a file to the phone | row, save | the system save dialog, real bytes, not the preview | `FilesOpenTest` (path), no test of the write itself |
 | Damaged files index | Files screen | banner naming the data, plus the kept copy listed | `DamagedDataTest`, `FilesViewModelTest` |
 

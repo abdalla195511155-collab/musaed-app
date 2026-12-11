@@ -57,22 +57,25 @@ reading the tree, not by a test.
 
 | Store | Grows with | Cleanup today | Verdict |
 | --- | --- | --- | --- |
-| Artifacts (assistant outputs) | every file the model writes | manual delete only | **open** - no cap, no eviction, and the bytes live until the user deletes them |
-| File records (user files) | every file brought in | manual delete only | **open**, same shape |
-| Conversations | every message of every conversation, in one JSON file | manual delete | **open** - and the whole file is re-encoded when a message settles (the per-token cost item in `STATUS.md`) |
+| Artifacts (assistant outputs) | every file the model writes | manual delete, and the Files screen says the total once it passes 250 MB | **bounded by the user, by decision** - no eviction: the oldest artifact is often the one a reconciliation refers back to, so nothing is removed for the user. The number and the delete button are the fix. |
+| File records (user files) | every file brought in | manual delete, same line, same total | **bounded by the user, by decision**, same shape |
+| Conversations | every message of every conversation, in one JSON file | manual delete | **open** - the file still grows without a cap. The encode no longer runs on the caller's thread: the caller takes the snapshot and one writer thread encodes and writes. A write that does not land now says so in the transcript. |
 | Audit | every tool call | newest 500 | capped, untested |
 | Damaged-data copies | one per damaged store | none | bounded in practice: one per store |
 
 ## Expected failures: what breaks first
 
-1. **Data growth.** The conversation file is rewritten whole on every settle, so the first thing to
-   hurt as history grows is the pause after each answer. It is the known per-token cost item, and it
-   is the top of the queue for a measured fix.
+1. **Data growth.** The conversation file is rewritten whole on every settle. That used to be the
+   pause after each answer, on the caller's thread; the encode is on the writer's thread now, so the
+   remaining cost is the snapshot copy and the write. The file itself still grows without a cap, so
+   the next thing to hurt on a very long history is the copy and the disk, not the screen.
 2. **A long conversation.** History is re-sent in full each turn, so the provider's context limit is
    reached before anything in the app complains. Today the provider's error is what the user sees.
 3. **Disk.** Artifacts and file records have no cap, so a heavy user runs the phone out of space
-   before the app has any opinion about it. Nothing currently says "you are out of room" in that
-   case; a failed write surfaces as the store's own error, not as a cleanup offer.
+   before the app has any opinion about it. The Files screen now says the total once it passes
+   250 MB and points at the delete button, which is the cleanup offer; nothing is deleted for the
+   user. A write that fails while the disk is full is still the store's own error, except for the
+   conversation file, which now says so in the transcript.
 4. **A bad network mid-answer.** The stream drops, the key is marked unhealthy, the turn moves on or
    fails with a named error. Covered by `StreamParseTest` and `KeyFailoverTest`.
 

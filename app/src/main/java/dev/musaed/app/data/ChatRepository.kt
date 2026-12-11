@@ -70,11 +70,20 @@ class ChatRepository(
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
 
-    /** One writer thread for the transcript file, so writes land in the order they were taken. */
-    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-        Thread(r, "musaed-transcripts").apply { isDaemon = true }
-    }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /**
+     * The transcript file's writer: the encode and the write happen on its thread, in the order the
+     * changes were made. The caller only takes the snapshot.
+     */
+    private val writer = TranscriptWriter(
+        storeFile = storeFile,
+        json = json,
+        onFailure = { message -> noteSaveFailure(message) }
+    )
+
+    /** True once the transcript's failure has been said, so a full disk does not repeat itself. */
+    private var saveFailureNoted = false
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
@@ -518,13 +527,19 @@ class ChatRepository(
                             }
                         )
 
+                        // Fragments arrive per token; the list is rebuilt per flush, not per token.
+                        val streamed = StreamBuffer()
+                        fun appendToAnswer(text: String) {
+                            if (text.isEmpty()) return
+                            updateMessage(assistantForRound) { current ->
+                                current.copy(content = current.content + text, servedBy = key.label)
+                            }
+                        }
                         client.stream(key, systemPrompt, history, if (closing) emptyMap() else tools).collect { event ->
                             when (event) {
                                 is StreamEvent.Delta -> {
                                     textFromThisKey += event.text.length
-                                    updateMessage(assistantForRound) { current ->
-                                        current.copy(content = current.content + event.text, servedBy = key.label)
-                                    }
+                                    streamed.add(event.text)?.let { appendToAnswer(it) }
                                 }
 
                                 is StreamEvent.ToolUse -> toolUses += event
@@ -532,6 +547,8 @@ class ChatRepository(
                                 else -> Unit
                             }
                         }
+                        // Whatever the buffer still holds goes in before the turn looks at the answer.
+                        appendToAnswer(streamed.take())
 
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
@@ -1089,15 +1106,32 @@ class ChatRepository(
     }
 
     /**
-     * Encoding is cheap and stays on the caller's thread so the snapshot is taken now; the write
-     * itself goes to one background thread. A whole transcript is too much to touch on the main
-     * thread every time a message lands, and a single writer keeps the snapshots in order.
+     * Hands the transcript to the writer.
+     *
+     * The snapshot is taken here, because it has to be the list as it is now; the encoding and the
+     * write happen on the writer's thread. Encoding the whole history on the caller's thread was
+     * the expensive half of every settled message, and nothing the screen shows needs it to happen
+     * there.
      */
     private fun persist() {
-        val text = runCatching {
-            json.encodeToString(ListSerializer(Conversation.serializer()), forDisk(_conversations.value))
-        }.getOrNull() ?: return
-        runCatching { writer.execute { JsonFile.writeAtomic(storeFile, text) } }
+        writer.save(_conversations.value)
+    }
+
+    /**
+     * Says, in the transcript the user is reading, that this conversation did not reach the disk.
+     *
+     * A save that failed silently is the user's chats gone with no warning, and it is the one thing
+     * the screen cannot show by itself: until the app closes, a conversation that was never written
+     * looks exactly like one that was. The line goes in without going back through [persist],
+     * because that is the path that just failed.
+     */
+    private fun noteSaveFailure(message: String) {
+        if (saveFailureNoted) return
+        saveFailureNoted = true
+        setMessages(
+            _messages.value + ChatMessage(role = ChatMessage.Role.SYSTEM, content = message),
+            persist = false
+        )
     }
 
     private companion object {

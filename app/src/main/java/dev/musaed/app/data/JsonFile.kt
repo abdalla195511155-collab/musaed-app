@@ -31,12 +31,19 @@ sealed interface StoredText {
  */
 object JsonFile {
 
-    fun writeAtomic(file: File, text: String) {
-        val dir = file.parentFile ?: return
+    /**
+     * Writes [text] over [file], and says whether the file now holds it.
+     *
+     * The answer matters: a write that did not land is a save the user thinks happened. Callers
+     * that have somewhere to say so use the result; the ones that do not keep the old behaviour of
+     * ignoring it.
+     */
+    fun writeAtomic(file: File, text: String): Boolean {
+        val dir = file.parentFile ?: return false
         if (!dir.exists()) dir.mkdirs()
         val tmp = File(dir, file.name + ".tmp")
         val bak = File(dir, file.name + ".bak")
-        runCatching {
+        return runCatching {
             tmp.writeText(text)
             if (file.exists() && file.length() > 0) {
                 runCatching { file.copyTo(bak, overwrite = true) }
@@ -46,7 +53,8 @@ object JsonFile {
                 file.writeText(text)
             }
             tmp.delete()
-        }
+            file.isFile && file.length() == text.toByteArray().size.toLong()
+        }.getOrDefault(false)
     }
 
     /**
