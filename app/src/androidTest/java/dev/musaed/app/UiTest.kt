@@ -112,10 +112,18 @@ abstract class AppUiTest {
 
     protected fun waitForText(text: String, timeoutMs: Long = 15_000) {
         if (hasText(text)) return
-        val deadline = System.currentTimeMillis() + timeoutMs
+        // Wait first, because most text arrives without scrolling; only then look further down.
+        val quick = minOf(timeoutMs, 6_000L)
+        val quickDeadline = System.currentTimeMillis() + quick
+        while (System.currentTimeMillis() < quickDeadline) {
+            if (hasText(text)) return
+            Thread.sleep(100)
+        }
+        if (scrollToText(text)) return
+        val deadline = System.currentTimeMillis() + (timeoutMs - quick)
         while (System.currentTimeMillis() < deadline) {
-            if (scrollToText(text)) return
-            Thread.sleep(200)
+            if (hasText(text)) return
+            Thread.sleep(150)
         }
         throw AssertionError("text never appeared: $text")
     }

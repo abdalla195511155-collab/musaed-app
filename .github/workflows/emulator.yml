@@ -69,6 +69,7 @@ jobs:
       # The suite runs in three groups. Each group has its own timeout, so one hanging test
       # costs that group and not the whole run, and the other groups still report.
       - name: UI tests - onboarding, keys, settings, navigation
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -77,9 +78,10 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.OnboardingTest,dev.musaed.app.KeysTest,dev.musaed.app.SettingsTest,dev.musaed.app.DrawerNavTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.OnboardingTest,dev.musaed.app.KeysTest,dev.musaed.app.SettingsTest,dev.musaed.app.DrawerNavTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
 
       - name: UI tests - projects, artifacts, skills, add-ons, connectors
+        timeout-minutes: 12
         if: always()
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -89,9 +91,10 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ProjectsTest,dev.musaed.app.ArtifactsTest,dev.musaed.app.SkillsTest,dev.musaed.app.AddOnsTest,dev.musaed.app.ConnectorsTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ProjectsTest,dev.musaed.app.ArtifactsTest,dev.musaed.app.SkillsTest,dev.musaed.app.AddOnsTest,dev.musaed.app.ConnectorsTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
 
       - name: UI tests - chat, approval card, storage errors, dark mode, screenshots
+        timeout-minutes: 12
         if: always()
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -101,7 +104,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ChatSendTest,dev.musaed.app.ApprovalCardTest,dev.musaed.app.StorageErrorTest,dev.musaed.app.DarkModeTest,dev.musaed.app.ScreenshotTourTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ChatSendTest,dev.musaed.app.ApprovalCardTest,dev.musaed.app.StorageErrorTest,dev.musaed.app.DarkModeTest,dev.musaed.app.ScreenshotTourTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
 
       - name: Pull screenshots from the device
         if: always()
