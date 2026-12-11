@@ -2,7 +2,6 @@ package dev.musaed.app
 
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -63,10 +62,14 @@ class SettingsTest : AppUiTest() {
         // save button, and the save button whose sibling is a field. tapExact("حفظ") alone could
         // not work, because the row is a separate list item and was not composed until scrolled to.
         scrollToText("توكن GitHub")
-        val tokenField = compose.onNode(hasSetTextAction() and hasAnySibling(hasText("حفظ")))
+        // Qualified on purpose: AppUiTest has its own hasText(String): Boolean, and an unqualified
+        // hasText here resolves to that member, not to the SemanticsMatcher. That is a compile
+        // error, and it is exactly what broke the first attempt at this fix.
+        val saveLabel = androidx.compose.ui.test.hasText("حفظ")
+        val tokenField = compose.onNode(hasSetTextAction() and hasAnySibling(saveLabel))
         tokenField.performTextClearance()
         tokenField.performTextInput("ghp_instrumented_token")
-        compose.onNode(hasText("حفظ") and hasAnySibling(hasSetTextAction())).performClick()
+        compose.onNode(saveLabel and hasAnySibling(hasSetTextAction())).performClick()
         assertEquals("ghp_instrumented_token", Graph.settings.settings.value.githubToken)
 
         // The diagnostics report is built and then shown, with a copy action.
