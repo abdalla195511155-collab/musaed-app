@@ -124,21 +124,22 @@ class ComposerFlowTest : AppUiTest() {
         waitForText("إرفاق أو إضافة ملفات")
         shoot("21-plus-sheet")
 
-        // 2. The add-ons list, with the installed add-ons and their status.
-        openAddOnsFromComposer()
+        // 2. The add-ons list, with the installed add-ons and their status. The sheet is already
+        // open from the step above, so this only picks the row.
+        tap("الإضافات")
         waitForText("أدوات المحاسبة")
         assertTrue(hasText("مفعّل · مهارتين"))
         shoot("22-installed-add-ons")
 
         // 3. That add-on's skills, each with a one-line description.
-        tapExact("أدوات المحاسبة")
+        tap("أدوات المحاسبة")
         waitForText("تسوية الحسابات")
         assertTrue(hasText("مطابقة الأرصدة مع كشف البنك"))
         assertTrue(hasText("تحليل الفروق"))
         shoot("23-add-on-skills")
 
         // 4. Picking one returns to the chat with its token in the composer.
-        tapExact("تسوية الحسابات")
+        tap("تسوية الحسابات")
         waitForText("المهارة في الرسالة: تسوية الحسابات")
         assertEquals("/تسوية-الحسابات ", composerText())
         assertEquals("تسوية الحسابات", Graph.chat.selectedSkill.value?.name)
@@ -161,12 +162,13 @@ class ComposerFlowTest : AppUiTest() {
     fun theOtherAddOnsSkillOfTheSameNameIsTheOneThatRuns() {
         waitForText("إيه اللي في دماغك")
 
-        openAddOnsFromComposer()
+        withManualClock { tapDesc("قائمة الإضافة") }
+        tap("الإضافات")
         waitForText("أدوات المراجعة")
-        tapExact("أدوات المراجعة")
+        tap("أدوات المراجعة")
 
         waitForText("تسوية من ميزان المراجعة")
-        tapExact("تسوية الحسابات")
+        tap("تسوية الحسابات")
 
         waitForText("المهارة في الرسالة: تسوية الحسابات")
         assertEquals(
@@ -183,17 +185,18 @@ class ComposerFlowTest : AppUiTest() {
     fun anImportedPluginsSkillsAreListedAndReachTheModel() {
         waitForText("إيه اللي في دماغك")
 
-        openAddOnsFromComposer()
+        withManualClock { tapDesc("قائمة الإضافة") }
+        tap("الإضافات")
         waitForText("finance")
         assertTrue(hasText("مفعّل · مهارة واحدة"))
         shoot("26-plugin-in-the-list")
 
-        tapExact("finance")
+        tap("finance")
         waitForText("reconciliation")
         assertTrue(hasText("Reconcile accounts against the subledger"))
         shoot("27-plugin-skills")
 
-        tapExact("reconciliation")
+        tap("reconciliation")
         waitForText("المهارة في الرسالة: reconciliation")
         assertEquals("/reconciliation ", composerText())
 
