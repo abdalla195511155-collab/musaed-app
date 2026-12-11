@@ -64,8 +64,10 @@ Level 2 is appended as a tool-visible message, not as system text, so the transc
 
 ## Built-in skills (v1)
 
-`pdf-extract`, `code-review`, `meeting-notes`, `email-draft`. They ship inside the APK as assets, can be disabled, and cannot be deleted, so there is always something to demonstrate the mechanism.
+Three skills ship inside the APK as assets under `app/src/main/assets/skills/`: `arabic-style` (أسلوب عربي), `code-review` (مراجعة كود) and `daily-brief` (بريف اليوم). Their names and descriptions are in Arabic because that is what the model and the skills screen show; the instruction bodies are unchanged. They can be disabled and cannot be deleted, so there is always something to demonstrate the mechanism.
 
 ## Testing
 
-`SkillRouterTest` covers: explicit mention wins, description match loads one body, ambiguous match loads two, disabled skill never loads, name collision resolves to the add-on, oversized body truncates.
+`SkillFolderTest` covers bundled-skill discovery for both asset listing shapes, `SkillFilesTest` covers reference-file reading (path escape refused, size cap), and `SkillMentionTest` covers explicit `/name` mention.
+
+Level 3 is served by the app's own `musaed__read_skill_file` tool: a skill body points at a file such as `arabic-style/references/words.md` and the model reads that one file, cut at 20,000 characters. Reading is local, so it never asks for approval, and a path can never leave the skills folder.

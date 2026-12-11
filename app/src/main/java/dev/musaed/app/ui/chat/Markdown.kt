@@ -1,0 +1,346 @@
+package dev.musaed.app.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+
+/** One rendered piece of a markdown answer. */
+sealed interface MdBlock {
+    data class Paragraph(val text: String) : MdBlock
+    data class Heading(val level: Int, val text: String) : MdBlock
+    data class Code(val language: String, val code: String) : MdBlock
+    data class Bullets(val items: List<String>) : MdBlock
+    data class Numbered(val items: List<String>) : MdBlock
+    data class Quote(val text: String) : MdBlock
+    data object Rule : MdBlock
+}
+
+/**
+ * A small markdown parser covering what models actually emit: headings, fenced code, bullets,
+ * numbered lists, quotes, rules and inline bold/italic/code/links.
+ *
+ * Pure so it is unit tested; the Compose side below only draws the result.
+ */
+object Markdown {
+
+    fun parse(text: String): List<MdBlock> {
+        val blocks = mutableListOf<MdBlock>()
+        val lines = text.replace("\r\n", "\n").split("\n")
+        val paragraph = StringBuilder()
+
+        fun flush() {
+            if (paragraph.isNotBlank()) {
+                blocks += MdBlock.Paragraph(paragraph.toString().trim())
+                paragraph.setLength(0)
+            }
+        }
+
+        var i = 0
+        while (i < lines.size) {
+            val trimmed = lines[i].trim()
+            when {
+                trimmed.startsWith("```") -> {
+                    flush()
+                    val language = trimmed.removePrefix("```").trim()
+                    val code = StringBuilder()
+                    i += 1
+                    while (i < lines.size && !lines[i].trim().startsWith("```")) {
+                        code.append(lines[i]).append('\n')
+                        i += 1
+                    }
+                    blocks += MdBlock.Code(language, code.toString().trimEnd('\n'))
+                }
+
+                trimmed.isEmpty() -> flush()
+
+                trimmed.startsWith("#") -> {
+                    flush()
+                    val level = trimmed.takeWhile { it == '#' }.length.coerceIn(1, 6)
+                    blocks += MdBlock.Heading(level, trimmed.drop(level).trim())
+                }
+
+                trimmed == "---" || trimmed == "***" || trimmed == "___" -> {
+                    flush()
+                    blocks += MdBlock.Rule
+                }
+
+                trimmed.startsWith(">") -> {
+                    flush()
+                    val quote = mutableListOf<String>()
+                    while (i < lines.size && lines[i].trim().startsWith(">")) {
+                        quote += lines[i].trim().removePrefix(">").trim()
+                        i += 1
+                    }
+                    blocks += MdBlock.Quote(quote.joinToString(" "))
+                    continue
+                }
+
+                isBullet(trimmed) -> {
+                    flush()
+                    val items = mutableListOf<String>()
+                    while (i < lines.size && isBullet(lines[i].trim())) {
+                        items += lines[i].trim().drop(2).trim()
+                        i += 1
+                    }
+                    blocks += MdBlock.Bullets(items)
+                    continue
+                }
+
+                isNumbered(trimmed) -> {
+                    flush()
+                    val items = mutableListOf<String>()
+                    while (i < lines.size && isNumbered(lines[i].trim())) {
+                        items += lines[i].trim().substringAfter(". ").trim()
+                        i += 1
+                    }
+                    blocks += MdBlock.Numbered(items)
+                    continue
+                }
+
+                else -> {
+                    if (paragraph.isNotEmpty()) paragraph.append('\n')
+                    paragraph.append(trimmed)
+                }
+            }
+            i += 1
+        }
+        flush()
+        return blocks
+    }
+
+    private fun isBullet(line: String): Boolean =
+        line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ")
+
+    private fun isNumbered(line: String): Boolean {
+        val marker = line.substringBefore(' ')
+        if (!marker.endsWith(".")) return false
+        val digits = marker.dropLast(1)
+        return digits.isNotEmpty() && digits.all { it.isDigit() }
+    }
+
+    /** Inline formatting: **bold**, *italic*, `code`, [label](url). */
+    @Composable
+    fun inline(text: String, color: Color): AnnotatedString {
+        val accent = MaterialTheme.colorScheme.primary
+        return buildAnnotatedString {
+            var i = 0
+            while (i < text.length) {
+                when {
+                    text.startsWith("**", i) -> {
+                        val end = text.indexOf("**", i + 2)
+                        if (end > 0) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                                append(text.substring(i + 2, end))
+                            }
+                            i = end + 2
+                        } else {
+                            append(text[i]); i += 1
+                        }
+                    }
+
+                    text[i] == '`' -> {
+                        val end = text.indexOf('`', i + 1)
+                        if (end > 0) {
+                            withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = accent)) {
+                                append(text.substring(i + 1, end))
+                            }
+                            i = end + 1
+                        } else {
+                            append(text[i]); i += 1
+                        }
+                    }
+
+                    text.startsWith("[", i) -> {
+                        val labelEnd = text.indexOf("](", i)
+                        val urlEnd = if (labelEnd > 0) text.indexOf(')', labelEnd) else -1
+                        if (labelEnd > 0 && urlEnd > labelEnd) {
+                            val label = text.substring(i + 1, labelEnd)
+                            val url = text.substring(labelEnd + 2, urlEnd)
+                            withStyle(SpanStyle(color = accent)) { append(label) }
+                            if (url.isNotBlank() && url != label) append(" ($url)")
+                            i = urlEnd + 1
+                        } else {
+                            append(text[i]); i += 1
+                        }
+                    }
+
+                    text[i] == '*' -> {
+                        val end = text.indexOf('*', i + 1)
+                        if (end > i + 1) {
+                            withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) {
+                                append(text.substring(i + 1, end))
+                            }
+                            i = end + 1
+                        } else {
+                            append(text[i]); i += 1
+                        }
+                    }
+
+                    else -> {
+                        append(text[i]); i += 1
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Draws a markdown answer inside the chat transcript. */
+@Composable
+fun MarkdownText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onBackground,
+    onSaveCode: ((language: String, code: String) -> Unit)? = null
+) {
+    val blocks = remember(text) { Markdown.parse(text) }
+    val clipboard = LocalClipboardManager.current
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEach { block ->
+            when (block) {
+                is MdBlock.Paragraph -> Text(
+                    text = Markdown.inline(block.text, color),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = color
+                )
+
+                is MdBlock.Heading -> Text(
+                    text = Markdown.inline(block.text, color),
+                    style = when (block.level) {
+                        1 -> MaterialTheme.typography.titleLarge
+                        2 -> MaterialTheme.typography.titleMedium
+                        else -> MaterialTheme.typography.titleSmall
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                    color = color
+                )
+
+                is MdBlock.Code -> Column(Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 2.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = block.language.ifBlank { "كود" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (onSaveCode != null) {
+                                    TextButton(onClick = { onSaveCode(block.language, block.code) }) {
+                                        Text("حفظ كمخرج", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                TextButton(onClick = { clipboard.setText(AnnotatedString(block.code)) }) {
+                                    Text("نسخ", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            // The screen is RTL, so a horizontally scrolling box starts at its
+                            // right edge and the first characters of a code line sit off screen.
+                            // Code reads left to right, so the scroll box does too.
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalLayoutDirection provides
+                                    androidx.compose.ui.unit.LayoutDirection.Ltr
+                            ) {
+                                Text(
+                                    text = block.code,
+                                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp)
+                                        .padding(bottom = 12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                is MdBlock.Bullets -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    block.items.forEach { item ->
+                        Row {
+                            Text("•", color = color, style = MaterialTheme.typography.bodyLarge)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = Markdown.inline(item, color),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = color
+                            )
+                        }
+                    }
+                }
+
+                is MdBlock.Numbered -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    block.items.forEachIndexed { index, item ->
+                        Row {
+                            Text("${index + 1}.", color = color, style = MaterialTheme.typography.bodyLarge)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = Markdown.inline(item, color),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = color
+                            )
+                        }
+                    }
+                }
+
+                is MdBlock.Quote -> Row(Modifier.fillMaxWidth()) {
+                    Spacer(
+                        Modifier
+                            .width(3.dp)
+                            .height(18.dp)
+                            .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = Markdown.inline(block.text, color),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                MdBlock.Rule -> Spacer(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+            }
+        }
+    }
+}

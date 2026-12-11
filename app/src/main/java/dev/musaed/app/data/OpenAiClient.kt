@@ -1,0 +1,262 @@
+package dev.musaed.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Streaming client for two wire protocols:
+ *
+ *  - [Provider.OPENAI]: POST {base}/v1/chat/completions, SSE `choices[0].delta.content`
+ *  - [Provider.ANTHROPIC]: POST {base}/v1/messages, SSE `content_block_delta`
+ *
+ * Both are plain HTTP, no SDKs. Tool calls are parsed out of the same stream: OpenAI sends
+ * `delta.tool_calls` fragments, Anthropic sends a `tool_use` block whose JSON arrives in
+ * `input_json_delta` pieces. Fragments are stitched back together and emitted as
+ * [StreamEvent.ToolUse] when the stream ends.
+ */
+class OpenAiClient {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        // A watchdog, not a cap on long answers: if the stream goes quiet this long, the turn
+        // fails with a named error instead of spinning forever.
+        .readTimeout(120, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    @Volatile
+    private var activeCall: Call? = null
+
+    fun cancelActive() {
+        activeCall?.cancel()
+        activeCall = null
+    }
+
+    fun stream(
+        key: ApiKey,
+        systemPrompt: String,
+        messages: List<ChatMessage>,
+        tools: Map<String, List<McpTool>> = emptyMap()
+    ): Flow<StreamEvent> = flow {
+        val history = messages.filter {
+            it.role != ChatMessage.Role.SYSTEM &&
+                (it.content.isNotBlank() || it.toolCalls.isNotEmpty() || it.role == ChatMessage.Role.TOOL)
+        }
+
+        val body: JsonObject = when (key.provider) {
+            Provider.OPENAI -> WireBody.openAi(key.model, systemPrompt, history, tools)
+            Provider.ANTHROPIC -> WireBody.anthropic(key.model, systemPrompt, history, tools)
+        }
+        val request = request(key, body.toString())
+
+        val call = http.newCall(request)
+        activeCall = call
+
+        val response = try {
+            call.execute()
+        } catch (e: IOException) {
+            if (!currentCoroutineContext().isActive) return@flow
+            throw KeyFailureException(key.label, "Network error: ${e.message ?: "unreachable"}", true)
+        }
+
+        // Stitched tool calls, keyed by the provider's block index.
+        val toolIds = mutableMapOf<Int, String>()
+        val toolNames = mutableMapOf<Int, String>()
+        val toolArgs = mutableMapOf<Int, StringBuilder>()
+
+        response.use { resp ->
+            if (!resp.isSuccessful) {
+                val errorBody = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                throw KeyFailureException(key.label, describeHttpError(resp.code, errorBody), retryableStatus(resp.code))
+            }
+            val source = resp.body?.source()
+                ?: throw KeyFailureException(key.label, "Empty response body", true)
+
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val line = try {
+                    source.readUtf8Line()
+                } catch (e: IOException) {
+                    if (!currentCoroutineContext().isActive) return@flow
+                    throw KeyFailureException(key.label, "Stream dropped: ${e.message ?: "closed"}", true)
+                } ?: break
+
+                if (line.isBlank() || line.startsWith(":") || line.startsWith("event:")) continue
+                if (!line.startsWith("data:")) continue
+
+                val data = line.removePrefix("data:").trim()
+                if (data == "[DONE]") break
+
+                val chunk = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
+
+                chunk["error"]?.let { err ->
+                    val message = runCatching { err.jsonObject["message"]?.jsonPrimitive?.content }
+                        .getOrNull() ?: err.toString()
+                    throw KeyFailureException(key.label, message, true)
+                }
+
+                when (key.provider) {
+                    Provider.OPENAI -> {
+                        val delta = runCatching {
+                            chunk["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject
+                        }.getOrNull()
+
+                        val text = runCatching { delta?.get("content")?.jsonPrimitive?.content }.getOrNull()
+                        if (!text.isNullOrEmpty()) emit(StreamEvent.Delta(text))
+
+                        val calls = runCatching { delta?.get("tool_calls")?.jsonArray }.getOrNull()
+                        calls?.forEachIndexed { fallbackIndex, element ->
+                            val obj = element as? JsonObject ?: return@forEachIndexed
+                            val index = runCatching { obj["index"]?.jsonPrimitive?.content?.toInt() }
+                                .getOrNull() ?: fallbackIndex
+                            runCatching { obj["id"]?.jsonPrimitive?.content }.getOrNull()
+                                ?.takeIf { it.isNotBlank() }?.let { toolIds[index] = it }
+                            runCatching {
+                                obj["function"]?.jsonObject?.get("name")?.jsonPrimitive?.content
+                            }.getOrNull()?.takeIf { it.isNotBlank() }?.let { toolNames[index] = it }
+                            runCatching {
+                                obj["function"]?.jsonObject?.get("arguments")?.jsonPrimitive?.content
+                            }.getOrNull()?.let { piece ->
+                                toolArgs.getOrPut(index) { StringBuilder() }.append(piece)
+                            }
+                        }
+                    }
+
+                    Provider.ANTHROPIC -> {
+                        val type = runCatching { chunk["type"]?.jsonPrimitive?.content }.getOrNull()
+                        val index = runCatching { chunk["index"]?.jsonPrimitive?.content?.toInt() }
+                            .getOrNull() ?: 0
+
+                        if (type == "content_block_start") {
+                            val block = runCatching { chunk["content_block"]?.jsonObject }.getOrNull()
+                            if (block?.get("type")?.jsonPrimitive?.content == "tool_use") {
+                                runCatching { block["id"]?.jsonPrimitive?.content }.getOrNull()
+                                    ?.let { toolIds[index] = it }
+                                runCatching { block["name"]?.jsonPrimitive?.content }.getOrNull()
+                                    ?.let { toolNames[index] = it }
+                                toolArgs.getOrPut(index) { StringBuilder() }
+                            }
+                        }
+
+                        if (type == "content_block_delta") {
+                            val delta = runCatching { chunk["delta"]?.jsonObject }.getOrNull()
+                            when (runCatching { delta?.get("type")?.jsonPrimitive?.content }.getOrNull()) {
+                                "text_delta" -> {
+                                    val text = runCatching { delta?.get("text")?.jsonPrimitive?.content }
+                                        .getOrNull()
+                                    if (!text.isNullOrEmpty()) emit(StreamEvent.Delta(text))
+                                }
+
+                                "input_json_delta" -> {
+                                    runCatching { delta?.get("partial_json")?.jsonPrimitive?.content }
+                                        .getOrNull()?.let { piece ->
+                                            toolArgs.getOrPut(index) { StringBuilder() }.append(piece)
+                                        }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        activeCall = null
+
+        toolNames.forEach { (index, name) ->
+            val arguments = toolArgs[index]?.toString()?.takeIf { it.isNotBlank() } ?: "{}"
+            emit(
+                StreamEvent.ToolUse(
+                    callId = toolIds[index] ?: "call_$index",
+                    name = name,
+                    argumentsJson = arguments
+                )
+            )
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun request(key: ApiKey, payload: String): Request {
+        val builder = Request.Builder()
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "text/event-stream")
+            .post(payload.toRequestBody(JSON_MEDIA))
+
+        return when (key.provider) {
+            Provider.OPENAI -> builder
+                .url(openAiEndpoint(key.baseUrl))
+                .addHeader("Authorization", "Bearer ${key.apiKey.trim()}")
+                .build()
+
+            Provider.ANTHROPIC -> builder
+                .url(anthropicEndpoint(key.baseUrl))
+                .addHeader("x-api-key", key.apiKey.trim())
+                .addHeader("anthropic-version", "2023-06-01")
+                .build()
+        }
+    }
+
+    private fun openAiEndpoint(baseUrl: String): String {
+        val base = baseUrl.trim().trimEnd('/')
+        return when {
+            base.endsWith("/chat/completions") -> base
+            base.endsWith("/v1") -> "$base/chat/completions"
+            else -> "$base/v1/chat/completions"
+        }
+    }
+
+    private fun anthropicEndpoint(baseUrl: String): String {
+        val base = baseUrl.trim().trimEnd('/')
+        return when {
+            base.endsWith("/messages") -> base
+            base.endsWith("/v1") -> "$base/messages"
+            else -> "$base/v1/messages"
+        }
+    }
+
+    // ------------------------------------------------------------------ errors
+
+    private fun retryableStatus(code: Int): Boolean = when (code) {
+        400 -> false
+        else -> true
+    }
+
+    private fun describeHttpError(code: Int, body: String): String {
+        val detail = runCatching {
+            json.parseToJsonElement(body).jsonObject["error"]?.jsonObject
+                ?.get("message")?.jsonPrimitive?.content
+        }.getOrNull()?.take(160)
+
+        val base = when (code) {
+            401 -> "Key rejected (401)"
+            402 -> "No credit on this key (402)"
+            403 -> "Access denied (403)"
+            404 -> "Model or path not found (404)"
+            429 -> "Rate limited (429)"
+            500, 502, 503, 504 -> "Provider unavailable ($code)"
+            else -> "HTTP $code"
+        }
+        return if (detail.isNullOrBlank()) base else "$base: $detail"
+    }
+
+    private companion object {
+        val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+    }
+}

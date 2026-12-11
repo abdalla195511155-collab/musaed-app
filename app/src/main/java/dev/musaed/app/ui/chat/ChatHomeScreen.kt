@@ -1,0 +1,818 @@
+package dev.musaed.app.ui.chat
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.musaed.app.data.Attachment
+import dev.musaed.app.data.AttachmentKind
+import dev.musaed.app.data.ChatMessage
+import dev.musaed.app.data.ChatStatus
+import dev.musaed.app.data.ErrorText
+import dev.musaed.app.data.ToolApproval
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatHomeScreen(
+    viewModel: ChatViewModel,
+    userName: String,
+    onOpenDrawer: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val messages by viewModel.messages.collectAsState()
+    val status by viewModel.status.collectAsState()
+    val input by viewModel.input.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val pending by viewModel.pending.collectAsState()
+    val readingFiles by viewModel.readingFiles.collectAsState()
+    val approval by viewModel.approval.collectAsState()
+    val projects by viewModel.projects.collectAsState()
+    val conversations by viewModel.conversations.collectAsState()
+    val currentId by viewModel.currentId.collectAsState()
+    val projectName = conversations.firstOrNull { it.id == currentId }
+        ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
+
+    val context = LocalContext.current
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> viewModel.attach(context, uris) }
+
+    val keys = settings.enabledKeys
+    val activeKey = keys.firstOrNull { it.id == settings.activeKeyId } ?: keys.firstOrNull()
+
+    var showModels by remember { mutableStateOf(false) }
+    var showProjects by remember { mutableStateOf(false) }
+    var showSkills by remember { mutableStateOf(false) }
+
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(Icons.Filled.Menu, contentDescription = "القائمة")
+                }
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = projectName ?: "مساعد",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (settings.spendTodayUsd > 0) {
+                        Text(
+                            text = "≈ \$${String.format("%.3f", settings.spendTodayUsd)} النهاردة",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = viewModel::newChat) {
+                    Icon(Icons.Outlined.Add, contentDescription = "محادثة جديدة")
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            if (keys.isEmpty()) {
+                NoKeysOnboarding(
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (messages.isEmpty()) {
+                Greeting(
+                    userName = userName,
+                    onSuggestion = { viewModel.onInputChange(it) },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Conversation(
+                    messages = messages,
+                    listState = listState,
+                    approval = approval,
+                    onSaveCode = { language, code -> viewModel.saveArtifact(language, code) },
+                    onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
+                    onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
+                    onAllowOnce = { viewModel.resolveApproval(true) },
+                    onAlways = { viewModel.resolveApproval(true, always = true) },
+                    onDeny = { viewModel.resolveApproval(false) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (input.isNotBlank() && activeKey != null && activeKey.hasPrice) {
+                val inTokens = (input.length / 4.0).toInt()
+                Text(
+                    text = "≈ $inTokens توكن دخل · ≈ \$${String.format("%.4f", activeKey.estimateCost(inTokens, 0))} قبل الإرسال",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                )
+            }
+
+            StatusLine(status = status)
+
+            Composer(
+                value = input,
+                busy = status is ChatStatus.Thinking || status is ChatStatus.RunningTool,
+                modelLabel = activeKey?.let { "${it.model}" } ?: "مفيش موديل",
+                onValueChange = { value ->
+                    viewModel.onInputChange(value)
+                    if (value == "/" || value.endsWith(" /")) showSkills = true
+                },
+                onSend = viewModel::send,
+                onStop = viewModel::stop,
+                onAttach = { filePicker.launch(arrayOf("*/*")) },
+                pending = pending,
+                readingFiles = readingFiles,
+                onRemoveAttachment = viewModel::removePending,
+                onVoice = {
+                    scope.launch { snackbar.showSnackbar("الإدخال بالصوت في النسخة الجاية") }
+                },
+                onSkills = { showSkills = true },
+                onModels = { showModels = true },
+                onProjects = { showProjects = true }
+            )
+        }
+    }
+
+    if (showModels) {
+        ModelSheet(
+            keys = keys,
+            activeId = activeKey?.id,
+            health = settings.keyHealth,
+            onDismiss = { showModels = false },
+            onSelect = {
+                viewModel.setActiveKey(it.id)
+                showModels = false
+            }
+        )
+    }
+
+    if (showProjects) {
+        ProjectSheet(
+            projects = projects,
+            currentId = conversations.firstOrNull { it.id == currentId }?.projectId,
+            onDismiss = { showProjects = false },
+            onNone = {
+                viewModel.setProject(null)
+                showProjects = false
+            },
+            onPick = { projectId ->
+                viewModel.setProject(projectId)
+                showProjects = false
+            }
+        )
+    }
+
+    if (showSkills) {
+        SkillSheet(
+            skills = viewModel.skillsForMenu().map { it.name to it.description },
+            onDismiss = { showSkills = false },
+            onPick = { name ->
+                val current = input.trim()
+                viewModel.onInputChange("/" + name.replace(" ", "-").lowercase() + " " + current)
+                showSkills = false
+            }
+        )
+    }
+}
+
+/** First launch: say plainly what is missing and give one button that fixes it. */
+@Composable
+private fun NoKeysOnboarding(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 26.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            shape = CircleShape,
+            modifier = Modifier.size(56.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    "🔑",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "ضيف مفتاح API عشان نبدأ",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "التطبيق بيشتغل بمفتاحك انت: OpenAI أو OpenRouter أو Groq أو Anthropic. " +
+                "المفتاح بيتخزن على الموبايل بس، ومفيش أي حساب أو اشتراك.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onOpenSettings) {
+            Text("افتح الإعدادات")
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "الإعدادات ← + ← الصق المفتاح ← حفظ",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun Greeting(
+    userName: String,
+    onSuggestion: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "أهلاً ${userName.ifBlank { "" }}",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "إيه اللي في دماغك؟",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(18.dp))
+        listOf(
+            "اكتب لي إيميل قصير ومحترم",
+            "لخّص الملف ده لما أبعته",
+            "راجع الكود ده وقولي المشاكل"
+        ).forEach { suggestion ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .padding(vertical = 3.dp)
+                    .clickable { onSuggestion(suggestion) }
+            ) {
+                Text(
+                    text = suggestion,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Conversation(
+    messages: List<ChatMessage>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    approval: ToolApproval?,
+    onSaveCode: (String, String) -> Unit,
+    onVerify: (String) -> Unit,
+    onSaveAttachment: (Attachment) -> Unit,
+    onAllowOnce: () -> Unit,
+    onAlways: () -> Unit,
+    onDeny: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(Modifier.size(6.dp)) }
+        items(messages, key = { it.id }) { message ->
+            MessageRow(
+                message = message,
+                onSaveCode = onSaveCode,
+                onVerify = onVerify,
+                onSaveAttachment = onSaveAttachment
+            )
+        }
+        approval?.let { pending ->
+            item(key = "approval-${pending.id}") {
+                ToolApprovalCard(
+                    approval = pending,
+                    onAllowOnce = onAllowOnce,
+                    onAlways = onAlways,
+                    onDeny = onDeny
+                )
+            }
+        }
+        item { Spacer(Modifier.size(8.dp)) }
+    }
+}
+
+@Composable
+private fun MessageRow(
+    message: ChatMessage,
+    onSaveCode: (String, String) -> Unit,
+    onVerify: (String) -> Unit,
+    onSaveAttachment: (Attachment) -> Unit
+) {
+    when (message.role) {
+        ChatMessage.Role.SYSTEM -> Text(
+            text = message.content,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        )
+
+        ChatMessage.Role.USER -> Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (message.attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    message.attachments.forEach { attachment ->
+                        AttachmentChip(
+                            attachment = attachment,
+                            onRemove = null,
+                            onSave = if (attachment.kind == AttachmentKind.IMAGE &&
+                                attachment.imageBase64.isNotEmpty()
+                            ) {
+                                { onSaveAttachment(attachment) }
+                            } else null
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+            }
+            Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth(0.85f)
+            ) {
+                Text(
+                    text = message.content,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+            }
+        }
+
+        ChatMessage.Role.TOOL -> Column(Modifier.fillMaxWidth()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text(
+                        text = "نتيجة الأداة",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = message.content.take(1200),
+                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        ChatMessage.Role.ASSISTANT -> Column(Modifier.fillMaxWidth()) {
+            if (message.toolCalls.isNotEmpty()) {
+                Column(Modifier.padding(bottom = 6.dp)) {
+                    message.toolCalls.forEach { call ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Outlined.Build,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = call.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            if (message.content.isNotBlank()) {
+                MarkdownText(text = message.content, onSaveCode = onSaveCode)
+            }
+            if (message.streaming) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(11.dp),
+                        strokeWidth = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        message.servedBy ?: "بيفكّر",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            message.error?.let {
+                Text(
+                    text = ErrorText.arabic(it),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            if (!message.streaming && message.error == null && message.outputTokens > 0) {
+                Text(
+                    text = buildString {
+                        append("≈ ${message.inputTokens + message.outputTokens} توكن")
+                        if (message.costUsd > 0) append(" · ≈ \$${String.format("%.4f", message.costUsd)}")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (message.verificationOf != null && message.crossCheckNote.isNotBlank()) {
+                Text(
+                    text = message.crossCheckNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (message.verificationOf == null && !message.streaming && message.error == null &&
+                message.content.isNotBlank() && message.servedBy != null
+            ) {
+                TextButton(onClick = { onVerify(message.id) }) {
+                    Text("تحقّق بمزوّد تاني", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (!message.streaming && message.error == null) {
+                message.servedBy?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(status: ChatStatus) {
+    val text = when (status) {
+        is ChatStatus.Idle -> return
+        is ChatStatus.NoKeys -> "ضيف مفتاح API من الإعدادات عشان نبدأ"
+        is ChatStatus.Thinking -> "${status.keyLabel} · بيفكّر…"
+        is ChatStatus.RunningTool -> "بيشغّل ${status.name}…"
+        is ChatStatus.Switching -> "اتبدل ${status.from} ← ${status.to} · ${status.reason}"
+        is ChatStatus.Failed -> ErrorText.arabic(status.message)
+    }
+    val isError = status is ChatStatus.Failed || status is ChatStatus.NoKeys || status is ChatStatus.Switching
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun Composer(
+    value: String,
+    busy: Boolean,
+    modelLabel: String,
+    pending: List<Attachment>,
+    readingFiles: Boolean,
+    onRemoveAttachment: (String) -> Unit,
+    onValueChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onAttach: () -> Unit,
+    onVoice: () -> Unit,
+    onSkills: () -> Unit,
+    onModels: () -> Unit,
+    onProjects: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Row(
+                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Chip(text = modelLabel, onClick = onModels)
+                Spacer(Modifier.width(6.dp))
+                Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
+            }
+
+            if (pending.isNotEmpty() || readingFiles) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    if (readingFiles) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.5.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    pending.forEach { attachment ->
+                        AttachmentChip(attachment = attachment, onRemove = { onRemoveAttachment(attachment.id) })
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+            }
+
+            TextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp, max = 160.dp),
+                placeholder = {
+                    Text(
+                        "اسأل أي حاجة…  اكتب / لاختيار سكيل",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                textStyle = MaterialTheme.typography.bodyLarge,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent
+                ),
+                maxLines = 6,
+                keyboardOptions = KeyboardOptions.Default
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onAttach) {
+                    Icon(
+                        Icons.Outlined.AttachFile,
+                        contentDescription = "مرفق",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onSkills) {
+                    Text(
+                        "/",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onVoice) {
+                    Icon(
+                        Icons.Outlined.Mic,
+                        contentDescription = "صوت",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    color = if (value.isBlank() && !busy) MaterialTheme.colorScheme.surfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clickable { if (busy) onStop() else onSend() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (busy) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
+                            contentDescription = if (busy) "إيقاف" else "إرسال",
+                            tint = if (value.isBlank() && !busy) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentChip(
+    attachment: Attachment,
+    onRemove: (() -> Unit)?,
+    onSave: (() -> Unit)? = null
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = when (attachment.kind) {
+                    AttachmentKind.IMAGE -> Icons.Outlined.Image
+                    AttachmentKind.TEXT -> Icons.Outlined.Description
+                    AttachmentKind.UNREADABLE -> Icons.Outlined.Close
+                },
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = if (attachment.kind == AttachmentKind.UNREADABLE)
+                    MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = attachment.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (attachment.kind == AttachmentKind.UNREADABLE)
+                    MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp)
+            )
+            Text(
+                text = "  ${attachment.readableSize}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (onSave != null) {
+                TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
+                    Text("حفظ", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (onRemove != null) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "شيل المرفق",
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .height(28.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon) {
+                Icon(
+                    Icons.Outlined.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

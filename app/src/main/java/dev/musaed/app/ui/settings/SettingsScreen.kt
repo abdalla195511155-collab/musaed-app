@@ -1,0 +1,709 @@
+package dev.musaed.app.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.musaed.app.data.ApiKey
+import dev.musaed.app.data.AppSettings
+import dev.musaed.app.data.KeyHealth
+import dev.musaed.app.data.Provider
+import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
+
+private data class Preset(
+    val label: String,
+    val baseUrl: String,
+    val model: String,
+    val provider: Provider
+)
+
+private val presets = listOf(
+    Preset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", Provider.OPENAI),
+    Preset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", Provider.OPENAI),
+    Preset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", Provider.OPENAI),
+    Preset("Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", Provider.ANTHROPIC)
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    onOpenConnectors: () -> Unit = {}
+) {
+    val settings by viewModel.settings.collectAsState()
+    val storageError by viewModel.storageError.collectAsState()
+    val artifacts by dev.musaed.app.Graph.artifacts.artifacts.collectAsState()
+    val storageUsed = artifacts.sumOf { it.sizeBytes }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var diagnostics by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<ApiKey?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+
+    var promptDraft by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }
+    var tokenDraft by remember(settings.githubToken) { mutableStateOf(settings.githubToken) }
+    var tokenVisible by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("الإعدادات") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        editing = ApiKey()
+                        showEditor = true
+                    }) {
+                        Icon(Icons.Outlined.Add, contentDescription = "ضيف مفتاح")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            storageError?.let { message ->
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                "مشكلة في تخزين الإعدادات",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("المفاتيح والموديل", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "بيتجرّبوا بالترتيب. المفاتيح متخزّنة على الجهاز بس.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (settings.keys.isEmpty()) {
+                item {
+                    Text(
+                        "مفيش مفاتيح. ضيف واحد عشان تبدأ — OpenAI أو OpenRouter أو أي " +
+                            "خدمة متوافقة مع OpenAI.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            itemsIndexed(settings.keys, key = { _, key -> key.id }) { index, key ->
+                KeyCard(
+                    key = key,
+                    settings = settings,
+                    position = index + 1,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < settings.keys.lastIndex,
+                    onToggle = { viewModel.saveKey(key.copy(enabled = it)) },
+                    onMoveUp = { viewModel.moveKey(key.id, up = true) },
+                    onMoveDown = { viewModel.moveKey(key.id, up = false) },
+                    onEdit = {
+                        editing = key
+                        showEditor = true
+                    },
+                    onDelete = { viewModel.deleteKey(key.id) }
+                )
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("تبديل المفاتيح تلقائياً", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "لو مفتاح وقع أو خلصت حصته، اللي بعده يجاوب " +
+                                    "والتبديل بيظهر في المحادثة.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoFailover,
+                            onCheckedChange = viewModel::setAutoFailover
+                        )
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenConnectors() }
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("الكونكتورز", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "سيرفرات MCP وأدواتها، وصلاحيات كل أداة: اسأل أو اسمح أو امنع.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                SectionHeader("المظهر واللغة")
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("system" to "حسب النظام", "light" to "فاتح", "dark" to "غامق").forEach { (value, label) ->
+                        val selected = settings.themeMode == value
+                        OutlinedButton(
+                            onClick = { viewModel.setThemeMode(value) },
+                            colors = if (selected) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors()
+                        ) { Text(label) }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("اللغة", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "العربية · الإنجليزية جاية في تحديث. الواجهة كلها من اليمين للشمال.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                SectionHeader("البيانات والخصوصية")
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            "تقرير من غير مفاتيح ولا محتوى رسايل: الإصدار، الأجهزة، حالة كل مفتاح، " +
+                                "الكونكتورز، وآخر الأدوات اللي اشتغلت.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            diagnostics = dev.musaed.app.data.Diagnostics.build(
+                                appVersion = runCatching {
+                                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                                }.getOrNull() ?: "?",
+                                settings = settings,
+                                artifacts = artifacts,
+                                audit = dev.musaed.app.Graph.audit.entries.value,
+                                crashReport = runCatching {
+                                    dev.musaed.app.CrashActivity.reportFile(context)
+                                        .takeIf { it.exists() }?.readText()
+                                }.getOrNull(),
+                                connectors = dev.musaed.app.Graph.mcp.servers().map { it.name }
+                            )
+                        }) { Text("اعمل تقرير") }
+                    }
+                }
+            }
+
+            item {
+                Text("التخزين", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            "المخرجات: ${humanBytes(storageUsed)} من 5 ج.ب",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "مفيش حد أقصى على عدد الملفات أو المحادثات. المرفقات بتتقري على الجهاز " +
+                                "وبتتبعت للمزوّد بس في الرسالة اللي بتبعتها فيها.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text("تعليمات النظام", style = MaterialTheme.typography.bodyLarge)
+            }
+            item {
+                OutlinedTextField(
+                    value = promptDraft,
+                    onValueChange = { promptDraft = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    placeholder = { Text(DEFAULT_SYSTEM_PROMPT, style = MaterialTheme.typography.bodyMedium) }
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { viewModel.setSystemPrompt(promptDraft) }) {
+                        Text("حفظ التعليمات")
+                    }
+                    TextButton(onClick = {
+                        promptDraft = DEFAULT_SYSTEM_PROMPT
+                        viewModel.setSystemPrompt(DEFAULT_SYSTEM_PROMPT)
+                    }) { Text("إرجاع") }
+                }
+            }
+
+            item {
+                Text(
+                    "توكن GitHub (اختياري)",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = tokenDraft,
+                        onValueChange = { tokenDraft = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text("ghp_…  (بيرفع حد الطلبات)") },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        visualTransformation = if (tokenVisible) VisualTransformation.None
+                        else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { tokenVisible = !tokenVisible }) {
+                                Icon(
+                                    if (tokenVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = "إظهار التوكن"
+                                )
+                            }
+                        }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { viewModel.setGithubToken(tokenDraft) }) {
+                        Text("حفظ")
+                    }
+                }
+            }
+
+            item {
+                Column(Modifier.padding(vertical = 20.dp)) {
+                    Text(
+                        "مساعد ${dev.musaed.app.BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "مفاتيحك وإعداداتك مش بتسيب الجهاز غير في الطلبات اللي " +
+                            "بتروح للرابط الأساسي اللي انت ظبطه.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        KeyEditorDialog(
+            initial = editing ?: ApiKey(),
+            isNew = settings.keys.none { it.id == (editing?.id ?: "") },
+            onDismiss = { showEditor = false },
+            onSave = { key ->
+                viewModel.saveKey(key)
+                showEditor = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun HealthBadge(health: KeyHealth?) {
+    val status = health?.status ?: "unknown"
+    val color = when (status) {
+        "ok" -> MaterialTheme.colorScheme.primary
+        "limited" -> MaterialTheme.colorScheme.tertiary
+        "rejected" -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        color = color.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = health?.arabicLabel ?: "لسه متجربش",
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun KeyCard(
+    key: ApiKey,
+    position: Int,
+    settings: AppSettings,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$position",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "  ${key.label}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                HealthBadge(health = settings.keyHealth[key.id])
+                Spacer(Modifier.width(6.dp))
+                Switch(checked = key.enabled, onCheckedChange = onToggle)
+            }
+            // One line, ellipsised: the URL and model used to wrap mid-token and the masked
+            // key then ran on after them, which read as one garbled line.
+            Text(
+                text = if (key.provider == Provider.ANTHROPIC)
+                    "${key.baseUrl}  ·  ${key.model}  ·  Anthropic"
+                else "${key.baseUrl}  ·  ${key.model}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                key.maskedKey,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "طلّع فوق")
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "نزّل تحت")
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "تعديل")
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "حذف")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyEditorDialog(
+    initial: ApiKey,
+    isNew: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (ApiKey) -> Unit
+) {
+    var label by remember { mutableStateOf(initial.label) }
+    var baseUrl by remember { mutableStateOf(initial.baseUrl) }
+    var model by remember { mutableStateOf(initial.model) }
+    var apiKey by remember { mutableStateOf(initial.apiKey) }
+    var provider by remember { mutableStateOf(initial.provider) }
+    var visible by remember { mutableStateOf(false) }
+    var priceIn by remember { mutableStateOf(if (initial.priceInPerMillion > 0) initial.priceInPerMillion.toString() else "") }
+    var priceOut by remember { mutableStateOf(if (initial.priceOutPerMillion > 0) initial.priceOutPerMillion.toString() else "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isNew) "ضيف مفتاح API" else "تعديل المفتاح") },
+        text = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = baseUrl == preset.baseUrl,
+                            onClick = {
+                                baseUrl = preset.baseUrl
+                                model = preset.model
+                                provider = preset.provider
+                                if (label.isBlank()) label = preset.label
+                            },
+                            label = { Text(preset.label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "البروتوكول:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(
+                        selected = provider == Provider.OPENAI,
+                        onClick = { provider = Provider.OPENAI },
+                        label = { Text("متوافق مع OpenAI", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    FilterChip(
+                        selected = provider == Provider.ANTHROPIC,
+                        onClick = { provider = Provider.ANTHROPIC },
+                        label = { Text("Anthropic", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("الاسم") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("الرابط الأساسي") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (dev.musaed.app.data.NetSafety.isPublicPlainHttp(baseUrl)) {
+                    Text(
+                        text = dev.musaed.app.data.NetSafety.WARNING,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("الموديل") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("مفتاح API") },
+                    singleLine = true,
+                    visualTransformation = if (visible) VisualTransformation.None
+                    else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    trailingIcon = {
+                        IconButton(onClick = { visible = !visible }) {
+                            Icon(
+                                if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = "إظهار المفتاح"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = priceIn,
+                        onValueChange = { priceIn = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("سعر المليون دخل") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = priceOut,
+                        onValueChange = { priceOut = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("سعر المليون خرج") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "بالدولار لكل مليون توكن، زي ما مزوّدك بيعلن. سيبها فاضية لو مش عارف: التطبيق مش هيخمّن سعر.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(
+                        initial.copy(
+                            label = label.ifBlank { "المفتاح" },
+                            baseUrl = baseUrl.trim(),
+                            model = model.trim(),
+                            apiKey = apiKey.trim(),
+                            provider = provider,
+                            priceInPerMillion = priceIn.toDoubleOrNull() ?: 0.0,
+                            priceOutPerMillion = priceOut.toDoubleOrNull() ?: 0.0
+                        )
+                    )
+                },
+                enabled = apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
+            ) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+private fun humanBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes بايت"
+    bytes < 1024 * 1024 -> "${bytes / 1024} ك.ب"
+    bytes < 1024L * 1024 * 1024 -> String.format("%.1f م.ب", bytes / 1024.0 / 1024.0)
+    else -> String.format("%.2f ج.ب", bytes / 1024.0 / 1024.0 / 1024.0)
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Column(Modifier.padding(top = 18.dp, bottom = 2.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(2.dp))
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
+    }
+}

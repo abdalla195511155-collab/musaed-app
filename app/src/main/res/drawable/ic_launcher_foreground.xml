@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Musaed's own mark: a cream speech shape on deep green, no borrowed brand geometry. -->
+    <path
+        android:fillColor="#FAF8F3"
+        android:pathData="M54,26c-15.5,0 -28,11.6 -28,26c0,8.4 4.3,15.9 11,20.7V86l11.4,-6.3c1.8,0.3 3.7,0.5 5.6,0.5c15.5,0 28,-11.6 28,-26S69.5,26 54,26z" />
+    <path
+        android:fillColor="#1C4F3D"
+        android:pathData="M42,50h6v6h-6zM51,50h6v6h-6zM60,50h6v6h-6z" />
+</vector>

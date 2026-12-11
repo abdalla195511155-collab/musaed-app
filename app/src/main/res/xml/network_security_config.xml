@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain HTTP is allowed on purpose. The product's promise is "bring your own endpoint": a
+  llama.cpp / Ollama / LM Studio box on the same LAN, and MCP connectors that only speak
+  http. Android blocks cleartext by default, which would turn every one of those into an
+  unexplained failure. Nothing here weakens HTTPS, which is still used whenever the URL says so.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

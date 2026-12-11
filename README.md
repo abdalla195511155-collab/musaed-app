@@ -35,3 +35,17 @@ The APK lands in `app/build/outputs/apk/debug/app-debug.apk`. CI runs the same t
 Design and plan only. No app code is in this repo yet; the screens in the design page are renders, not a running build.
 
 التصميم والشاشات بالعربي هنا: https://files.instinct.com/ul90dm5yrlb2
+
+## Source code
+
+The Android app itself now lives in this repo, built and tested on every push and pull request by
+`.github/workflows/android.yml`: JVM unit tests first, then a debug APK uploaded as a run artifact.
+
+| Path | What it is |
+| --- | --- |
+| `app/` | The application module (Kotlin, Jetpack Compose, no backend) |
+| `app/README.md` | What the app does today, and what it deliberately does not do |
+| `gradle/`, `gradlew` | The Gradle wrapper CI uses |
+| `.github/workflows/android.yml` | Unit tests, debug APK, artifact upload |
+
+Local build: `./gradlew testDebugUnitTest assembleDebug` (JDK 17, Android SDK 35).
