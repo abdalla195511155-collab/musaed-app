@@ -63,7 +63,9 @@ class ChatRepository(
     /** The clock the budget is measured on, so a test can compress three minutes into a millisecond. */
     private val clock: () -> Long = System::currentTimeMillis,
     /** The Python behind run_python. A test passes a fake so no interpreter is needed. */
-    private val codeRunner: CodeRunner = PythonRuntime(context)
+    private val codeRunner: CodeRunner = PythonRuntime(context),
+    /** How long a connector gets to list its tools before the turn goes on without them. */
+    private val toolLookupTimeoutMs: Long = TOOL_LOOKUP_TIMEOUT_MS
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -421,20 +423,37 @@ class ChatRepository(
             )
         )
 
-        val systemPrompt = buildSystemPrompt(
+        var systemPrompt = buildSystemPrompt(
             userText = prompt,
             mentionedSkill = skillToken,
             selectedSkill = _selected.value
         )
         val autoFailover = settings.settings.value.autoFailover
         // Never let a slow connector delay the first token: tools are looked up with a short cap.
-        val tools = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(8_000) { mcp.tools() } ?: emptyMap()
-        }.getOrDefault(emptyMap()).let { found ->
+        // When the cap is hit with connectors configured, that is a fact about this turn, not an
+        // empty list: the model is told, and so is the user, instead of the turn answering as if
+        // it had looked and found nothing.
+        val lookup = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(toolLookupTimeoutMs) { mcp.tools() }
+        }.getOrNull()
+        val connectorsUnavailable = lookup == null && mcp.hasServers()
+        val connectorTools = lookup.orEmpty().let { found ->
             // A tool the user blocked is not offered to the model at all: it is dropped here,
             // where the list is built, not only where the call is made.
             ToolBridge.offered(found, settings.settings.value.toolPolicies)
-        } + ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
+        }
+        if (connectorsUnavailable) {
+            systemPrompt += "\n\n" + TOOLS_UNAVAILABLE_RULE
+            setMessages(
+                _messages.value + ChatMessage(
+                    role = ChatMessage.Role.SYSTEM,
+                    content = "الكونكتورز المفعّلة مش ردّت في ${toolLookupTimeoutMs / 1000} ثانية، " +
+                        "فأدواتها مش متاحة في الدور ده."
+                )
+            )
+        }
+        val tools = connectorTools +
+            ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
             // The app's own tools are offered through the same block list as a connector's: a tool
             // the user blocked is not offered at all, whichever side it comes from.
             ToolBridge.offered(
@@ -1052,6 +1071,19 @@ class ChatRepository(
          * is longer than any run observed and still bounded.
          */
         const val TURN_BUDGET_MS = 20 * 60 * 1000L
+
+        /** How long a connector gets to list its tools before the turn goes on without them. */
+        const val TOOL_LOOKUP_TIMEOUT_MS = 8_000L
+
+        /**
+         * Said in the system prompt on the turn where the connectors did not answer, so the model
+         * cannot answer as if it had checked them.
+         */
+        const val TOOLS_UNAVAILABLE_RULE =
+            "## Connector tools unavailable\n" +
+                "The user has connectors configured, but they did not answer in time, so none of " +
+                "their tools are available in this turn. If the answer would need one, say so " +
+                "plainly instead of guessing or claiming you looked."
 
         /** How long a 429 keeps a key out of the front of the queue. */
         const val RATE_LIMIT_COOLDOWN_MS = 60 * 1000L
