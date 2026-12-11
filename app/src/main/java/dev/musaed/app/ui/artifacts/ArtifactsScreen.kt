@@ -67,9 +67,7 @@ fun ArtifactsScreen(
         val current = open!!
         ArtifactViewer(
             artifact = current,
-            content = if (current.kind == ArtifactKind.IMAGE) "" else store.content(current),
-            imagePath = if (current.kind == ArtifactKind.IMAGE) store.pathOf(current) else null,
-            sourceFile = File(store.pathOf(current)),
+            store = store,
             onBack = { open = null },
             onDelete = { pendingDelete = current }
         )
@@ -141,35 +139,11 @@ fun ArtifactsScreen(
                 }
             }
             items(visible, key = { it.id }) { artifact ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { open = artifact }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                artifact.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${label(artifact.kind)} · ${human(artifact.sizeBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { pendingDelete = artifact }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "حذف")
-                        }
-                    }
-                }
+                ArtifactRow(
+                    artifact = artifact,
+                    onClick = { open = artifact },
+                    onDelete = { pendingDelete = artifact }
+                )
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -186,106 +160,6 @@ fun ArtifactsScreen(
             onDismiss = { pendingDelete = null }
         )
     }
-}
-
-@Composable
-private fun ArtifactViewer(
-    artifact: Artifact,
-    content: String,
-    imagePath: String?,
-    sourceFile: File,
-    onBack: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
-    var note by remember { mutableStateOf<String?>(null) }
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val target = result.data?.data
-        if (result.resultCode == Activity.RESULT_OK && target != null) {
-            note = FileExport.write(context, target, sourceFile)
-                ?: "اتحفظ في الجهاز: ${artifact.name}"
-        }
-    }
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
-            }
-            Text(
-                artifact.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = {
-                exportLauncher.launch(
-                    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = artifact.mime
-                        putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(artifact.name, artifact.mime))
-                    }
-                )
-            }) { Text("حفظ") }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(content)) }) { Text("نسخ") }
-            TextButton(onClick = onDelete) { Text("حذف") }
-        }
-        note?.let { text ->
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-        if (imagePath != null) {
-            val bitmap = remember(imagePath) {
-                android.graphics.BitmapFactory.decodeFile(imagePath)?.asImageBitmap()
-            }
-            if (bitmap != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = bitmap,
-                    contentDescription = artifact.name,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                )
-            } else {
-                Text(
-                    "الصورة مش قابلة للعرض، بس الملف محفوظ على الجهاز.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-        } else {
-            Text(
-                text = content,
-                style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-            )
-        }
-    }
-}
-
-private fun label(kind: ArtifactKind): String = when (kind) {
-    ArtifactKind.CODE -> "كود"
-    ArtifactKind.DOCUMENT -> "مستند"
-    ArtifactKind.IMAGE -> "صورة"
 }
 
 internal fun human(bytes: Long): String = when {

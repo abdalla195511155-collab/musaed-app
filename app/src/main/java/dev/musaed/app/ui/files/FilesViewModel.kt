@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.musaed.app.data.DamageReport
+import dev.musaed.app.data.Artifact
+import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
@@ -13,11 +15,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The Files screen: the records as they are on disk, and one way to add more. */
+/**
+ * The Files screen: the files the user brought in, and the files the assistant produced, in one
+ * place. They are two stores on disk (a record of what arrived, an artifact of what was written),
+ * but a person thinks of both as "the files", so the screen shows both and a tool's own message
+ * about where its output went is true.
+ */
 class FilesViewModel(
     private val records: FileRecordStore,
     private val ingestor: FileIngestor,
-    private val context: Context
+    private val context: Context,
+    private val artifacts: ArtifactStore
 ) : ViewModel() {
 
     val files: StateFlow<List<FileRecord>> = records.records
@@ -26,6 +34,11 @@ class FilesViewModel(
     val damaged: StateFlow<DamageReport?> = records.damaged
 
     fun dismissDamage() = records.dismissDamage()
+
+    /** What tools wrote: write_file, run_python, and anything a skill produced. */
+    val outputs: StateFlow<List<Artifact>> = artifacts.artifacts
+
+    fun deleteArtifact(id: String) = artifacts.delete(id)
 
     private val _busy = MutableStateFlow(false)
 

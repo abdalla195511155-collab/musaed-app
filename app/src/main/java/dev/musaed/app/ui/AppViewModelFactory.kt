@@ -44,7 +44,9 @@ object AppViewModels {
             )
         },
         SkillsViewModel::class.java to { SkillsViewModel(Graph.skills) },
-        FilesViewModel::class.java to { FilesViewModel(Graph.fileRecords, Graph.ingest, Graph.appContext) }
+        FilesViewModel::class.java to {
+            FilesViewModel(Graph.fileRecords, Graph.ingest, Graph.appContext, Graph.artifacts)
+        }
     )
 
     /** For tests: every ViewModel the screens are allowed to ask for. */

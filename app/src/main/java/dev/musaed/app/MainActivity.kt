@@ -346,6 +346,7 @@ private fun RootScreen(startRoute: String? = null) {
                 composable("files") {
                     dev.musaed.app.ui.files.FilesScreen(
                         viewModel = filesViewModel,
+                        artifacts = Graph.artifacts,
                         onBack = { navController.popBackStack() }
                     )
                 }

@@ -38,24 +38,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.DamagedData
+import dev.musaed.app.data.Artifact
+import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileExport
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileTypeDetect
+import dev.musaed.app.ui.artifacts.ArtifactRow
+import dev.musaed.app.ui.artifacts.ArtifactViewer
 import dev.musaed.app.ui.artifacts.human
 import java.io.File
 
 /**
- * The files the user brought in, with what each one is and whether it made it.
+ * The files, in one list: what the user brought in, and what the assistant produced.
  *
- * Deliberately a list and nothing else: no extraction, no preview, no chat link. The point of this
- * slice is that the row exists, is right, and is still there after the app is closed.
+ * They live in two stores on disk, a record of what arrived and an artifact of what was written,
+ * and for a while that split was the whole story: a workbook a skill wrote appeared under
+ * المخرجات and the tool that wrote it said it was "in the Files screen", which was not true.
+ * Both kinds are here now, with the same row and the same viewer, so the sentence is true and
+ * there is one place to look for a file.
  */
 @Composable
 fun FilesScreen(
     viewModel: FilesViewModel,
+    artifacts: ArtifactStore,
     onBack: () -> Unit
 ) {
     val files by viewModel.files.collectAsState()
+    val outputs by viewModel.outputs.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val damage by viewModel.damaged.collectAsState()
 
@@ -69,7 +78,20 @@ fun FilesScreen(
     // Copies the app kept when a store could not be read: listed here so the recovery is still
     // reachable after the banner is gone, not only while it is on screen.
     val keptCopies = remember { DamagedData.copies(context.filesDir) }
+    var openArtifact by remember { mutableStateOf<Artifact?>(null) }
+    var pendingArtifactDelete by remember { mutableStateOf<Artifact?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+
+    if (openArtifact != null) {
+        val current = openArtifact!!
+        ArtifactViewer(
+            artifact = current,
+            store = artifacts,
+            onBack = { openArtifact = null },
+            onDelete = { pendingArtifactDelete = current }
+        )
+        return
+    }
 
     // The picker's grant is the permission: the app writes to the one place the user chose.
     val exportLauncher = rememberLauncherForActivityResult(
@@ -152,18 +174,37 @@ fun FilesScreen(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (files.isEmpty()) {
+            if (files.isEmpty() && outputs.isEmpty()) {
                 item {
                     Text(
                         "مفيش ملفات لسه. اضغط «ضيف ملفات» واختار ملف أو أكتر، وهيتحفظوا هنا " +
-                            "ويفضلوا موجودين بعد ما تقفل التطبيق وتفتحه تاني.",
+                            "ويفضلوا موجودين بعد ما تقفل التطبيق وتفتحه تاني. وأي ملف المساعد " +
+                            "بيعمله هيظهر هنا كمان.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            items(files, key = { it.id }) { file -> FileRow(file, onExport = { startExport(file) }) }
-            if (keptCopies.isNotEmpty()) {
+
+            if (files.isNotEmpty()) {
+                item { SectionHeader("ملفاتك · ${files.size}") }
+                items(files, key = { "file-" + it.id }) { file ->
+                    FileRow(file, onExport = { startExport(file) })
+                }
+            }
+
+            if (outputs.isNotEmpty()) {
+                item { SectionHeader("مخرجات المساعد · ${outputs.size}") }
+                items(outputs, key = { "artifact-" + it.id }) { artifact ->
+                    ArtifactRow(
+                        artifact = artifact,
+                        onClick = { openArtifact = artifact },
+                        onDelete = { pendingArtifactDelete = artifact }
+                    )
+                }
+            }
+
+if (keptCopies.isNotEmpty()) {
                 item {
                     Text(
                         "نسخ محفوظة من بيانات تالفة · ${keptCopies.size}",
@@ -179,6 +220,28 @@ fun FilesScreen(
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+
+    pendingArtifactDelete?.let { artifact ->
+        dev.musaed.app.ui.ConfirmDeleteDialog(
+            title = "تحذف المخرج؟",
+            body = "«${artifact.name}» هيتشال من الجهاز ومش هيرجع.",
+            onConfirm = {
+                viewModel.deleteArtifact(artifact.id)
+                pendingArtifactDelete = null
+            },
+            onDismiss = { pendingArtifactDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp)
+    )
 }
 
 /**
