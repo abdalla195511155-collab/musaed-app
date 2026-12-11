@@ -188,7 +188,7 @@ class AgentLoopTest {
         val toolTurns = chat.messages.value.count { it.role == ChatMessage.Role.TOOL }
         assertEquals("every tool result is in the transcript", rounds, toolTurns)
         val last = chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }
-        assertTrue(last.content.contains("خلصت"), last.content)
+        assertTrue(last.content, last.content.contains("خلصت"))
     }
 
     @Test
