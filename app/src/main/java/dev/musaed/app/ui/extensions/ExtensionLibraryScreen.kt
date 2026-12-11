@@ -75,6 +75,7 @@ fun ExtensionLibraryScreen(
     onImport: () -> Unit
 ) {
     val records by store.records.collectAsState()
+    val damage by store.damaged.collectAsState()
     var openId by remember { mutableStateOf<String?>(null) }
     val open = records.firstOrNull { it.id == openId }
 
@@ -103,6 +104,7 @@ fun ExtensionLibraryScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            dev.musaed.app.ui.DamagedDataBanner(report = damage, onDismiss = store::dismissDamage)
             if (open != null) {
                 ExtensionDetail(
                     record = open,

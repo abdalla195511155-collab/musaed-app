@@ -70,6 +70,7 @@ fun AddOnsScreen(
     val addOns by viewModel.addOns.collectAsState()
     val state by viewModel.state.collectAsState()
     val preview by viewModel.preview.collectAsState()
+    val damage by viewModel.damaged.collectAsState()
 
     var tab by remember { mutableStateOf(AddOnTab.ALL) }
     var query by remember { mutableStateOf("") }
@@ -112,6 +113,10 @@ fun AddOnsScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            dev.musaed.app.ui.DamagedDataBanner(
+                report = damage,
+                onDismiss = viewModel::dismissDamage
+            )
             TabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.surface) {
                 AddOnTab.entries.forEach { entry ->
                     Tab(
