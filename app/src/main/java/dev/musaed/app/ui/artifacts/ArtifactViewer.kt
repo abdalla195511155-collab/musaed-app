@@ -1,0 +1,325 @@
+package dev.musaed.app.ui.artifacts
+
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.musaed.app.data.Artifact
+import dev.musaed.app.data.ArtifactKind
+import dev.musaed.app.data.ArtifactPreview
+import dev.musaed.app.data.ArtifactPreviews
+import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.FileExport
+import dev.musaed.app.data.FileRecord
+import dev.musaed.app.ui.ltrStyle
+import java.io.File
+
+/**
+ * One produced file, drawn as what it actually is.
+ *
+ * A workbook is a zip, so the old viewer showed its bytes as letters: the one file a finance person
+ * most wants to look at came out as mojibake. The viewer now asks [ArtifactPreviews] what the file
+ * is: text for a document, the sheets and their first rows for a workbook, the image itself for a
+ * picture, and for anything else a plain line saying it has to be saved and opened elsewhere. The
+ * save action is always there, and it writes the real bytes, never the preview.
+ */
+@Composable
+internal fun ArtifactViewer(
+    artifact: Artifact,
+    store: ArtifactStore,
+    onBack: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sourceFile = remember(artifact.id) { File(store.pathOf(artifact)) }
+    ViewerScaffold(
+        key = artifact.id,
+        name = artifact.name,
+        mime = artifact.mime,
+        sourceFile = sourceFile,
+        onBack = onBack,
+        onDelete = onDelete
+    )
+}
+
+/**
+ * A file the user brought in, drawn the same way as one the assistant wrote.
+ *
+ * It used to have no viewer at all: an uploaded workbook could only be saved out to the phone and
+ * opened somewhere else, which is the one thing a person looking at a spreadsheet in the app does
+ * not want to hear. Same preview, same sheets, and there is no delete here because the file is the
+ * user's own and removing it is a different decision.
+ */
+@Composable
+internal fun FileViewer(
+    file: FileRecord,
+    onBack: () -> Unit
+) {
+    ViewerScaffold(
+        key = file.id,
+        name = file.displayName,
+        mime = file.mime,
+        sourceFile = remember(file.id) { File(file.storagePath) },
+        onBack = onBack,
+        onDelete = null
+    )
+}
+
+@Composable
+private fun ViewerScaffold(
+    key: String,
+    name: String,
+    mime: String,
+    sourceFile: File,
+    onBack: () -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var note by remember { mutableStateOf<String?>(null) }
+    val isImage = mime.startsWith("image/")
+    val preview = remember(key) {
+        if (isImage) {
+            null
+        } else {
+            runCatching {
+                ArtifactPreviews.of(name, mime, sourceFile.readBytes())
+            }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
+        }
+    }
+    val copyable = (preview as? ArtifactPreview.Text)?.text.orEmpty()
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val target = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            note = FileExport.write(context, target, sourceFile)
+                ?: "اتحفظ في الجهاز: $name"
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+            }
+            Text(
+                name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = {
+                exportLauncher.launch(
+                    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mime.ifBlank { "application/octet-stream" }
+                        putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(name, mime))
+                    }
+                )
+            }) { Text("حفظ") }
+            if (copyable.isNotBlank()) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(copyable)) }) { Text("نسخ") }
+            }
+            if (onDelete != null) TextButton(onClick = onDelete) { Text("حذف") }
+        }
+        note?.let { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        when {
+            isImage -> {
+                val bitmap = remember(key) {
+                    android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath)?.asImageBitmap()
+                }
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = name,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    )
+                } else {
+                    BinaryPane("الصورة مش قابلة للعرض، بس الملف محفوظ على الجهاز.")
+                }
+            }
+
+            preview is ArtifactPreview.Text -> Text(
+                text = preview.text,
+                style = ltrStyle(MaterialTheme.typography.bodySmall),
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+            )
+
+            preview is ArtifactPreview.Workbook -> WorkbookPane(preview)
+
+            preview is ArtifactPreview.Binary -> BinaryPane(preview.note)
+
+            else -> BinaryPane("مفيش حاجة تتعرض.")
+        }
+    }
+}
+
+/** A workbook, as the sheets it really has: the name, the first rows, and how many there are. */
+@Composable
+private fun WorkbookPane(workbook: ArtifactPreview.Workbook) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        workbook.sheets.forEach { sheet ->
+            Text(
+                text = sheet.name,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+            )
+            Column(Modifier.horizontalScroll(rememberScrollState())) {
+                sheet.rows.forEach { row ->
+                    Text(
+                        text = row.joinToString("  |  ").trimEnd(),
+                        style = ltrStyle(MaterialTheme.typography.bodySmall),
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+            }
+            Text(
+                text = "${sheet.rowCount} صف",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+        if (workbook.truncated) {
+            Text(
+                text = "دي أول صفوف من الملف. احفظه عشان تشوف الباقي في Excel.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** A format this screen cannot show: said plainly, with the way out being the save action above. */
+@Composable
+private fun BinaryPane(note: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = note,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "اضغط «حفظ» فوق، وهيتنزّل على الجهاز ويتفتح في التطبيق اللي بيفتح النوع ده.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** One produced file in a list: what it is called, what it is, and how big. */
+@Composable
+internal fun ArtifactRow(
+    artifact: Artifact,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    artifact.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${label(artifact.kind)} · ${human(artifact.sizeBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Outlined.Delete, contentDescription = "حذف")
+            }
+        }
+    }
+}
+
+internal fun label(kind: ArtifactKind): String = when (kind) {
+    ArtifactKind.CODE -> "كود"
+    ArtifactKind.DOCUMENT -> "مستند"
+    ArtifactKind.IMAGE -> "صورة"
+}
