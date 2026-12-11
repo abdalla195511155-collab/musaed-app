@@ -69,6 +69,7 @@ fun FilesScreen(
     val outputs by viewModel.outputs.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val damage by viewModel.damaged.collectAsState()
+    val pressure by viewModel.pressure.collectAsState()
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -164,6 +165,15 @@ fun FilesScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
+            )
+        }
+
+        pressure?.let { report ->
+            Text(
+                text = dev.musaed.app.data.StoragePressure.sentence(report),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
             )
         }
 

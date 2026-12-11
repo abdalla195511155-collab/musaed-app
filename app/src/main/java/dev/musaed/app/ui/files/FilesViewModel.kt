@@ -10,9 +10,11 @@ import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
+import dev.musaed.app.data.StoragePressure
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +41,25 @@ class FilesViewModel(
     val outputs: StateFlow<List<Artifact>> = artifacts.artifacts
 
     fun deleteArtifact(id: String) = artifacts.delete(id)
+
+    /**
+     * Set when the files and the outputs together are taking a lot of room. Nothing is deleted by
+     * this: it is a number and an instruction, and the delete buttons on the rows are the action.
+     */
+    val pressure: StateFlow<StoragePressure.Report?> =
+        kotlinx.coroutines.flow.combine(records.records, artifacts.artifacts) { files, outputs ->
+            StoragePressure.of(
+                outputsBytes = outputs.sumOf { it.sizeBytes },
+                filesBytes = files.sumOf { it.sizeBytes }
+            )
+        }.stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            StoragePressure.of(
+                outputsBytes = artifacts.artifacts.value.sumOf { it.sizeBytes },
+                filesBytes = records.records.value.sumOf { it.sizeBytes }
+            )
+        )
 
     private val _busy = MutableStateFlow(false)
 
