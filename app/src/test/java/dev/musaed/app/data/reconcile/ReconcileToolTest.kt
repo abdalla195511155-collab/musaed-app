@@ -47,6 +47,13 @@ class ReconcileToolTest {
 
         // The four sheets of the workbook, in the order the report tells the model to send them.
         assertTrue(text, text.contains("## الملخص"))
+        // The summary's title block, and a money column that holds only money: the counts live in
+        // the bands, so every amount on the sheet is a number the sheet can total.
+        assertTrue(text, text.contains("@ الحساب:"))
+        assertTrue(text, text.contains("@ الطريقة: مطابقة في الكود"))
+        assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
+        assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
+        assertTrue(text, text.contains("==المطابقة: 267 زوج مطابق"))
         assertTrue(text, text.contains("## المطابقات"))
         assertTrue(text, text.contains("bank_date,bank_description,bank_amount,ledger_date"))
         assertTrue(text, text.contains("## مستخرج الكشف"))

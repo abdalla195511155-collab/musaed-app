@@ -35,8 +35,9 @@ object ArtifactWriter {
         description = "Write a file the user can open and share, such as a reconciliation " +
             "workbook. Give the rows as comma-separated text: the first row is the header. " +
             "Use format csv for plain rows, or xlsx for a workbook. In an xlsx body, a line " +
-            "starting with \"## \" opens a new sheet named after the rest of the line, and a line " +
-            "starting with \"==\" is a coloured section band across the sheet.",
+            "starting with \"## \" opens a new sheet named after the rest of the line, lines " +
+            "starting with \"@ label: value\" before the header row are the sheet's title block, " +
+            "and a line starting with \"==\" is a coloured section band across the sheet.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +
@@ -146,7 +147,21 @@ object ArtifactWriter {
         }
         val sheets = ArrayList<WorkbookWriter.Sheet>()
         blocks.forEachIndexed { index, (name, body) ->
-            val parsed = Csv.parse(body.joinToString("\n").trim('\n'), ',').rows
+            // The title block, if the sheet has one: "@ label: value" lines before the header row.
+            val title = ArrayList<Pair<String, String>>()
+            val table = ArrayList<String>()
+            var inTable = false
+            for (line in body) {
+                val trimmed = line.trim()
+                if (!inTable && trimmed.startsWith("@")) {
+                    val rest = trimmed.removePrefix("@").trim()
+                    title += rest.substringBefore(':').trim() to rest.substringAfter(':', "").trim()
+                } else if (trimmed.isNotEmpty() || inTable) {
+                    inTable = true
+                    table += line
+                }
+            }
+            val parsed = Csv.parse(table.joinToString("\n").trim('\n'), ',').rows
                 .filterNot { row -> row.size == 1 && row[0].isBlank() }
             if (parsed.isEmpty()) return@forEachIndexed
             val header = parsed.first()
@@ -168,7 +183,8 @@ object ArtifactWriter {
             sheets += WorkbookWriter.Sheet(
                 name = WorkbookWriter.sheetName(name ?: "Sheet${index + 1}", index),
                 columns = columns,
-                rows = rows
+                rows = rows,
+                title = title
             )
         }
         return sheets
