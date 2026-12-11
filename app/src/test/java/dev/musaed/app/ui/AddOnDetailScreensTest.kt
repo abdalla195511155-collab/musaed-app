@@ -301,7 +301,9 @@ class AddOnDetailScreensTest {
                 onBack = {},
                 onSelectSkill = { _, _ -> },
                 onManage = {},
-                readFile = { skillBody }
+                readFile = { skillBody },
+                initialTab = 1,
+                initialOpenFile = "skills/reconciliation/SKILL.md"
             )
         }
     }

@@ -72,12 +72,16 @@ fun AddOnDetailScreen(
     onManage: () -> Unit,
     onConnectors: (() -> Unit)? = null,
     onAllSkills: (() -> Unit)? = null,
-    readFile: (String) -> String? = { null }
+    readFile: (String) -> String? = { null },
+    /** Which tab opens first: 0 is Overview, 1 is Files. */
+    initialTab: Int = 0,
+    /** A file to open straight away, so a caller can land on what it points at. */
+    initialOpenFile: String? = null
 ) {
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(initialTab) }
     var showAllSkills by remember { mutableStateOf(false) }
     var expandedSkill by remember { mutableStateOf<String?>(null) }
-    var openFile by remember { mutableStateOf<String?>(null) }
+    var openFile by remember { mutableStateOf(initialOpenFile) }
     var codeView by remember { mutableStateOf(false) }
 
     Scaffold(
