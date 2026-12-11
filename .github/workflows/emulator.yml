@@ -20,6 +20,10 @@ on:
         description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
         required: false
         default: '3'
+      live_test:
+        description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
+        required: false
+        default: 'false'
 
 concurrency:
   group: emulator-${{ github.ref }}
@@ -59,7 +63,11 @@ jobs:
       TEST_CLASS: ${{ github.event.inputs.test_class }}
       # The live test types this key on the real add-key screen. Absent, that test skips and the
       # gate stays green; present, it runs a real turn and leaves a screenshot behind.
-      MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
+      # Only handed to the runner when a person asks for the live test. Passed unconditionally, the
+      # live test runs on every push to main: a real key, a real GitHub scan, a real model turn, on
+      # a suite that is supposed to be deterministic. That is how a gate becomes noise, and the
+      # noise is what hides a real failure. Absent, the test skips by design.
+      MUSAED_API_KEY: ${{ github.event.inputs.live_test == 'true' && secrets.MUSAED_API_KEY || '' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
