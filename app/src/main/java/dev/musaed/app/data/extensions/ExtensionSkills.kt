@@ -62,6 +62,22 @@ class ExtensionSkills(
         return null
     }
 
+    /**
+     * The SKILL.md text of one skill of one installed component, read from the installed copy.
+     * Null when the record is gone, disabled, or no longer declares that file.
+     */
+    fun body(recordId: String, entryPath: String): String? {
+        val record = records().firstOrNull { it.id == recordId } ?: return null
+        if (!record.enabled) return null
+        if (record.skills.none { it.entryPath == entryPath }) return null
+        return readFile(record, entryPath)
+    }
+
+    /** Every skill name an enabled component offers, for `/token` matching. */
+    fun names(): List<Pair<String, String>> = enabled().flatMap { record ->
+        record.skills.map { it.name to record.name }
+    }
+
     /** Skills the model can see right now: enabled records only. */
     fun enabled(): List<InstallRecord> = records().filter { it.enabled && it.skills.isNotEmpty() }
 }

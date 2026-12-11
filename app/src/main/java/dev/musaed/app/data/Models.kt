@@ -1,5 +1,6 @@
 package dev.musaed.app.data
 
+import dev.musaed.app.data.composer.SelectedSkill
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -153,6 +154,30 @@ object SkillMention {
         if (token.isBlank()) return input to null
         return body.drop(token.length).trimStart() to token
     }
+
+    /**
+     * Finds the skill token in a message: a leading `/name`, which always counts as an attempt to
+     * use a skill, or a `/name` later in the text when it names a skill that exists. The token is
+     * taken out of the text either way, so it is never sent to the model as words the user did
+     * not write.
+     */
+    fun find(input: String, known: Set<String>): Pair<String, String?> {
+        val leading = input.trimStart()
+        if (leading.startsWith("/")) {
+            val (rest, token) = split(leading)
+            if (token != null) return rest to token
+        }
+        val later = LATER.findAll(input)
+            .firstOrNull { it.groupValues[1].lowercase() in known } ?: return input to null
+        val token = later.groupValues[1]
+        val cleaned = input.removeRange(later.range.first, later.range.last + 1)
+            .replace(Regex("[ \\t]{2,}"), " ")
+            .trim()
+        return cleaned to token
+    }
+
+    /** A `/token` that follows a space, so a URL in the middle of a sentence is not a skill. */
+    private val LATER = Regex("(?<=\\s)/([^\\s/]+)")
 }
 
 /** One saved conversation, shown in the drawer. */
@@ -162,7 +187,9 @@ data class Conversation(
     val title: String = "محادثة جديدة",
     val messages: List<ChatMessage> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val projectId: String? = null
+    val projectId: String? = null,
+    /** The skill in play for this conversation, or null. Set by a `/token` or by the add-ons list. */
+    val skill: SelectedSkill? = null
 )
 
 /** One step of the streaming response. */

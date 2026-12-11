@@ -130,6 +130,8 @@ private fun RootScreen(startRoute: String? = null) {
         viewModel(factory = AppViewModelFactory)
     val filesViewModel: dev.musaed.app.ui.files.FilesViewModel =
         viewModel(factory = AppViewModelFactory)
+    val composerAddOnsViewModel: dev.musaed.app.ui.composer.ComposerAddOnsViewModel =
+        viewModel(factory = AppViewModelFactory)
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -180,7 +182,39 @@ private fun RootScreen(startRoute: String? = null) {
                         viewModel = chatViewModel,
                         userName = "عبدالله",
                         onOpenDrawer = { scope.launch { drawerState.open() } },
-                        onOpenSettings = { navController.navigate("settings") }
+                        onOpenSettings = { navController.navigate("settings") },
+                        onOpenAddOns = { navController.navigate("composer-addons") }
+                    )
+                }
+                composable("composer-addons") {
+                    val components by composerAddOnsViewModel.components.collectAsState()
+                    dev.musaed.app.ui.composer.AddOnComponentsScreen(
+                        components = components,
+                        onBack = { navController.popBackStack() },
+                        onOpenComponent = { component ->
+                            navController.navigate(
+                                "composer-addons/" + android.net.Uri.encode(component.id) + "/skills"
+                            )
+                        },
+                        // Management and adding a new one live where they already live.
+                        onManage = { navController.navigate("addons") }
+                    )
+                }
+                composable("composer-addons/{componentId}/skills") { entry ->
+                    val raw = entry.arguments?.getString("componentId").orEmpty()
+                    val componentId = android.net.Uri.decode(raw)
+                    val component = composerAddOnsViewModel.component(componentId)
+                    val selected by chatViewModel.selectedSkill.collectAsState()
+                    dev.musaed.app.ui.composer.AddOnSkillsScreen(
+                        component = component,
+                        selectedSkillId = selected?.id,
+                        onBack = { navController.popBackStack() },
+                        onSelect = { owner, skill ->
+                            composerAddOnsViewModel.select(owner, skill)
+                            // Back to the chat, with the skill's `/token` in the composer.
+                            navController.popBackStack("chat", inclusive = false)
+                        },
+                        onManage = { navController.navigate("addons") }
                     )
                 }
                 composable("addons") {

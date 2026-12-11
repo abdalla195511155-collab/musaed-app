@@ -353,14 +353,10 @@ class ExtensionInstaller(
         }
 
         // The skill's own name and description come from its front matter, now that it is fetched.
-        val refined = scan.skills.map { skill ->
-            val body = planned.firstOrNull { it.path == skill.entryPath }?.text
-            val meta = body?.let { ClaudePluginReader.frontMatter(it) }.orEmpty()
-            skill.copy(
-                name = meta["name"]?.takeIf { it.isNotBlank() } ?: skill.name,
-                description = meta["description"].orEmpty()
-            )
-        }
+        val refined = ClaudePluginReader.refineSkills(
+            scan.skills,
+            planned.associate { it.path to it.text }
+        )
 
         val permissions = scan.configuredConnectors
             .map { ExtensionPermission(Capabilities.hostCap(it.host), "الاتصال بسيرفر ${it.name}") }

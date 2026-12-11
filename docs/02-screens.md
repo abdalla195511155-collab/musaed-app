@@ -18,11 +18,14 @@ Fourteen screens. Arabic, RTL, light theme, one accent (`#2E6B5B`), ink `#1C1B19
 | 12 | `artifacts` | Artifacts | Files the agent produced, filters by code / document / image, open or share. |
 | 13 | `explore` | Explore (beta) | Community add-ons with install, read-only guarantee, approval note. |
 | 14 | overlay | Account sheet | Account, settings, language, upgrade (disabled), apps and add-ons, sign out. |
+| 15 | overlay | Composer "+" sheet | Files, design system (not available), add-ons, memory (not available), in that order. |
+| 16 | `composer-addons` | Installed add-ons | Every installed add-on and imported plugin, name and status, then the manage-and-add row. |
+| 17 | `composer-addons/{id}/skills` | One add-on's skills | What the component declares: name and one line each. Picking one returns to the chat with its `/token` in the composer. |
 
 ## Screen rules
 
 - **Empty states are real states.** No key, no chats, no add-ons, no connectors, no artifacts each get a sentence and one action.
-- **The composer is always the same component.** Model chip, `/` picker, attach, mic, send. The model chip opens the key picker and shows which key is active.
+- **The composer is always the same component.** Model chip, `/` picker, "+" menu, attach, mic, send. The model chip opens the key picker and shows which key is active. The "+" menu and the `/` picker both end up putting a `/skill-name` token in the field, and the skill in play is written under it in words.
 - **Approvals are inline, not modal.** The card sits in the conversation where the tool call happened, with Allow once / Always allow this tool / Deny.
 - **Nothing important is behind a long press.** Every action has a visible control.
 - **Touch targets are 44dp minimum**, and every icon has a content description in Arabic for TalkBack.

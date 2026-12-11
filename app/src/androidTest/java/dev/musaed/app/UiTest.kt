@@ -92,6 +92,7 @@ abstract class AppUiTest {
         Graph.settings.update { AppSettings() }
         Graph.projects.projects.value.map { it.id }.forEach { Graph.projects.remove(it) }
         Graph.addOns.addOns.value.map { it.id }.forEach { Graph.addOns.remove(it) }
+        Graph.extensions.records.value.map { it.id }.forEach { Graph.extensions.uninstall(it) }
         Graph.artifacts.artifacts.value.map { it.id }.forEach { Graph.artifacts.delete(it) }
         Graph.chat.conversations.value.map { it.id }.forEach { Graph.chat.deleteChat(it) }
         Graph.skills.all().forEach { Graph.skills.setEnabled(it, true) }

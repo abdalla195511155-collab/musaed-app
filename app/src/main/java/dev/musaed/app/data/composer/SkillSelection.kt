@@ -1,0 +1,120 @@
+package dev.musaed.app.data.composer
+
+import dev.musaed.app.data.AddOn
+import dev.musaed.app.data.Conversation
+import kotlinx.serialization.Serializable
+
+/**
+ * The skill the user picked for one conversation.
+ *
+ * It is kept on the conversation rather than in a global setting: a skill picked for this chat
+ * must not follow him into the next one. The name and the component name are stored with the id
+ * so the composer can show what is in play without reading the store first, and so a chip can
+ * still say what it was when the files behind it are gone.
+ */
+@Serializable
+data class SelectedSkill(
+    val id: String,
+    val name: String,
+    val componentName: String = ""
+)
+
+object SkillSelection {
+
+    const val ADDON = "addon"
+    const val PLUGIN = "plugin"
+    const val LOCAL = "local"
+
+    fun addOnSkillId(addOnId: String, skillName: String): String = "$ADDON:$addOnId:$skillName"
+
+    fun pluginSkillId(recordId: String, entryPath: String): String = "$PLUGIN:$recordId:$entryPath"
+
+    /** What the composer chip says: the skill, and the add-on it came from. */
+    fun label(skill: SelectedSkill): String =
+        if (skill.componentName.isBlank()) skill.name else "${skill.name} · ${skill.componentName}"
+
+    /** The `/` token for a skill name: the same slug the composer inserts and the send path reads. */
+    fun token(name: String): String =
+        name.trim().lowercase().replace(Regex("\\s+"), "-").trim('-')
+
+    /** True when a token the user typed names this skill, by name or by slug. */
+    fun matches(name: String, token: String): Boolean {
+        val needle = token.trim().removePrefix("/").lowercase()
+        return needle.isNotEmpty() &&
+            (name.trim().lowercase() == needle || this.token(name) == needle)
+    }
+}
+
+/** Reads and writes the skill a conversation carries, in one place so the rule is testable. */
+object ConversationSkill {
+
+    fun of(conversations: List<Conversation>, id: String): SelectedSkill? =
+        conversations.firstOrNull { it.id == id }?.skill
+
+    fun with(
+        conversations: List<Conversation>,
+        id: String,
+        skill: SelectedSkill?
+    ): List<Conversation> = conversations.map { if (it.id == id) it.copy(skill = skill) else it }
+}
+
+/**
+ * How a picked skill reaches the model: the same loaded-skill section the "/" mention produces,
+ * with one line saying it covers the whole conversation. No second mechanism, no new tool.
+ */
+object SkillInPlay {
+
+    const val HEADER = "## Skill in play for this conversation"
+    const val MAX_BODY_CHARS = 12_000
+
+    fun block(skill: SelectedSkill, body: String): String {
+        val origin = if (skill.componentName.isBlank()) "" else " from «${skill.componentName}»"
+        return buildString {
+            append(HEADER).append('\n')
+            append("The user picked «").append(skill.name).append('»').append(origin)
+            append(" for this conversation. Follow it on every message until they clear it in the composer.")
+            append("\n\n## Skill: ").append(skill.name).append('\n')
+            append(body.trim().take(MAX_BODY_CHARS))
+        }
+    }
+
+    /** Said instead of a body when the files behind the choice are gone, so nothing is faked. */
+    fun missing(skill: SelectedSkill): String =
+        HEADER + "\n«" + skill.name + "» was picked for this conversation, but its files are not " +
+            "on the device any more, so no instructions were loaded. Say so if the answer depends " +
+            "on it, and ask the user to pick the skill again."
+
+    /** True when the skill can still be read, so the composer can say so before a message is sent. */
+    fun available(body: String?): Boolean = !body.isNullOrBlank()
+}
+
+/** Turns a stored choice back into the skill body, from whichever store actually holds it. */
+object SkillResolution {
+
+    fun body(
+        skill: SelectedSkill,
+        addOns: List<AddOn>,
+        pluginBody: (String, String) -> String?
+    ): String? = when {
+        skill.id.startsWith(SkillSelection.PLUGIN + ":") -> {
+            val rest = skill.id.removePrefix(SkillSelection.PLUGIN + ":")
+            val recordId = rest.substringBefore(':')
+            val entryPath = rest.substringAfter(':', "")
+            if (recordId.isBlank() || entryPath.isBlank()) null else pluginBody(recordId, entryPath)
+        }
+
+        skill.id.startsWith(SkillSelection.ADDON + ":") -> {
+            val rest = skill.id.removePrefix(SkillSelection.ADDON + ":")
+            val addOnId = rest.substringBefore(':')
+            val name = rest.substringAfter(':', "")
+            val named = addOns.firstOrNull { it.id.equals(addOnId, ignoreCase = true) && it.enabled }
+                ?.skills?.firstOrNull { it.name == name }
+            // A disabled add-on's skill is not loaded: switching an add-on off has to mean off.
+            named?.body
+                ?: addOns.filter { it.enabled }.flatMap { it.skills }
+                    .firstOrNull { it.name == name }?.body
+        }
+
+        else -> null
+    }
+}
