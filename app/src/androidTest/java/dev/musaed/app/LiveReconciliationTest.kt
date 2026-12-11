@@ -225,19 +225,23 @@ class LiveReconciliationTest : AppUiTest() {
 
     private fun pickFromDownloads(name: String) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        step("picker: waiting for $name")
+        // The picker's rows are one line and this emulator's screen is 320 px wide, so a long file
+        // name is truncated with an ellipsis: "statement-september-2026.pdf" never appears in full
+        // and matching the whole name is why the second attachment was never offered. Match a
+        // prefix that still tells the two statements apart.
+        val probe = name.take(14)
+        step("picker: waiting for $probe")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
-        if (!device.wait(Until.hasObject(By.textContains(name)), 20_000)) {
-            // The file is not in Recents: open the roots drawer and choose Downloads itself. The
-            // old fallback clicked "Show roots" and then waited for a file that was still one tap
-            // away, so it could only ever time out.
+        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
+            // Not in Recents: open the roots drawer and choose Downloads itself. The old fallback
+            // clicked "Show roots" and then waited for a file that was still one tap away.
             device.findObject(By.descContains("Show roots"))?.click()
             device.wait(Until.hasObject(By.text("Downloads")), 10_000)
             device.findObject(By.text("Downloads"))?.click()
-            device.wait(Until.hasObject(By.textContains(name)), 20_000)
+            device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
         }
-        val file = device.findObject(By.textContains(name))
-        assertNotNull("the workbook has to be offered by the picker", file)
+        val file = device.findObject(By.textStartsWith(probe))
+        assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
         file.click()
         // The picker is another app: wait until the app is in front again before touching
         // Compose again, or the next query lands while a different window has focus.
