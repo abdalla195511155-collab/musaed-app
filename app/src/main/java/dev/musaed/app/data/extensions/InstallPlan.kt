@@ -68,6 +68,8 @@ data class InstallPlan(
     val refusal: Refusal? = null,
     /** Components found elsewhere in the repository when the pasted link pointed at its root. */
     val candidates: List<String> = emptyList(),
+    /** Plugins a multi-plugin repository holds, with the counts the picker shows. */
+    val pluginChoices: List<PluginChoice> = emptyList(),
     val existing: InstallRecord? = null
 ) {
     val id: String get() = componentId.ifBlank { source.componentId }

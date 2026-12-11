@@ -200,6 +200,91 @@ class ClaudePluginInstallTest {
     }
 
     @Test
+    fun `a repository root with several plugins offers them by name and skill count`() = runBlocking {
+        // The exact form he pasted: repository root, .git suffix.
+        val tree = fixture("tree-multi-plugin.json")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
+                val body = when {
+                    path.contains("/git/trees/") -> tree
+                    path.endsWith("/repos/anthropics/knowledge-work-plugins") ->
+                        """{"full_name":"anthropics/knowledge-work-plugins","default_branch":"main","private":false}"""
+
+                    path.contains("/commits/") -> """{"sha":"$commit"}"""
+                    else -> null
+                } ?: return MockResponse().setResponseCode(404).setBody("""{"message":"Not Found"}""")
+                return MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+            }
+        }
+
+        val plan = installer.analyse("https://github.com/anthropics/knowledge-work-plugins.git")
+
+        assertFalse(plan.installable)
+        assertEquals(
+            "the .git suffix must not change which repository is read",
+            "anthropics/knowledge-work-plugins",
+            plan.source.fullName
+        )
+        assertEquals(3, plan.pluginChoices.size)
+        val finance = plan.pluginChoices.first { it.root == "finance" }
+        assertEquals("finance", finance.name)
+        assertEquals(8, finance.skills)
+        assertTrue(finance.installable)
+
+        val bio = plan.pluginChoices.first { it.root == "bio-research" }
+        assertTrue("a plugin with scripts is shown, and marked", bio.hasScripts)
+        assertFalse(bio.installable)
+
+        // Never offer a skill folder inside a plugin as if it were a separate component.
+        assertTrue(plan.candidates.none { it.startsWith("finance/skills/") })
+        assertNotNull(plan.refusal)
+        assertTrue(plan.refusal!!.reason.contains("finance (8 مهارة)"))
+    }
+
+    @Test
+    fun `picking a plugin from the picker resolves it exactly like its own link`() = runBlocking {
+        serve()
+        val direct = installer.analyse("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        assertEquals(8, direct.skills.size)
+        assertEquals(commit, direct.commit)
+        assertTrue(direct.installable)
+    }
+
+    @Test
+    fun `an installed plugin reloads intact after a cold start`() = runBlocking {
+        serve()
+        val store = ExtensionStore(temp.root)
+        val installerWithStore = ExtensionInstaller(
+            github = GitHubClient(tokenProvider = { "" }, apiBase = server.url("/").toString().trimEnd('/')),
+            appVersion = "1.46.0",
+            store = store
+        )
+        val plan = installerWithStore.analyse("anthropics/knowledge-work-plugins/tree/main/finance")
+        val installed = store.install(plan)
+
+        // A new process: a new store over the same files, nothing shared in memory.
+        val cold = ExtensionStore(temp.root)
+        val reloaded = cold.find(installed.id)
+
+        assertNotNull(reloaded)
+        assertEquals(commit, reloaded!!.commit)
+        assertEquals("1.3.0", reloaded.version)
+        assertEquals(8, reloaded.skills.size)
+        assertEquals(2, reloaded.connectors.count { it.configured })
+        assertTrue(reloaded.enabled)
+        assertEquals(13, reloaded.active?.files?.size)
+        assertEquals(plan.files.map { it.sha256 }.sorted(), reloaded.active!!.files.map { it.sha256 }.sorted())
+
+        val skills = ExtensionSkills(
+            records = { cold.records.value },
+            readFile = { rec, path -> cold.readInstalledFile(rec, path) }
+        )
+        assertEquals(8, skills.catalog(maxChars = 10_000).lines().size)
+        assertTrue(skills.bodies("reconciliation", null).isNotEmpty())
+    }
+
+    @Test
     fun `a plugin folder that does not exist is a sentence, not a crash`() = runBlocking {
         serve()
         val thrown = runCatching {

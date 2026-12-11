@@ -57,12 +57,38 @@ class ExtensionInstaller(
         val risks = mutableListOf<String>()
 
         if (detection.refusal != null) {
-            // A repository root often holds many components rather than one. Saying "this is
-            // code" there is true and useless, so the refusal names the folders that can be
-            // imported and the user pastes the one they want.
+            // A repository that holds Claude plugins answers with the plugins, counted from the
+            // tree, so the screen can offer them instead of refusing the whole repository.
+            val choices = ClaudePluginReader.choices(files)
+            if (choices.isNotEmpty() && !ClaudePluginReader.hasPlugin(files, source.path)) {
+                val named = choices.take(12).joinToString("، ") { "${it.name} (${it.skills} مهارة)" } +
+                    if (choices.size > 12) " وغيرها" else ""
+                return basePlan(source, commit, detection, files = emptyList()).copy(
+                    name = info.fullName.substringAfter('/'),
+                    description = info.description.orEmpty(),
+                    warnings = warnings,
+                    risks = risks,
+                    existing = store?.find(source.componentId),
+                    pluginChoices = choices,
+                    refusal = Refusal(
+                        title = "الريبو ده فيه ${choices.size} بلجن، مش بلجن واحد",
+                        reason = "اللينك بيشير لجذر الريبو، والبلجنات جواه فولدرات منفصلة. " +
+                            "اللي لقيتها: $named.",
+                        alternative = if (choices.any { it.installable }) {
+                            "اختار بلجن من القائمة تحت وهتلاقي كل ملفاته وأذوناته قبل التثبيت."
+                        } else {
+                            "كل البلجنات في الريبو ده فيها سكربتات، ومش هتتثبت. أقرب طريق: سيرفر MCP بعيد."
+                        }
+                    )
+                )
+            }
+
+            // Any other repository root: name the folders that can be imported, but never offer a
+            // skill folder that belongs to a plugin as if it were a separate component.
             val candidates = if (source.path.isBlank()) {
                 ComponentClassifier.discover(files)
                     .filter { it.supported && it.root.isNotBlank() }
+                    .filterNot { ClaudePluginReader.insideAnyPlugin(files, it.root) }
                     .map { it.root }
                     .take(8)
             } else {

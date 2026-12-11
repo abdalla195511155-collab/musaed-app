@@ -1,5 +1,6 @@
 package dev.musaed.app.ui.extensions
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,8 +83,9 @@ fun ExtensionImportScreen(
     var declined by remember { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
 
-    fun analyse() {
-        if (busy || url.isBlank()) return
+    fun analyse(target: String = url) {
+        if (busy || target.isBlank()) return
+        url = target
         busy = true
         error = null
         installed = null
@@ -104,6 +106,12 @@ fun ExtensionImportScreen(
                 }
             busy = false
         }
+    }
+
+    fun pickPlugin(root: String) {
+        val shown = plan ?: return
+        val ref = shown.source.ref.ifBlank { shown.commit }
+        analyse("https://github.com/${shown.source.fullName}/tree/$ref/$root")
     }
 
     fun install() {
@@ -244,6 +252,7 @@ fun ExtensionImportScreen(
                         declined = if (cap in declined) declined - cap else declined + cap
                     },
                     onInstall = { install() },
+                    onPickPlugin = { root -> pickPlugin(root) },
                     onCancel = {
                         plan = null
                         diff = null
@@ -265,7 +274,8 @@ fun ReviewContent(
     declined: Set<String>,
     onTogglePermission: (String) -> Unit,
     onInstall: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onPickPlugin: (String) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -359,6 +369,41 @@ fun ReviewContent(
                 }
             }
             return@LazyColumn
+        }
+
+        if (plan.pluginChoices.isNotEmpty()) {
+            item { SectionTitle("البلجنات اللي في الريبو") }
+            items(plan.pluginChoices, key = { "plugin-" + it.root }) { choice ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = choice.installable) { onPickPlugin(choice.root) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(choice.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "${choice.skills} مهارة · ${choice.files} ملف" +
+                                    if (choice.hasScripts) " · فيه سكربتات" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (choice.hasScripts) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            if (choice.installable) "افحص" else "مش مدعوم",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (choice.installable) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
 
         if (plan.candidates.isNotEmpty()) {

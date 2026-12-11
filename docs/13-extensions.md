@@ -64,8 +64,14 @@ optionally `.mcp.json` and `CONNECTORS.md`. It is imported as one component:
   catalog, a body loaded when the message names that skill, read from the installed copy on disk.
 
 A repository that holds many plugins (like `anthropics/knowledge-work-plugins`, which has 22)
-answers at its root with the list of plugin folders and a ready link to the first, instead of
-refusing the whole repository.
+answers at its root with a picker: every plugin, its name, how many skills and files it holds, and
+whether it ships scripts (which makes it unsupported). Picking one analyses that folder, so the
+review that follows is a single plugin's files, permissions and risks. Nothing is picked for the
+user, and a skill folder inside a plugin is never offered as if it were its own component.
+
+`https://github.com/owner/repo`, `https://github.com/owner/repo.git` and
+`https://github.com/owner/repo/` are the same repository; the suffix and the trailing slash are
+normalised away before anything is read.
 
 ## The manifest
 
