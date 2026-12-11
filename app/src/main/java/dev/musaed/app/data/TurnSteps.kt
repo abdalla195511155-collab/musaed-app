@@ -144,7 +144,7 @@ object TurnSteps {
         return when {
             tool == PlanSteps.TOOL -> "ترتيب خطوات الدور"
             tool == ArtifactWriter.TOOL -> "كتابة الملف" + suffix(nameIn(argumentsJson))
-            tool == SkillFiles.TOOL -> "قراءة ملف المهارة" + suffix(nameIn(argumentsJson))
+            tool == SkillFiles.TOOL -> "قراءة ملف المهارة" + suffix(pathIn(argumentsJson))
             tool == "reconcile_files" -> "مطابقة الكشف مع دفتر الأستاذ" + suffix(pairIn(argumentsJson))
             tool == dev.musaed.app.data.python.PythonTool.TOOL -> "تشغيل كود بايثون" + suffix(codeLines(argumentsJson))
             server.isBlank() -> tool
@@ -165,6 +165,9 @@ object TurnSteps {
         val lines = code.count { it == '\n' } + 1
         return "$lines سطر"
     }
+
+    /** The `path` argument, which is what a skill file is called by. */
+    private fun pathIn(argumentsJson: String): String = argument(argumentsJson, "path")
 
     /** The `name` argument, if the call carries one. */
     private fun nameIn(argumentsJson: String): String = argument(argumentsJson, "name")

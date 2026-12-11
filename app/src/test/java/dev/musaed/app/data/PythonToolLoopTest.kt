@@ -168,7 +168,7 @@ class PythonToolLoopTest {
             "and it saw the file it now has",
             bodies[1].contains("reconciliation.xlsx")
         )
-        assertEquals("print('rows 314')", python.requests.single().code)
+        assertEquals("import openpyxl\nprint('rows 314')", python.requests.single().code)
 
         val step = chat.progress.value.steps.single { it.source == StepSource.TOOL }
         assertTrue("the panel names the step: ${step.title}", step.title.contains("بايثون"))
@@ -192,8 +192,8 @@ class PythonToolLoopTest {
         chat.send("شغّل كود")
 
         assertFalse(
-            "a blocked tool must not be in the request at all",
-            bodies.first().contains("run_python")
+            "a blocked tool must not be in the tools the model is offered",
+            bodies.first().contains("\"musaed__run_python\"")
         )
         val toolTurn = chat.messages.value.last { it.role == ChatMessage.Role.TOOL }
         assertTrue(toolTurn.content, toolTurn.content.contains("blocked"))

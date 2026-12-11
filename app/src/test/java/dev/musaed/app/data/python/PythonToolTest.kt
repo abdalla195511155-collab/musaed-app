@@ -86,7 +86,9 @@ class PythonToolTest {
         records.add(record("statement.pdf", "a second file with the same name"))
         records.add(record("gl.xlsx", "workbook bytes"))
 
+        var mounted: List<String> = emptyList()
         val runner = FakeRunner(CodeOutcome(stdout = "rows 314\nsum 3202412.8", durationMs = 1200)) { request ->
+            mounted = File(request.workDir, "inputs").listFiles()!!.map { it.name }.sorted()
             File(request.workDir, "outputs").mkdirs()
             File(request.workDir, "outputs/recon.xlsx").writeBytes(ByteArray(2048) { 7 })
         }
@@ -94,8 +96,7 @@ class PythonToolTest {
         val result = run("""{"code":"print(1)"}""", runner)
 
         assertFalse(result.isError)
-        val inputs = File(runner.last!!.workDir, "inputs").listFiles()!!.map { it.name }.sorted()
-        assertEquals(listOf("gl.xlsx", "statement-2.pdf", "statement.pdf"), inputs)
+        assertEquals(listOf("gl.xlsx", "statement-2.pdf", "statement.pdf"), mounted)
         assertTrue("the output is reported: ${result.text}", result.text.contains("recon.xlsx"))
         assertTrue("the stdout is reported", result.text.contains("rows 314"))
 
