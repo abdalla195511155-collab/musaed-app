@@ -198,7 +198,9 @@ class ChatRepository(
 
     /** The skill a `/token` names, across built-in skills, add-ons and imported plugins. */
     fun resolveSkillByToken(token: String): SelectedSkill? {
-        skills.all().firstOrNull { SkillSelection.matches(it.name, token) }
+        // A switched-off skill is not resolvable: `/name` on it says it is off, not that it is gone.
+        skills.all().filter { skills.isEnabled(it) }
+            .firstOrNull { SkillSelection.matches(it.name, token) }
             ?.let { return SelectedSkill(SkillSelection.LOCAL + ":" + it.id, it.name) }
         addOns.addOns.value.filter { it.kind == AddOnKind.SKILL && it.enabled }.forEach { addOn ->
             addOn.skills.firstOrNull { SkillSelection.matches(it.name, token) }?.let { skill ->
@@ -747,7 +749,7 @@ class ChatRepository(
     private fun resolveSkillBlock(token: String?): String? {
         if (token == null) return null
         val needle = token.lowercase()
-        skills.all().firstOrNull {
+        skills.all().filter { skills.isEnabled(it) }.firstOrNull {
             SkillSelection.matches(it.name, needle) ||
                 it.id.substringAfterLast(':').lowercase() == needle
         }?.let { return it.promptBlock() }
