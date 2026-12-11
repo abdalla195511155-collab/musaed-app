@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.Artifact
 import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.ui.DamagedDataBanner
 import dev.musaed.app.data.FileExport
 import java.io.File
 
@@ -57,6 +58,7 @@ fun ArtifactsScreen(
     onBack: () -> Unit
 ) {
     val artifacts by store.artifacts.collectAsState()
+    val damage by store.damaged.collectAsState()
     var filter by remember { mutableStateOf<ArtifactKind?>(null) }
     var open by remember { mutableStateOf<Artifact?>(null) }
     var pendingDelete by remember { mutableStateOf<Artifact?>(null) }
@@ -77,6 +79,7 @@ fun ArtifactsScreen(
     val visible = artifacts.filter { filter == null || it.kind == filter }
 
     Column(Modifier.fillMaxSize()) {
+        DamagedDataBanner(report = damage, onDismiss = store::dismissDamage)
         Row(
             modifier = Modifier
                 .fillMaxWidth()

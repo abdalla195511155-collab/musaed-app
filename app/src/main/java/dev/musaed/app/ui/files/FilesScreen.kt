@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.data.DamagedData
 import dev.musaed.app.data.FileExport
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileTypeDetect
@@ -56,6 +57,7 @@ fun FilesScreen(
 ) {
     val files by viewModel.files.collectAsState()
     val busy by viewModel.busy.collectAsState()
+    val damage by viewModel.damaged.collectAsState()
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -63,6 +65,10 @@ fun FilesScreen(
 
     val context = LocalContext.current
     var pendingExport by remember { mutableStateOf<FileRecord?>(null) }
+    var pendingFile by remember { mutableStateOf<File?>(null) }
+    // Copies the app kept when a store could not be read: listed here so the recovery is still
+    // reachable after the banner is gone, not only while it is on screen.
+    val keptCopies = remember { DamagedData.copies(File(context.filesDir)) }
     var note by remember { mutableStateOf<String?>(null) }
 
     // The picker's grant is the permission: the app writes to the one place the user chose.
@@ -70,12 +76,30 @@ fun FilesScreen(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val record = pendingExport
+        val file = pendingFile
         val target = result.data?.data
-        if (record != null && result.resultCode == Activity.RESULT_OK && target != null) {
-            note = FileExport.write(context, target, File(record.storagePath))
-                ?: "اتحفظ: ${record.originalName}"
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            if (record != null) {
+                note = FileExport.write(context, target, File(record.storagePath))
+                    ?: "اتحفظ: ${record.originalName}"
+            } else if (file != null) {
+                note = FileExport.write(context, target, file) ?: "اتحفظت نسخة من الملف التالف."
+            }
         }
         pendingExport = null
+        pendingFile = null
+    }
+
+    fun saveFile(file: File) {
+        pendingExport = null
+        pendingFile = file
+        exportLauncher.launch(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(file.name, "application/json"))
+            }
+        )
     }
 
     fun startExport(record: FileRecord) {
@@ -90,6 +114,7 @@ fun FilesScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
+        dev.musaed.app.ui.DamagedDataBanner(report = damage, onDismiss = viewModel::dismissDamage)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -138,7 +163,52 @@ fun FilesScreen(
                 }
             }
             items(files, key = { it.id }) { file -> FileRow(file, onExport = { startExport(file) }) }
+            if (keptCopies.isNotEmpty()) {
+                item {
+                    Text(
+                        "نسخ محفوظة من بيانات تالفة · ${keptCopies.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                items(keptCopies, key = { "kept-" + it.name }) { copy ->
+                    KeptCopyRow(copy = copy, onSave = { saveFile(copy) })
+                }
+            }
             item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+/**
+ * A copy the app kept from a file that could not be read. It is listed on this screen on purpose:
+ * the banner that announced the damage can be closed, and the copy has to stay reachable after it.
+ */
+@Composable
+private fun KeptCopyRow(copy: File, onSave: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    copy.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "نسخة من بيانات تالفة · ${human(copy.length())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onSave) {
+                Icon(Icons.Outlined.SaveAlt, contentDescription = "حفظ في الجهاز")
+            }
         }
     }
 }

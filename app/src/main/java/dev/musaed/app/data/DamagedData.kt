@@ -39,6 +39,16 @@ object DamagedData {
         }.getOrNull()
     }
 
+    /**
+     * The copies kept from damaged files. Read straight from the app's folder, so a recovery is
+     * still findable after the banner that announced it has been closed.
+     */
+    fun copies(dir: File): List<File> =
+        dir.listFiles()
+            ?.filter { it.isFile && it.name.contains(".damaged-") }
+            ?.sortedByDescending { it.name }
+            ?: emptyList()
+
     /** The report for one store, with the copy already kept. */
     fun report(what: String, file: File): DamageReport =
         DamageReport(what = what, file = file, kept = keep(file))

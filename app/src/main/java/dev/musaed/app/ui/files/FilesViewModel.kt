@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.musaed.app.data.DamageReport
 import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
@@ -20,6 +21,11 @@ class FilesViewModel(
 ) : ViewModel() {
 
     val files: StateFlow<List<FileRecord>> = records.records
+
+    /** Set when files.json could not be read: the screen says so instead of looking like day one. */
+    val damaged: StateFlow<DamageReport?> = records.damaged
+
+    fun dismissDamage() = records.dismissDamage()
 
     private val _busy = MutableStateFlow(false)
 

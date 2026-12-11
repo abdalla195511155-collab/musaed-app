@@ -64,6 +64,12 @@ object JsonFile {
         readText(file)?.let { return StoredText.Ok(it) }
         readText(backup)?.let { return StoredText.Ok(it) }
 
+        // An empty file with no backup is a first write that never finished, not damage: there is
+        // nothing in it to lose, and a banner about it would be a false alarm on a fresh install.
+        val mainEmpty = !mainExists || file.length() == 0L
+        val backupEmpty = !backupExists || backup.length() == 0L
+        if (mainEmpty && backupEmpty) return StoredText.Missing
+
         return StoredText.Damaged(
             if (mainExists && backupExists) "the file and its backup could not be read"
             else if (mainExists) "the file could not be read"

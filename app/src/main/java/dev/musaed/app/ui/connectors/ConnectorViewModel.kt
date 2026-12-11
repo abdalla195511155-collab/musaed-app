@@ -3,6 +3,7 @@ package dev.musaed.app.ui.connectors
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.musaed.app.data.AuditStore
+import dev.musaed.app.data.DamageReport
 import dev.musaed.app.data.ConnectorHeaders
 import dev.musaed.app.data.ConnectorProbe
 import dev.musaed.app.data.ConnectorState
@@ -43,6 +44,11 @@ class ConnectorViewModel(
 ) : ViewModel() {
 
     val settings = store.settings
+
+    /** Set when the tool audit file could not be read, so the log does not just look empty. */
+    val damaged: StateFlow<DamageReport?> = audit.damaged
+
+    fun dismissDamage() = audit.dismissDamage()
 
     private val _tests = MutableStateFlow<Map<String, TestState>>(emptyMap())
     val tests: StateFlow<Map<String, TestState>> = _tests.asStateFlow()
