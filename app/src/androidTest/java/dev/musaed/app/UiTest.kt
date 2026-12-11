@@ -177,11 +177,26 @@ abstract class AppUiTest {
     }
 
     protected fun waitForDesc(desc: String, timeoutMs: Long = 15_000) {
-        compose.waitUntil(timeoutMs) { hasDesc(desc) }
+        awaitTrue(timeoutMs) { hasDesc(desc) }
     }
 
     protected fun waitGone(text: String, timeoutMs: Long = 15_000) {
-        compose.waitUntil(timeoutMs) { !hasText(text) }
+        awaitTrue(timeoutMs) { !hasText(text) }
+    }
+
+    /**
+     * Waits for a condition on the semantics tree. When the test drives the clock itself, the
+     * frames only happen if the wait moves time forward, so it does; compose.waitUntil would sit
+     * on a screen that never composes again.
+     */
+    protected fun awaitTrue(timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (manualClock) compose.mainClock.advanceTimeBy(100)
+            if (condition()) return
+            Thread.sleep(100)
+        }
+        throw AssertionError("condition never held within ${timeoutMs}ms")
     }
 
     /** Tap the first node showing this text, scrolling to it first when it is off screen. */
@@ -195,7 +210,7 @@ abstract class AppUiTest {
 
     /** Tap a node whose whole text equals this, not a longer label that contains it. */
     protected fun tapExact(text: String) {
-        compose.waitUntil(15_000) {
+        awaitTrue(15_000) {
             compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText(text, substring = false).onFirst().performClick()

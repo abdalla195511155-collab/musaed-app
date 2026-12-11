@@ -66,9 +66,7 @@ class LiveReconciliationTest : AppUiTest() {
         typeIntoDialogField(2, model)
         typeIntoDialogField(3, key)
         tap("حفظ")
-        compose.waitUntil(30_000) {
-            Graph.settings.settings.value.enabledKeys.any { it.apiKey == key }
-        }
+        awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
 
         // 2. The finance plugin, imported from github.com over the real network.
         drawer("استيراد من GitHub")
@@ -77,9 +75,7 @@ class LiveReconciliationTest : AppUiTest() {
         tap("افحص")
         waitForText("تثبيت", 240_000)
         tap("تثبيت")
-        compose.waitUntil(240_000) {
-            Graph.extensions.records.value.any { it.name == "finance" }
-        }
+        awaitTrue(240_000) { Graph.extensions.records.value.any { it.name == "finance" } }
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
         drawer("محادثة جديدة")
@@ -102,7 +98,7 @@ class LiveReconciliationTest : AppUiTest() {
         tapDesc("إرسال")
 
         // 4. The answer, waited for by watching the app stop streaming. Not a sleep.
-        compose.waitUntil(300_000) {
+        awaitTrue(300_000) {
             val messages = Graph.chat.messages.value
             messages.isNotEmpty() &&
                 messages.none { it.streaming } &&
