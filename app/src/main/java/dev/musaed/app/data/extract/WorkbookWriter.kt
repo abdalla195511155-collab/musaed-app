@@ -176,9 +176,9 @@ internal object WorkbookWriter {
         if (plan.rightToLeft) sheet.append(""" rightToLeft="1"""")
         sheet.append(""" workbookViewId="0">""")
         if (headerRow > 0) {
-            sheet.append("""<pane ySplit=""").append(headerRow)
-                .append(""" topLeftCell="A""").append(headerRow + 1)
-                .append("""" activePane="bottomLeft" state="frozen"/>""")
+            sheet.append("<pane ySplit=\"").append(headerRow)
+                .append("\" topLeftCell=\"A").append(headerRow + 1)
+                .append("\" activePane=\"bottomLeft\" state=\"frozen\"/>")
         }
         sheet.append("</sheetView></sheetViews>")
 
