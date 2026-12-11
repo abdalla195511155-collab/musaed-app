@@ -313,6 +313,10 @@ abstract class AppUiTest {
     /** Settings is reached the way a person reaches it: drawer, account row, then الإعدادات. */
     protected fun openSettings() = withManualClock {
         tapDesc("القائمة")
+        // Same reason as drawer(): the account row is composed while the sheet is still sliding
+        // in, and a click on a row that is not where the tree says it is gets swallowed, leaving
+        // the app on the chat with no account sheet and no settings screen to find.
+        compose.mainClock.advanceTimeBy(600)
         tap("على الجهاز")
         tap("الإعدادات")
         waitForText("المفاتيح والموديل")
@@ -320,6 +324,7 @@ abstract class AppUiTest {
 
     protected fun openConnectorsFromSettings() = withManualClock {
         tapDesc("القائمة")
+        compose.mainClock.advanceTimeBy(600)
         tap("على الجهاز")
         tap("الإعدادات")
         tap("الكونكتورز")
