@@ -294,7 +294,9 @@ private fun AddOnRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (addOn.verified) {
+                    // Derived, not read from the add-on: the badge is the app's judgement of the
+                    // publisher, never a claim the add-on brought with it.
+                    if (dev.musaed.app.data.extensions.TrustPolicy.isVerified(addOn.source)) {
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.Outlined.Verified,

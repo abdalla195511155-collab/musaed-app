@@ -1,0 +1,36 @@
+{
+  "sha": "dddd",
+  "truncated": false,
+  "tree": [
+    {
+      "path": "README.md",
+      "type": "blob",
+      "size": 40,
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    {
+      "path": "tools/run.py",
+      "type": "blob",
+      "size": 50,
+      "sha": "2222222222222222222222222222222222222222"
+    },
+    {
+      "path": "skills/alpha/SKILL.md",
+      "type": "blob",
+      "size": 60,
+      "sha": "3333333333333333333333333333333333333333"
+    },
+    {
+      "path": "skills/beta/SKILL.md",
+      "type": "blob",
+      "size": 70,
+      "sha": "4444444444444444444444444444444444444444"
+    },
+    {
+      "path": "skills/beta/scripts/helper.py",
+      "type": "blob",
+      "size": 80,
+      "sha": "5555555555555555555555555555555555555555"
+    }
+  ]
+}

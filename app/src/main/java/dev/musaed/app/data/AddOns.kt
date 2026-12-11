@@ -1,6 +1,7 @@
 package dev.musaed.app.data
 
 import android.content.Context
+import dev.musaed.app.data.extensions.TrustPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +59,9 @@ class AddOnStore(context: Context) {
         if (text == null) emptyList() else
         json.decodeFromString(ListSerializer(AddOn.serializer()), text)
     }.getOrDefault(emptyList())
+        // The badge is derived from the app's own list on every read, so an add-on cannot carry
+        // a trusted label in its own JSON file any more than it could in its manifest.
+        .map { it.copy(verified = TrustPolicy.isVerified(it.source)) }
 
     private fun write(list: List<AddOn>) {
         _addOns.value = list
@@ -68,7 +72,7 @@ class AddOnStore(context: Context) {
 
     fun install(addOn: AddOn) {
         val without = _addOns.value.filterNot { it.id == addOn.id }
-        write(without + addOn)
+        write(without + addOn.copy(verified = TrustPolicy.isVerified(addOn.source)))
     }
 
     fun remove(id: String) = write(_addOns.value.filterNot { it.id == id })
@@ -120,6 +124,7 @@ data class AddOnManifest(
     val description: String? = null,
     val type: String? = null,
     val version: String? = null,
+    /** Parsed for compatibility and never used: a manifest cannot vouch for itself. */
     val verified: Boolean = false,
     val endpoint: String? = null
 )
@@ -219,7 +224,9 @@ class AddOnInstaller(private val github: GitHubClient) {
             name = manifest?.name ?: skills.firstOrNull()?.name ?: ref.name,
             description = manifest?.description ?: info.description ?: "",
             source = ref.fullName,
-            verified = manifest?.verified ?: false,
+            // Not manifest.verified: a repository writing `"verified": true` in its own
+            // manifest used to hand itself the badge. Trust comes from the app's list only.
+            verified = TrustPolicy.isVerified(ref.fullName),
             version = manifest?.version ?: "",
             enabled = true,
             endpoint = manifest?.endpoint ?: "",

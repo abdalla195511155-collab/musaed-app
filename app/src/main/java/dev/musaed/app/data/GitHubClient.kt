@@ -31,6 +31,14 @@ data class RepoEntry(val name: String, val path: String, val isDir: Boolean, val
 
 data class FileBlob(val path: String, val text: String, val size: Int, val isBinary: Boolean)
 
+/** One entry of the repository tree at a pinned commit, as the trees API returns it. */
+data class TreeEntry(
+    val path: String,
+    val size: Long,
+    val sha: String,
+    val isDir: Boolean
+)
+
 class GitHubException(message: String) : Exception(message)
 
 /**
@@ -87,6 +95,42 @@ class GitHubClient(
             getObject("$apiBase/repos/${ref.owner}/${ref.name}/commits/$encoded")["sha"]
                 ?.jsonPrimitive?.content
         }.getOrNull()
+    }
+
+    /**
+     * The commit a branch, tag or short SHA points at, so an import can be pinned to it.
+     * Returns null when the ref does not exist, which is a different failure from a network one.
+     */
+    suspend fun resolveCommit(ref: RepoRef, refspec: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val encoded = java.net.URLEncoder.encode(refspec, "UTF-8")
+            getObject("$apiBase/repos/${ref.owner}/${ref.name}/commits/$encoded")["sha"]
+                ?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /**
+     * The whole tree at one commit in a single call. A truncated tree is refused rather than
+     * imported half-read: what the review screen shows has to be everything that would be written.
+     */
+    suspend fun tree(ref: RepoRef, commit: String): List<TreeEntry> = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(commit, "UTF-8")
+        val obj = getObject("$apiBase/repos/${ref.owner}/${ref.name}/git/trees/$encoded?recursive=1")
+        if (obj["truncated"]?.jsonPrimitive?.booleanOrNull == true) {
+            throw GitHubException("The repository tree is too large to read")
+        }
+        val array = obj["tree"] as? JsonArray
+            ?: throw GitHubException("GitHub returned no tree for this repository")
+        array.mapNotNull { it as? JsonObject }.mapNotNull { entry ->
+            val path = entry["path"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            TreeEntry(
+                path = path,
+                size = entry["size"]?.jsonPrimitive?.intOrNull?.toLong() ?: 0L,
+                sha = entry["sha"]?.jsonPrimitive?.content.orEmpty(),
+                isDir = entry["type"]?.jsonPrimitive?.content == "tree"
+            )
+        }
     }
 
     suspend fun entries(ref: RepoRef, path: String, branch: String): List<RepoEntry> =

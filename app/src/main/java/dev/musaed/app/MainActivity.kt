@@ -25,10 +25,12 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -199,6 +201,22 @@ private fun RootScreen() {
                         onOpenConnectors = { navController.navigate("connectors") }
                     )
                 }
+                composable("extensions") {
+                    dev.musaed.app.ui.extensions.ExtensionLibraryScreen(
+                        store = Graph.extensions,
+                        installer = Graph.extensionInstaller,
+                        onBack = { navController.popBackStack() },
+                        onImport = { navController.navigate("extensions-import") }
+                    )
+                }
+                composable("extensions-import") {
+                    dev.musaed.app.ui.extensions.ExtensionImportScreen(
+                        installer = Graph.extensionInstaller,
+                        store = Graph.extensions,
+                        onBack = { navController.popBackStack() },
+                        onOpenLibrary = { navController.navigate("extensions") }
+                    )
+                }
                 composable("github") {
                     dev.musaed.app.ui.github.GitHubScreen(viewModel = githubViewModel)
                 }
@@ -313,6 +331,8 @@ private fun DrawerContent(
             DrawerRow("المخرجات", Icons.Outlined.Layers) { onNavigate("artifacts") }
             DrawerRow("استكشف (بيتا)", Icons.Outlined.Explore) { onNavigate("explore") }
             DrawerRow("الإضافات", Icons.Outlined.Extension) { onNavigate("addons") }
+            DrawerRow("استيراد من GitHub", Icons.Outlined.CloudDownload) { onNavigate("extensions-import") }
+            DrawerRow("مكتبة المكوّنات", Icons.Outlined.Inventory2) { onNavigate("extensions") }
             DrawerRow("المهارات", Icons.Outlined.AutoAwesome) { onNavigate("skills") }
 
             Text(

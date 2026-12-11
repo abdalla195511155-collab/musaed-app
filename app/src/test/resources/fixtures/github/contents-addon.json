@@ -1,0 +1,14 @@
+{
+  "name": "addon.json",
+  "path": "addon.json",
+  "sha": "9999999999999999999999999999999999999999",
+  "size": 134,
+  "url": "https://api.github.com/repos/acme/skills/contents/addon.json",
+  "html_url": "https://github.com/acme/skills/blob/main/addon.json",
+  "git_url": "https://api.github.com/repos/acme/skills/git/blobs/9999999999999999999999999999999999999999",
+  "download_url": "https://raw.githubusercontent.com/acme/skills/main/addon.json",
+  "type": "file",
+  "encoding": "base64",
+  "content": "ewogICJuYW1lIjogIldlZWtseSByZXZpZXciLAogICJkZXNjcmlwdGlvbiI6ICJUdXJucyBub3RlcyBpbnRvIGEgcGxhbiIsCiAgInR5cGUiOiAic2tpbGwiLAogICJ2ZXJzaW9uIjogIjEuMi4wIiwKICAidmVyaWZpZWQiOiB0cnVlCn0=",
+  "_links": {}
+}
