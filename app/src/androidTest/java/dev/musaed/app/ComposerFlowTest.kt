@@ -1,7 +1,11 @@
 package dev.musaed.app
 
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onRoot
 import dev.musaed.app.data.AddOn
 import dev.musaed.app.data.AddOnKind
 import dev.musaed.app.data.AddOnSkill
@@ -12,6 +16,7 @@ import dev.musaed.app.data.extensions.Hashing
 import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.PluginSkill
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,11 +26,16 @@ import org.junit.Test
 /**
  * The whole sequence on the real app, through the real navigation: the composer's "+", the
  * add-ons list, one add-on's skills, a picked skill as a `/token` in the composer, the skill in
- * play for the conversation, and clearing it.
+ * play for the conversation, and clearing it. Each step is photographed, so the CI run leaves
+ * pictures of what the screens actually look like.
+ *
+ * Two of the add-ons declare a skill with the same name and different instructions: that is how
+ * the test proves the picker runs the skill he chose, not the first one with that name.
  */
 class ComposerFlowTest : AppUiTest() {
 
-    private val reconciliationBody = "١. افتح كشف البنك\n٢. طابق كل بند مع دفتر الأستاذ"
+    private val reconciliationA = "١. افتح كشف البنك\n٢. طابق كل بند مع دفتر الأستاذ"
+    private val reconciliationB = "١. ابدأ من ميزان المراجعة\n٢. راجع كل حساب لوحده"
 
     override fun onBeforeLaunch() {
         skipOnboarding()
@@ -43,12 +53,31 @@ class ComposerFlowTest : AppUiTest() {
                     AddOnSkill(
                         name = "تسوية الحسابات",
                         description = "مطابقة الأرصدة مع كشف البنك",
-                        body = reconciliationBody
+                        body = reconciliationA
                     ),
                     AddOnSkill(
                         name = "تحليل الفروق",
                         description = "يفسر الفرق بين المخطط والفعلي",
                         body = "اشرح كل فرق وسببه"
+                    )
+                )
+            )
+        )
+        // Same skill name, different instructions, a different add-on.
+        Graph.addOns.install(
+            AddOn(
+                id = "owner/audit-tools",
+                kind = AddOnKind.SKILL,
+                name = "أدوات المراجعة",
+                description = "حزمة مراجعة",
+                source = "owner/audit-tools",
+                version = "1.0",
+                commit = "def5678",
+                skills = listOf(
+                    AddOnSkill(
+                        name = "تسوية الحسابات",
+                        description = "تسوية من ميزان المراجعة",
+                        body = reconciliationB
                     )
                 )
             )
@@ -86,6 +115,13 @@ class ComposerFlowTest : AppUiTest() {
         )
     }
 
+    private fun shoot(name: String) {
+        compose.waitForIdle()
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
     private fun composerText(): String =
         compose.onAllNodes(hasSetTextAction())[0].fetchSemanticsNode()
             .config[SemanticsProperties.EditableText].text
@@ -93,36 +129,68 @@ class ComposerFlowTest : AppUiTest() {
     @Test
     fun theAddOnsPathFromTheComposerToASkillInPlay() {
         waitForText("إيه اللي في دماغك")
+        shoot("20-chat-with-plus")
 
         // 1. "+" opens the sheet.
         withManualClock { tapDesc("قائمة الإضافة") }
         waitForText("إرفاق أو إضافة ملفات")
+        shoot("21-plus-sheet")
 
-        // 2. The add-ons list, with the installed add-on and its status.
+        // 2. The add-ons list, with the installed add-ons and their status.
         tap("الإضافات")
         waitForText("أدوات المحاسبة")
         assertTrue(hasText("مفعّل · مهارتين"))
+        shoot("22-installed-add-ons")
 
         // 3. That add-on's skills, each with a one-line description.
-        tap("أدوات المحاسبة")
+        tapExact("أدوات المحاسبة")
         waitForText("تسوية الحسابات")
         assertTrue(hasText("مطابقة الأرصدة مع كشف البنك"))
         assertTrue(hasText("تحليل الفروق"))
+        shoot("23-add-on-skills")
 
         // 4. Picking one returns to the chat with its token in the composer.
-        tap("تسوية الحسابات")
+        tapExact("تسوية الحسابات")
         waitForText("المهارة في الرسالة: تسوية الحسابات")
         assertEquals("/تسوية-الحسابات ", composerText())
         assertEquals("تسوية الحسابات", Graph.chat.selectedSkill.value?.name)
+        shoot("24-skill-token-in-composer")
 
-        // The skill is what the model is told to use for this conversation.
-        assertTrue(Graph.chat.buildSystemPrompt().contains("١. افتح كشف البنك"))
+        // The skill in play is the one he picked, not the other add-on's skill of the same name.
+        val prompt = Graph.chat.buildSystemPrompt()
+        assertTrue(prompt.contains("١. افتح كشف البنك"))
+        assertFalse(prompt.contains("١. ابدأ من ميزان المراجعة"))
 
         // 5. Clearing it takes the skill and the token away together.
         tapDesc("شيل المهارة")
         compose.waitUntil(15_000) { Graph.chat.selectedSkill.value == null }
         compose.waitUntil(15_000) { composerText().isBlank() }
         assertFalse(Graph.chat.buildSystemPrompt().contains("١. افتح كشف البنك"))
+        shoot("25-skill-cleared")
+    }
+
+    @Test
+    fun theOtherAddOnsSkillOfTheSameNameIsTheOneThatRuns() {
+        waitForText("إيه اللي في دماغك")
+
+        withManualClock { tapDesc("قائمة الإضافة") }
+        waitForText("الإضافات")
+        tap("الإضافات")
+        waitForText("أدوات المراجعة")
+        tapExact("أدوات المراجعة")
+
+        waitForText("تسوية من ميزان المراجعة")
+        tapExact("تسوية الحسابات")
+
+        waitForText("المهارة في الرسالة: تسوية الحسابات")
+        assertEquals(
+            "addon:owner/audit-tools:تسوية الحسابات",
+            Graph.chat.selectedSkill.value?.id
+        )
+
+        val prompt = Graph.chat.buildSystemPrompt()
+        assertTrue(prompt.contains("١. ابدأ من ميزان المراجعة"))
+        assertFalse(prompt.contains("١. افتح كشف البنك"))
     }
 
     @Test
@@ -134,12 +202,14 @@ class ComposerFlowTest : AppUiTest() {
         tap("الإضافات")
         waitForText("finance")
         assertTrue(hasText("مفعّل · مهارة واحدة"))
+        shoot("26-plugin-in-the-list")
 
-        tap("finance")
+        tapExact("finance")
         waitForText("reconciliation")
         assertTrue(hasText("Reconcile accounts against the subledger"))
+        shoot("27-plugin-skills")
 
-        tap("reconciliation")
+        tapExact("reconciliation")
         waitForText("المهارة في الرسالة: reconciliation")
         assertEquals("/reconciliation ", composerText())
 
@@ -162,5 +232,20 @@ class ComposerFlowTest : AppUiTest() {
         assertEquals("/ghost اكتب حاجة", composerText())
         assertTrue(Graph.chat.messages.value.isEmpty())
         assertNull(Graph.chat.selectedSkill.value)
+        shoot("28-unknown-skill")
+    }
+
+    @Test
+    fun aTypedTokenThatNamesTwoSkillsAsksWhichOneInsteadOfTakingTheFirst() {
+        waitForText("إيه اللي في دماغك")
+
+        typeIntoField(0, "/تسوية-الحسابات اكتب")
+        tapDesc("إرسال")
+
+        waitForText("أكتر من مهارة اسمها")
+        assertEquals("/تسوية-الحسابات اكتب", composerText())
+        assertTrue(Graph.chat.messages.value.isEmpty())
+        assertNull(Graph.chat.selectedSkill.value)
+        shoot("29-ambiguous-skill")
     }
 }

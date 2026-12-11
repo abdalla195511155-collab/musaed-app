@@ -742,7 +742,9 @@ private fun Composer(
                 skillToken != null && skillToken.available ->
                     "المهارة في الرسالة: ${skillToken.name}" to true
 
-                skillToken != null -> "مفيش مهارة اسمها «/${skillToken.token}»" to false
+                skillToken != null -> skillToken.note.ifBlank {
+                    "مفيش مهارة اسمها «/${skillToken.token}»"
+                } to false
                 selectedSkill != null && skillAvailable ->
                     "المهارة في المحادثة: ${SkillSelection.label(selectedSkill)}" to true
 

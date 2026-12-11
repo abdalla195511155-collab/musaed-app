@@ -178,15 +178,20 @@ class ChatViewModel(
         }
     }
 
-    /** What the composer should say about a `/token` in the text, or null when there is none. */
+    /**
+     * What the composer should say about a `/token` in the text, or null when there is none.
+     *
+     * The same rules the send path uses, so the line under the field cannot promise a skill the
+     * send would refuse, or hide a name that matches more than one installed skill.
+     */
     fun skillTokenStatus(text: String): ComposerSkillStatus? {
         val token = dev.musaed.app.data.SkillMention.find(text, chat.skillTokens()).second ?: return null
-        val resolved = chat.resolveSkillByToken(token)
-        return ComposerSkillStatus(
-            token = token,
-            name = resolved?.name ?: token,
-            available = resolved != null
-        )
+        chat.skillTokenProblem(text)?.let { problem ->
+            return ComposerSkillStatus(token = token, name = token, available = false, note = problem)
+        }
+        val picked = chat.selectedSkill.value?.takeIf { SkillSelection.matches(it.name, token) }
+        val name = picked?.name ?: chat.candidatesForToken(token).firstOrNull()?.name ?: token
+        return ComposerSkillStatus(token = token, name = name, available = true)
     }
 
     /** The `/` menu was used: drop the trigger slash, then put the token at the cursor. */
@@ -253,5 +258,7 @@ class ChatViewModel(
 data class ComposerSkillStatus(
     val token: String,
     val name: String,
-    val available: Boolean
+    val available: Boolean,
+    /** Why it cannot be used, in the words the status line will also use. Empty when it can. */
+    val note: String = ""
 )

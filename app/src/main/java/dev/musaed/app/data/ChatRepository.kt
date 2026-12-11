@@ -196,31 +196,39 @@ class ChatRepository(
         }
     }
 
-    /** The skill a `/token` names, across built-in skills, add-ons and imported plugins. */
-    fun resolveSkillByToken(token: String): SelectedSkill? {
+    /**
+     * Every installed skill a `/token` names, as identities: the component it belongs to and the
+     * skill inside it. More than one is a real answer when two components declare the same name,
+     * and the caller has to ask rather than take the first.
+     */
+    fun candidatesForToken(token: String): List<SelectedSkill> {
+        val found = mutableListOf<SelectedSkill>()
         // A switched-off skill is not resolvable: `/name` on it says it is off, not that it is gone.
         skills.all().filter { skills.isEnabled(it) }
-            .firstOrNull { SkillSelection.matches(it.name, token) }
-            ?.let { return SelectedSkill(SkillSelection.LOCAL + ":" + it.id, it.name) }
+            .filter { SkillSelection.matches(it.name, token) }
+            .forEach { found += SelectedSkill(SkillSelection.LOCAL + ":" + it.id, it.name) }
         addOns.addOns.value.filter { it.kind == AddOnKind.SKILL && it.enabled }.forEach { addOn ->
-            addOn.skills.firstOrNull { SkillSelection.matches(it.name, token) }?.let { skill ->
-                return SelectedSkill(
+            addOn.skills.filter { SkillSelection.matches(it.name, token) }.forEach { skill ->
+                found += SelectedSkill(
                     SkillSelection.addOnSkillId(addOn.id, skill.name), skill.name, addOn.name
                 )
             }
         }
         pluginSkills.enabled().forEach { record ->
-            record.skills.firstOrNull {
+            record.skills.filter {
                 SkillSelection.matches(it.name, token) ||
                     SkillSelection.matches(it.folder.substringAfterLast('/'), token)
-            }?.let { skill ->
-                return SelectedSkill(
+            }.forEach { skill ->
+                found += SelectedSkill(
                     SkillSelection.pluginSkillId(record.id, skill.entryPath), skill.name, record.name
                 )
             }
         }
-        return null
+        return found.distinctBy { it.id }
     }
+
+    /** The single skill a `/token` names, or null when it names none or more than one. */
+    fun resolveSkillByToken(token: String): SelectedSkill? = candidatesForToken(token).singleOrNull()
 
     private fun isKnownToken(token: String): Boolean {
         val needle = token.trim().removePrefix("/").lowercase()
@@ -235,11 +243,21 @@ class ChatRepository(
      */
     fun skillTokenProblem(text: String): String? {
         val token = SkillMention.find(text, skillTokens()).second ?: return null
-        if (resolveSkillByToken(token) != null) return null
-        return if (isKnownToken(token)) {
-            "المهارة «/$token» مقفولة. فعّلها الأول من شاشة المهارات أو الإضافات."
-        } else {
-            "مفيش مهارة اسمها «/$token». اكتب / تشوف المهارات المتاحة."
+        // The token that names the skill he picked keeps that exact identity: a same-named skill
+        // in another add-on never quietly takes its place.
+        val picked = _selected.value
+        if (picked != null && SkillSelection.matches(picked.name, token)) return null
+        val candidates = candidatesForToken(token)
+        return when {
+            candidates.size == 1 -> null
+            candidates.isEmpty() -> if (isKnownToken(token)) {
+                "المهارة «/$token» مقفولة. فعّلها الأول من شاشة المهارات أو الإضافات."
+            } else {
+                "مفيش مهارة اسمها «/$token». اكتب / تشوف المهارات المتاحة."
+            }
+            else -> "فيه أكتر من مهارة اسمها «/$token»: " +
+                candidates.joinToString("، ") { it.componentName.ifBlank { it.name } } +
+                ". افتح الإضافات واختار المهارة اللي انت عايزها."
         }
     }
 
@@ -322,7 +340,13 @@ class ChatRepository(
         // A token that names a skill becomes the skill in play for this conversation; the token
         // itself never reaches the model as text.
         val (prompt, skillToken) = SkillMention.find(raw, skillTokens())
-        skillToken?.let { token -> resolveSkillByToken(token)?.let { selectSkill(it) } }
+        skillToken?.let { token ->
+            val picked = _selected.value
+            // A token that names the skill already in play leaves it exactly as picked.
+            if (picked == null || !SkillSelection.matches(picked.name, token)) {
+                resolveSkillByToken(token)?.let { selectSkill(it) }
+            }
+        }
         if (prompt.isBlank() && skillToken != null) return
         if (prompt.isBlank() && attachments.isEmpty()) return
 
@@ -711,33 +735,42 @@ class ChatRepository(
         }
 
         val lower = userText.lowercase()
-        val mentioned = mentionedSkill?.lowercase()
         val loaded = mutableListOf<String>()
 
-        skills.enabledSkills().forEach { skill ->
-            val name = skill.name.lowercase()
-            val hit = (mentioned != null && SkillSelection.matches(skill.name, mentioned)) ||
-                (lower.isNotBlank() && lower.contains(name))
-            if (hit) loaded += skill.promptBlock()
+        // The token this message carried names one skill, decided before the turn started: the
+        // identity he picked when it came from the list, otherwise the single skill it matched.
+        mentionedSkill?.let { token ->
+            val picked = selectedSkill?.takeIf { SkillSelection.matches(it.name, token) }
+            val block = if (picked != null) {
+                skillBody(picked)?.let { "## Skill: ${picked.name}\n$it" }
+            } else {
+                resolveSkillBlock(token)
+            }
+            if (block != null) loaded += block
         }
-        addOns.enabledSkillBodies().forEach { skill ->
-            val name = skill.name.lowercase()
-            val hit = (mentioned != null && SkillSelection.matches(skill.name, mentioned)) ||
-                (lower.isNotBlank() && lower.contains(name))
-            if (hit) loaded += "## Skill: ${skill.name}\n${skill.body}"
+
+        // A skill named in the text with no token: by name, across every source, as before.
+        if (lower.isNotBlank()) {
+            skills.enabledSkills().forEach { skill ->
+                if (lower.contains(skill.name.lowercase())) loaded += skill.promptBlock()
+            }
+            addOns.enabledSkillBodies().forEach { skill ->
+                if (lower.contains(skill.name.lowercase())) {
+                    loaded += "## Skill: ${skill.name}\n${skill.body}"
+                }
+            }
+            pluginSkills.bodies(lower, null).forEach { loaded += it }
         }
-        pluginSkills.bodies(lower, mentioned).forEach { loaded += it }
-        mentioned?.let { token ->
-            if (loaded.isEmpty()) resolveSkillBlock(token)?.let { loaded += it }
-        }
-        if (loaded.isNotEmpty()) {
-            parts += "## Loaded skills\n" + loaded.joinToString("\n\n")
+
+        val distinct = loaded.distinct()
+        if (distinct.isNotEmpty()) {
+            parts += "## Loaded skills\n" + distinct.joinToString("\n\n")
         }
 
         // The skill picked for the conversation applies to every turn of it. When this very
         // message carried the token, the block above already loaded it: one copy, not two.
-        val loadedThisTurn = mentioned != null && selectedSkill != null &&
-            SkillSelection.matches(selectedSkill.name, mentioned)
+        val loadedThisTurn = mentionedSkill != null && selectedSkill != null &&
+            SkillSelection.matches(selectedSkill.name, mentionedSkill)
         if (selectedSkill != null && !loadedThisTurn) {
             val body = skillBody(selectedSkill)
             parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
