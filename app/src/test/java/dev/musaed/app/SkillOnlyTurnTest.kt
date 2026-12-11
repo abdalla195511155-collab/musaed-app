@@ -142,7 +142,9 @@ class SkillOnlyTurnTest {
             appVersion = "1.48.0",
             store = store
         )
-        val plan = installer.analyse("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        val plan = runBlocking {
+            installer.analyse("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        }
         assertTrue("the finance plugin has to be installable", plan.installable)
         store.install(plan)
         pluginServer.shutdown()
