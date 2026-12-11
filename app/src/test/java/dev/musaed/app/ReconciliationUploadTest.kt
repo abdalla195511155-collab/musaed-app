@@ -18,6 +18,7 @@ import dev.musaed.app.data.WireBody
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillSelection
+import dev.musaed.app.data.extract.TextExtraction
 import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.ExtensionStore
@@ -119,17 +120,23 @@ class ReconciliationUploadTest {
                 "2026-11-15,Card settlement,-820.40\n" +
                 "2026-11-30,Bank charges,-35.00\n"
         )
-        // The reader's own text path, the one a picked CSV goes through. (The URI half of
-        // AttachmentReader needs a content provider, which this JVM test does not have.)
-        // A .csv is plain text, so the reader keeps its characters as they are.
+        // The reader's own path for a picked CSV: AttachmentReader hands a text/csv file to
+        // TextExtraction, which parses the rows and renders them back as delimited text. (The URI
+        // half of AttachmentReader needs a content provider, which this JVM test does not have.)
+        val extracted = TextExtraction.extract(csv.readBytes(), "text/csv", csv.name)
+        assertTrue("a CSV has to be readable", extracted.isUsable)
         val attachment = Attachment(
             name = csv.name,
             mime = "text/csv",
             sizeBytes = csv.length(),
             kind = AttachmentKind.TEXT,
-            text = csv.readText()
+            text = extracted.text
         )
-        assertTrue("the statement's rows must be readable", attachment.text.contains("Supplier payment"))
+        assertTrue(
+            "the statement's rows have to come out of the reader as they went in, got: " +
+                attachment.text.take(200),
+            attachment.text.contains("Supplier payment")
+        )
 
         // 3. The app wired to the installed copy.
         val pluginSkills = ExtensionSkills(
@@ -199,10 +206,31 @@ class ReconciliationUploadTest {
             "the plugin's own SKILL.md has to be in the request, looked for: ${fingerprint.take(60)}",
             body.contains(fingerprint)
         )
-        assertTrue("the skill has to be named in the prompt", body.contains("## Skill: reconciliation"))
+        // The skill the message carried is loaded for this turn under its own heading. The
+        // "skill in play" wrapper is for the turns after it, so the same body is never sent twice.
+        assertTrue("the skill's body has to be loaded for this turn", body.contains("## Skill: reconciliation"))
+        assertFalse(
+            "one copy, not two: the token turn loads the body itself",
+            body.contains("## Skill in play for this conversation")
+        )
         assertFalse(
             "the /reconciliation token is not words the user wrote and must not be sent",
             body.contains("/reconciliation")
+        )
+
+        // The next turn carries no token, and the skill picked for the conversation is still in
+        // play: the same SKILL.md, under the heading that says it covers the whole conversation.
+        val nextTurn = chat.buildSystemPrompt(
+            userText = "وكمّل بنود التسوية الناقصة",
+            selectedSkill = picked
+        )
+        assertTrue(
+            "a picked skill has to stay in play on the next turn",
+            nextTurn.contains("## Skill in play for this conversation")
+        )
+        assertTrue(
+            "with the same SKILL.md behind it",
+            nextTurn.contains(fingerprint)
         )
     }
 }
