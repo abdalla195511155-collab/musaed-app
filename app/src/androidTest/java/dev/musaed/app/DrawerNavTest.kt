@@ -15,7 +15,7 @@ class DrawerNavTest : AppUiTest() {
         waitForText("إيه اللي في دماغك")
 
         drawer("المشاريع")
-        waitForText("مشروع جديد")
+        waitForText("مفيش مشاريع لسه")
         back()
 
         drawer("المخرجات")
@@ -23,15 +23,24 @@ class DrawerNavTest : AppUiTest() {
         back()
 
         drawer("استكشف (بيتا)")
-        waitForText("استكشف (بيتا)")
+        waitForText("ضيف إضافة من GitHub")
+        tap("ضيف إضافة من GitHub")
+        waitForText("بحث في الإضافات")
+        back()
+        tap("ضيف كونكتور MCP")
+        waitForText("ضيف كونكتور")
+        back()
+        tap("اتفرج على ريبو GitHub")
+        waitForText("owner/repo")
+        back()
         back()
 
         drawer("الإضافات")
-        waitForText("إضافات")
+        waitForText("بحث في الإضافات")
         back()
 
         drawer("المهارات")
-        waitForText("المهارات")
+        waitForDesc("ضيف مهارة")
         back()
 
         drawer("محادثة جديدة")
@@ -54,7 +63,7 @@ class DrawerNavTest : AppUiTest() {
         waitForText("مفيش حساب متوصل")
 
         tap("التطبيقات والإضافات")
-        waitForText("إضافات")
+        waitForText("بحث في الإضافات")
         back()
 
         openDrawer()

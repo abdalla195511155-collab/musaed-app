@@ -22,10 +22,11 @@ class SettingsTest : AppUiTest() {
         // Auto failover: the key card's switch is first, this one is second.
         assertTrue(Graph.settings.settings.value.autoFailover)
         scrollToText("تبديل المفاتيح تلقائياً")
-        compose.onAllNodes(isToggleable())[1].performClick()
+        val failoverSwitch = compose.onAllNodes(isToggleable()).fetchSemanticsNodes().size - 1
+        compose.onAllNodes(isToggleable())[failoverSwitch].performClick()
         compose.waitForIdle()
         assertFalse(Graph.settings.settings.value.autoFailover)
-        compose.onAllNodes(isToggleable())[1].performClick()
+        compose.onAllNodes(isToggleable())[failoverSwitch].performClick()
         compose.waitForIdle()
         assertTrue(Graph.settings.settings.value.autoFailover)
 

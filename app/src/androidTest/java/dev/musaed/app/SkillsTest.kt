@@ -17,7 +17,7 @@ class SkillsTest : AppUiTest() {
     @Test
     fun toggleImportAndDeleteASkill() {
         drawer("المهارات")
-        waitForText("ضيف مهارة")
+        waitForDesc("ضيف مهارة")
 
         val builtIn = Graph.skills.all().first()
         assertTrue(Graph.skills.isEnabled(builtIn))

@@ -54,7 +54,7 @@ class AddOnsTest : AppUiTest() {
 
         tap("إزالة الإضافة")
         assertTrue(Graph.addOns.addOns.value.isEmpty())
-        waitForText("ضيف إضافة")
+        waitForDesc("ضيف إضافة")
     }
 
     @Test
@@ -67,6 +67,6 @@ class AddOnsTest : AppUiTest() {
         // The preview goes to GitHub; whatever comes back, the dialog stays under our control.
         compose.waitForIdle()
         tapExact("إلغاء")
-        waitForText("ضيف إضافة")
+        waitForDesc("ضيف إضافة")
     }
 }

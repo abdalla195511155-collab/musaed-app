@@ -38,7 +38,7 @@ class ProjectsTest : AppUiTest() {
         waitForText("مشروع الكتاب")
         tapDesc("حذف")
         waitForText("تحذف المشروع؟")
-        tapExact("حذف")
+        tapExact("احذف")
         assertTrue(Graph.projects.projects.value.isEmpty())
     }
 }
