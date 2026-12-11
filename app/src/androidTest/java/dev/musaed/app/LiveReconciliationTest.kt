@@ -3,6 +3,8 @@ package dev.musaed.app
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -115,7 +117,23 @@ class LiveReconciliationTest : AppUiTest() {
         scrollToExactText("تثبيت")
         tapExact("تثبيت")
         step("install tapped")
-        awaitTrue(180_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        // The install writes no log line: when it fails, the only record is the error card on the
+        // screen. So a timeout here has to keep the evidence - the tree, a picture, and the names
+        // that did land - instead of saying only that a condition never held.
+        val landed = runCatching {
+            awaitTrue(90_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        }.isSuccess
+        if (!landed) {
+            compose.onRoot().printToLog("InstallScreen")
+            shoot("install-did-not-land")
+            val names = Graph.extensions.records.value.joinToString(",") { it.name }
+            throw AssertionError(
+                "the install did not land. records=[" + names + "]" +
+                    "; the screen shows an install error: " + hasText("التثبيت فشل") +
+                    "; the review screen is still up: " + hasText("الفحص قبل التثبيت") +
+                    "; the install button is still there: " + hasExactText("تثبيت")
+            )
+        }
         step("installed: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
