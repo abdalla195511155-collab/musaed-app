@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import dev.musaed.app.data.FileExport
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileTypeDetect
 import dev.musaed.app.ui.artifacts.ArtifactRow
+import dev.musaed.app.ui.artifacts.FileViewer
 import dev.musaed.app.ui.artifacts.ArtifactViewer
 import dev.musaed.app.ui.artifacts.human
 import java.io.File
@@ -79,8 +81,14 @@ fun FilesScreen(
     // reachable after the banner is gone, not only while it is on screen.
     val keptCopies = remember { DamagedData.copies(context.filesDir) }
     var openArtifact by remember { mutableStateOf<Artifact?>(null) }
+    var openFile by remember { mutableStateOf<FileRecord?>(null) }
     var pendingArtifactDelete by remember { mutableStateOf<Artifact?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+
+    if (openFile != null) {
+        FileViewer(file = openFile!!, onBack = { openFile = null })
+        return
+    }
 
     if (openArtifact != null) {
         val current = openArtifact!!
@@ -189,7 +197,11 @@ fun FilesScreen(
             if (files.isNotEmpty()) {
                 item { SectionHeader("ملفاتك · ${files.size}") }
                 items(files, key = { "file-" + it.id }) { file ->
-                    FileRow(file, onExport = { startExport(file) })
+                    FileRow(
+                        file = file,
+                        onOpen = { openFile = file },
+                        onExport = { startExport(file) }
+                    )
                 }
             }
 
@@ -277,11 +289,14 @@ private fun KeptCopyRow(copy: File, onSave: () -> Unit) {
 }
 
 @Composable
-private fun FileRow(file: FileRecord, onExport: () -> Unit) {
+private fun FileRow(file: FileRecord, onOpen: () -> Unit, onExport: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            // Only a file whose bytes are stored can be opened; a failed one has nothing to show.
+            .then(if (file.isReady) Modifier.clickable(onClick = onOpen) else Modifier)
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

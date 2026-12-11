@@ -47,6 +47,7 @@ import dev.musaed.app.data.ArtifactPreview
 import dev.musaed.app.data.ArtifactPreviews
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileExport
+import dev.musaed.app.data.FileRecord
 import dev.musaed.app.ui.ltrStyle
 import java.io.File
 
@@ -66,17 +67,59 @@ internal fun ArtifactViewer(
     onBack: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val sourceFile = remember(artifact.id) { File(store.pathOf(artifact)) }
+    ViewerScaffold(
+        key = artifact.id,
+        name = artifact.name,
+        mime = artifact.mime,
+        sourceFile = sourceFile,
+        onBack = onBack,
+        onDelete = onDelete
+    )
+}
+
+/**
+ * A file the user brought in, drawn the same way as one the assistant wrote.
+ *
+ * It used to have no viewer at all: an uploaded workbook could only be saved out to the phone and
+ * opened somewhere else, which is the one thing a person looking at a spreadsheet in the app does
+ * not want to hear. Same preview, same sheets, and there is no delete here because the file is the
+ * user's own and removing it is a different decision.
+ */
+@Composable
+internal fun FileViewer(
+    file: FileRecord,
+    onBack: () -> Unit
+) {
+    ViewerScaffold(
+        key = file.id,
+        name = file.displayName,
+        mime = file.mime,
+        sourceFile = remember(file.id) { File(file.storagePath) },
+        onBack = onBack,
+        onDelete = null
+    )
+}
+
+@Composable
+private fun ViewerScaffold(
+    key: String,
+    name: String,
+    mime: String,
+    sourceFile: File,
+    onBack: () -> Unit,
+    onDelete: (() -> Unit)?
+) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var note by remember { mutableStateOf<String?>(null) }
-    val sourceFile = remember(artifact.id) { File(store.pathOf(artifact)) }
-    val isImage = artifact.mime.startsWith("image/")
-    val preview = remember(artifact.id) {
+    val isImage = mime.startsWith("image/")
+    val preview = remember(key) {
         if (isImage) {
             null
         } else {
             runCatching {
-                ArtifactPreviews.of(artifact.name, artifact.mime, sourceFile.readBytes())
+                ArtifactPreviews.of(name, mime, sourceFile.readBytes())
             }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
         }
     }
@@ -88,7 +131,7 @@ internal fun ArtifactViewer(
         val target = result.data?.data
         if (result.resultCode == Activity.RESULT_OK && target != null) {
             note = FileExport.write(context, target, sourceFile)
-                ?: "اتحفظ في الجهاز: ${artifact.name}"
+                ?: "اتحفظ في الجهاز: $name"
         }
     }
 
@@ -103,7 +146,7 @@ internal fun ArtifactViewer(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
             Text(
-                artifact.name,
+                name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -113,15 +156,15 @@ internal fun ArtifactViewer(
                 exportLauncher.launch(
                     Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = artifact.mime.ifBlank { "application/octet-stream" }
-                        putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(artifact.name, artifact.mime))
+                        type = mime.ifBlank { "application/octet-stream" }
+                        putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(name, mime))
                     }
                 )
             }) { Text("حفظ") }
             if (copyable.isNotBlank()) {
                 TextButton(onClick = { clipboard.setText(AnnotatedString(copyable)) }) { Text("نسخ") }
             }
-            TextButton(onClick = onDelete) { Text("حذف") }
+            if (onDelete != null) TextButton(onClick = onDelete) { Text("حذف") }
         }
         note?.let { text ->
             Text(
@@ -134,13 +177,13 @@ internal fun ArtifactViewer(
 
         when {
             isImage -> {
-                val bitmap = remember(artifact.id) {
+                val bitmap = remember(key) {
                     android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath)?.asImageBitmap()
                 }
                 if (bitmap != null) {
                     Image(
                         bitmap = bitmap,
-                        contentDescription = artifact.name,
+                        contentDescription = name,
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
