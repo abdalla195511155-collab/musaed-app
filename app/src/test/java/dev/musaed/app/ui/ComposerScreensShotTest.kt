@@ -7,6 +7,8 @@ import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -15,8 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
+import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.extensions.ComponentKind
 import dev.musaed.app.ui.composer.AddOnComponentsScreen
+import dev.musaed.app.ui.chat.Composer
+import dev.musaed.app.ui.chat.ComposerSkillStatus
 import dev.musaed.app.ui.composer.AddOnSkillsScreen
 import dev.musaed.app.ui.composer.ComposerAddMenuSheet
 import dev.musaed.app.ui.theme.MusaedTheme
@@ -63,6 +68,44 @@ class ComposerScreensShotTest {
         skills = listOf(ComponentSkill("c2/s1", "outline", "مخطط مقال", "SKILL.md"))
     )
 
+
+    /** The composer carrying a picked skill: the token in the text and the line that says so. */
+    @Test
+    fun composerWithSkillToken() {
+        val skill = SelectedSkill(id = "addon:c1:budget", name = "budget", componentName = "المالية")
+        render("composer-skill-token") {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                Composer(
+                    value = "/budget اعمل ميزانية للربع الجاي",
+                    busy = false,
+                    modelLabel = "gpt-4.1",
+                    pending = emptyList(),
+                    readingFiles = false,
+                    selectedSkill = skill,
+                    skillAvailable = true,
+                    skillToken = ComposerSkillStatus(
+                        token = "budget",
+                        name = "budget",
+                        available = true
+                    ),
+                    pendingInsertion = null,
+                    onInsertionConsumed = {},
+                    onClearSkill = {},
+                    onRemoveAttachment = {},
+                    onValueChange = {},
+                    onSend = {},
+                    onStop = {},
+                    onAttach = {},
+                    onVoice = {},
+                    onSkills = {},
+                    onModels = {},
+                    onProjects = {},
+                    onAddMenu = {}
+                )
+            }
+        }
+    }
+
     private fun render(name: String, content: @Composable () -> Unit) {
         ApplicationProvider.getApplicationContext<Application>()
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
@@ -84,7 +127,8 @@ class ComposerScreensShotTest {
         shadowOf(Looper.getMainLooper()).idle()
         val bitmap = Bitmap.createBitmap(metrics.widthPixels, metrics.heightPixels, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
-        val dir = File("/downloads").apply { mkdirs() }
+        // A path that exists on a CI runner too: the screenshots are uploaded from build/.
+        val dir = File(System.getProperty("musaed.shots") ?: "build/screenshots").apply { mkdirs() }
         File(dir, "shot-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
