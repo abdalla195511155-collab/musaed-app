@@ -16,6 +16,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -95,12 +97,17 @@ class PluginSkillFileTest {
     @Test
     fun `a file inside an imported component can be read by component-name and path`() {
         val result = skills.readSkillFile("finance/CONNECTORS.md")
-
         assertTrue("the file is on disk, so it has to be readable: $result", result.isSuccess)
-        assertTrue(
-            "and it is the component's own file, not something else",
-            result.getOrThrow().contains("CONNECTORS", ignoreCase = true) ||
-                result.getOrThrow().length > 50
+
+        // Pinned to the file the component actually shipped, not to "some text came back": any
+        // fifty characters used to pass, which would also pass for the wrong file.
+        val record = store.records.value.first()
+        val onDisk = store.readInstalledFile(record, "finance/CONNECTORS.md")
+        assertNotNull("the component ships the file this path names", onDisk)
+        assertEquals(
+            "the tool hands back that file, character for character",
+            onDisk,
+            result.getOrThrow()
         )
     }
 
@@ -112,7 +119,8 @@ class PluginSkillFileTest {
         )
 
         assertTrue("the tool must not fail on a file that exists: ${result.text}", !result.isError)
-        assertTrue(result.text.length > 20)
+        val onDisk = store.readInstalledFile(store.records.value.first(), "finance/CONNECTORS.md")
+        assertEquals("and answers with that file, not a summary of it", onDisk, result.text)
     }
 
     @Test

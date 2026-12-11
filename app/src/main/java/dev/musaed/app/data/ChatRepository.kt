@@ -460,10 +460,20 @@ class ChatRepository(
         }
         if (connectorsUnavailable) {
             systemPrompt += "\n\n" + TOOLS_UNAVAILABLE_RULE
+            // Which ones did not answer is knowable: the configured connectors that are not in the
+            // answer. A user told only that "a connector refused" has nothing to go and fix, so the
+            // line names them.
+            val answered = lookup.orEmpty().keys.map { ToolBridge.normalize(it) }.toSet()
+            val silent = mcp.servers().map { it.name }.filter { ToolBridge.normalize(it) !in answered }
+            val who = when {
+                silent.isEmpty() -> "الكونكتورز المفعّلة"
+                silent.size == 1 -> "الكونكتور ${silent.first()}"
+                else -> "الكونكتورز ${silent.joinToString("، ")}"
+            }
             val why = if (failedToAnswer) {
-                "الكونكتورز المفعّلة مش ردّت: ${mcp.lastError}."
+                "$who مش ردّت: ${mcp.lastError}."
             } else {
-                "الكونكتورز المفعّلة مش ردّت في ${toolLookupTimeoutMs / 1000} ثانية."
+                "$who مش ردّت في ${toolLookupTimeoutMs / 1000} ثانية."
             }
             setMessages(
                 _messages.value + ChatMessage(

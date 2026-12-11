@@ -16,20 +16,27 @@ is the honest state of the tree, not a wish for it.
 - **Not called, kept** - nothing references it; it stays in the tree by the owner's rule until the
   owner decides, with the four questions answered.
 
+The rule for the test column, which is the whole value of this file: **a row may only name a test
+that exercises the entry point the row names.** A test that proves the same behaviour from a
+different door - the ingestor instead of the picker, the store instead of the screen - is not that
+test. When no test starts where the row starts, the row says **no user test** and names nothing,
+rather than pointing at a nearby one. An audit on 2026-12-12 found three rows doing exactly that;
+they are corrected below and the tests that were missing were added.
+
 ## Chat
 
 | Path | Entry point | Result the user sees | Test |
 | --- | --- | --- | --- |
 | Send a message | composer, `ChatRepository.send` | the answer streams into the bubble | `UiTest`, `StreamParseTest` (transport), `TruncatedReplyTest` (cut reply) |
-| Attach files and send | composer picker, `FileIngestor.ingest` | the file becomes a record and the model receives its text | `AttachmentIntakeTest`, `SkillOnlyTurnTest` |
+| Attach files and send | composer picker, `ChatViewModel.attach` -> `FileIngestor.ingest` | the file becomes a record and the model receives its text | `ComposerAttachTest` (the picker), `AttachmentIntakeTest` (the ingestor), `SkillOnlyTurnTest` (the request body) |
 | Send with nothing typed but a skill and files | composer skill chip | the turn goes out with both | `SkillOnlyTurnTest` |
 | Answer cut at the model's output limit | provider stream | a notice naming the cut call, nothing half-written runs | `TruncatedReplyTest`, `StreamParseTest` |
 | Provider key fails | any turn | the turn moves to the next key and says which one served it | `KeyFailoverTest` |
 | Every key fails | any turn | one message naming what each key said | `KeyFailoverTest` |
 | Tool call needs approval | tool with confirmation on | the approval sheet; a decline is returned to the model, not swallowed | `ApprovalCardTest`, `AgentLoopTest` |
-| Connector did not answer | any turn with connectors | a line saying the connector refused, and which one | `ConnectorSilenceTest`, `ToolLookupTimeoutTest` |
+| Connector did not answer | any turn with connectors | a line naming the connector that did not answer, and why it was not used | `ConnectorSilenceTest`, `ToolLookupTimeoutTest` |
 | Tool loop runs away | any turn | stops at 40 rounds or the turn budget, and says so | `AgentLoopTest` |
-| Corrupted conversation store | opening the chat | the damaged-data banner, with a copy to save | `DamagedDataTest` |
+| Corrupted conversation store | opening the chat | the damaged-data banner, with a copy to save | `ChatDamagedBannerTest` (the screen), `DamagedDataTest` (the store and the kept copy) |
 | A conversation that did not reach the disk | any settled message | a line in the transcript saying it was not saved, and what is at risk | `TranscriptSaveFailureTest`, `TranscriptWriterTest` |
 
 ## Files and outputs
@@ -58,9 +65,9 @@ is the honest state of the tree, not a wish for it.
 | --- | --- | --- | --- |
 | Add a connector | Connectors screen | saved, tested, and its state comes from the server | `ConnectorScreenTest` |
 | Test a connector | Connectors screen | connected with a tool count, or the reason it refused | `ConnectorScreenTest` |
-| Block a tool | tool policy | the tool is not offered to the model at all | `AgentLoopTest` |
+| Block a tool | tool policy | the tool is not offered to the model at all | `ConnectorFlowTest` (the offered list and the serialized tools), `ConnectorScreenTest` (the chip comes back from the store), `AuditDecisionTest` (the row says blocked) |
 | The verdict on a tool call | every tool call | a log row whose decision is the one that was taken: allowed, approved, deny, blocked, no answer, or unknown | `AuditDecisionTest` |
-| Read a skill's reference file | `read_skill_file` | the file's text | `SkillFilesTest` |
+| Read a skill's reference file | `read_skill_file` | the file's text | `SkillFilesTest`, `PluginSkillFileTest` (an imported component's file, compared to the copy on disk) |
 | Read a file inside an imported component | `read_skill_file` with `component/path` | the file's text, or a message naming the form | `PluginSkillFileTest` |
 | A connector audit that cannot be read | Connectors screen | the banner | `BannerOnEveryScreenTest` |
 
