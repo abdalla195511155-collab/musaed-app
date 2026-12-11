@@ -309,6 +309,14 @@ internal object WorkbookWriter {
         sheet.columns.forEachIndexed { index, column ->
             if (index < width) longest[index] = column.header.length
         }
+        // The title block is read before anything else, so its values count towards the width:
+        // an account number clipped to its first few digits is worse than no account number.
+        sheet.title.forEachIndexed { index, pair ->
+            if (index < width && pair.first.length > longest[index]) longest[index] = pair.first.length
+            if (index + 1 < width && pair.second.length > longest[index + 1]) {
+                longest[index + 1] = pair.second.length
+            }
+        }
         sheet.rows.forEach { row ->
             row.cells.forEachIndexed { index, value ->
                 if (index < width) {
