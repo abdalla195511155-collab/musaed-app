@@ -1,5 +1,9 @@
 name: Android build and tests
 
+# workflow_dispatch builds a releasable debug APK on demand: the artifact is named with the
+# commit SHA and produced by the same job that ran the unit tests, so a build can always be
+# traced to a commit and a green test run.
+
 on:
   push:
     branches: [ main, master ]
@@ -60,9 +64,11 @@ jobs:
             app/build/test-results/testDebugUnitTest
           if-no-files-found: ignore
 
+      # The APK we hand over is this artifact and nothing else: it comes from the same job that
+      # ran the unit tests, and its name carries the commit it was built from.
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: musaed-debug-apk
+          name: musaed-debug-apk-${{ github.sha }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
