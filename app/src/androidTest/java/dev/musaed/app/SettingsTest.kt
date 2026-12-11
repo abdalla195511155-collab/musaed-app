@@ -67,6 +67,10 @@ class SettingsTest : AppUiTest() {
         // error, and it is exactly what broke the first attempt at this fix.
         val saveLabel = androidx.compose.ui.test.hasText("حفظ")
         val tokenField = compose.onNode(hasSetTextAction() and hasAnySibling(saveLabel))
+        // Text entry needs the field focused; the node is found by its sibling rather than by a
+        // tap, so nothing has focused it yet and the previous attempt failed with "Failed to
+        // perform text input".
+        tokenField.performClick()
         tokenField.performTextClearance()
         tokenField.performTextInput("ghp_instrumented_token")
         compose.onNode(saveLabel and hasAnySibling(hasSetTextAction())).performClick()

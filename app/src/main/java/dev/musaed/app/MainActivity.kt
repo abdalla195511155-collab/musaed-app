@@ -176,15 +176,20 @@ private fun RootScreen(startRoute: String? = null) {
             // A debug-only entry that goes one step past the chat, so a test can start on a
             // screen the "+" sheet leads to and still pop back to the composer the way a pick
             // does. The release build passes null here and nothing about it changes.
-            val deepEntry = startRoute?.takeIf {
-                it == "composer-addons" || it.startsWith("composer-addons/")
-            }
+            // A debug build can be told to start on a screen. It has to start with the same back
+            // stack a person has: chat underneath, then that screen. Setting startDestination to
+            // the route instead left the stack holding only the route, so every "new chat" and
+            // every "open this chat" - which pop back to chat - silently did nothing: the app
+            // stayed on the screen the test was leaving, and the next wait hung until the test
+            // timed out. Only the composer-addons entry used to navigate, so every other route
+            // had this.
+            val deepEntry = startRoute?.takeIf { it != "chat" }
             LaunchedEffect(deepEntry) {
                 if (deepEntry != null) navController.navigate(deepEntry)
             }
             NavHost(
                 navController = navController,
-                startDestination = if (deepEntry != null) "chat" else (startRoute ?: "chat"),
+                startDestination = "chat",
                 modifier = Modifier.padding(padding)
             ) {
                 composable("chat") {
