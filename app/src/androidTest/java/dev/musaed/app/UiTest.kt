@@ -2,6 +2,7 @@ package dev.musaed.app
 
 import android.app.Application
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -88,8 +90,34 @@ abstract class AppUiTest {
     protected fun hasDesc(desc: String): Boolean =
         compose.onAllNodesWithContentDescription(desc, substring = true).fetchSemanticsNodes().isNotEmpty()
 
+    /**
+     * Scrolls the first scrollable that can reach this text, so a LazyColumn item that has not
+     * been composed yet is still found. Returns true when the text is on screen afterwards.
+     */
+    protected fun scrollToText(text: String): Boolean {
+        if (hasText(text)) return true
+        var reached = false
+        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+        for (index in 0 until scrollables) {
+            if (reached) break
+            reached = runCatching {
+                compose.onAllNodes(hasScrollAction())[index]
+                    .performScrollToNode(hasText(text, substring = true))
+                true
+            }.getOrDefault(false)
+        }
+        compose.waitForIdle()
+        return reached && hasText(text)
+    }
+
     protected fun waitForText(text: String, timeoutMs: Long = 15_000) {
-        compose.waitUntil(timeoutMs) { hasText(text) }
+        if (hasText(text)) return
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (scrollToText(text)) return
+            Thread.sleep(200)
+        }
+        throw AssertionError("text never appeared: $text")
     }
 
     protected fun waitForDesc(desc: String, timeoutMs: Long = 15_000) {

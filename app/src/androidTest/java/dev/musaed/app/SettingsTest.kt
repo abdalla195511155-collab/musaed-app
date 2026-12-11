@@ -21,6 +21,7 @@ class SettingsTest : AppUiTest() {
 
         // Auto failover: the key card's switch is first, this one is second.
         assertTrue(Graph.settings.settings.value.autoFailover)
+        scrollToText("تبديل المفاتيح تلقائياً")
         compose.onAllNodes(isToggleable())[1].performClick()
         compose.waitForIdle()
         assertFalse(Graph.settings.settings.value.autoFailover)
@@ -35,12 +36,14 @@ class SettingsTest : AppUiTest() {
         tap("حسب النظام")
         assertEquals("system", Graph.settings.settings.value.themeMode)
 
-        // The system prompt field is the first text field on the screen.
+        // The system prompt field is the first text field in that section.
+        scrollToText("تعليمات النظام")
         typeIntoField(0, "ردود قصيرة بالعربي")
         tap("حفظ التعليمات")
         assertEquals("ردود قصيرة بالعربي", Graph.settings.settings.value.systemPrompt)
 
-        // The GitHub token field is the second one, and its save button says only "حفظ".
+        // The GitHub token field sits right below it, and its save button says only "حفظ".
+        scrollToText("تعليمات النظام")
         typeIntoField(1, "ghp_instrumented_token")
         tapExact("حفظ")
         assertEquals("ghp_instrumented_token", Graph.settings.settings.value.githubToken)
