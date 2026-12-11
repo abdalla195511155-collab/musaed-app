@@ -132,10 +132,26 @@ chaquopy {
     defaultConfig {
         version = "3.12"
         pip {
+            // pypdfium2, which pdfplumber pulls in to render pages as images, publishes Android
+            // wheels for arm64 and armv7 only: there is no x86_64 one, so the emulator build
+            // stops on it. Nothing here renders a page as an image, so the requirements are
+            // listed explicitly and --no-deps keeps pip from asking for a package that does not
+            // exist for every ABI the app ships.
+            options("--no-deps")
             install("openpyxl==3.1.5")
+            install("et_xmlfile")
             install("pdfplumber==0.11.4")
+            install("pdfminer.six==20231228")
+            install("Pillow==11.0.0")
             install("pandas==2.1.3")
             install("numpy==1.26.2")
+            install("python-dateutil")
+            install("pytz")
+            install("tzdata")
+            install("charset-normalizer")
+            install("cryptography==42.0.8")
+            install("cffi")
+            install("pycparser")
         }
     }
 }
