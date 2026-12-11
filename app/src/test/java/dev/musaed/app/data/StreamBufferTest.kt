@@ -52,6 +52,19 @@ class StreamBufferTest {
     }
 
     @Test
+    fun `five thousand fragments cost a hundred rebuilds, not five thousand`() {
+        var now = 1_000L
+        val buffer = StreamBuffer(flushEveryMs = 50, clock = { now })
+        var rebuilds = 0
+        repeat(5_000) {
+            buffer.add("x")?.let { rebuilds++ }
+            now += 1
+        }
+        println("stream rebuilds: 5000 fragments -> $rebuilds list rebuilds (was 5000)")
+        assertTrue("a long answer must not be a rebuild per token, got $rebuilds", rebuilds <= 110)
+    }
+
+    @Test
     fun `an empty fragment is not an update`() {
         val buffer = StreamBuffer(clock = { 0L })
         assertNull(buffer.add(""))
