@@ -17,6 +17,13 @@ for _ in $(seq 1 90); do
 done
 adb devices
 
+# A ModalBottomSheet that never settles under Espresso's idle check is usually the system
+# animation scales. Set all three and prove they took: a fresh AVD sometimes resets them.
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_animation_scale 0 || true
+echo "animation scales: $(adb shell settings get global window_animation_scale | tr -d '\r') $(adb shell settings get global transition_animation_scale | tr -d '\r') $(adb shell settings get global animator_animation_scale | tr -d '\r')"
+
 # Install once, compile the dex on the device, then run: the same APK, already ahead of ART.
 ./gradlew installDebug installDebugAndroidTest --no-daemon --offline >/dev/null 2>&1 || \
   ./gradlew installDebug installDebugAndroidTest --no-daemon

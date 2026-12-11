@@ -198,23 +198,40 @@ abstract class AppUiTest {
 
     // ---- navigation ----------------------------------------------------------------------
 
-    protected fun openDrawer() = tapDesc("القائمة")
+    /**
+     * Sheet and drawer animations can keep Espresso from ever seeing an idle device, which turns
+     * a normal interaction into a 300 second timeout. Around those navigations the Compose clock
+     * is driven by hand instead of waiting for an idle that never comes.
+     */
+    protected fun <T> withManualClock(block: () -> T): T {
+        compose.mainClock.autoAdvance = false
+        return try {
+            block()
+        } finally {
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
-    protected fun drawer(label: String) {
-        openDrawer()
+    protected fun openDrawer() = withManualClock { tapDesc("القائمة") }
+
+    protected fun drawer(label: String) = withManualClock {
+        tapDesc("القائمة")
         tap(label)
     }
 
     /** Settings is reached the way a person reaches it: drawer, account row, then الإعدادات. */
-    protected fun openSettings() {
-        openDrawer()
+    protected fun openSettings() = withManualClock {
+        tapDesc("القائمة")
         tap("على الجهاز")
         tap("الإعدادات")
         waitForText("المفاتيح والموديل")
     }
 
-    protected fun openConnectorsFromSettings() {
-        openSettings()
+    protected fun openConnectorsFromSettings() = withManualClock {
+        tapDesc("القائمة")
+        tap("على الجهاز")
+        tap("الإعدادات")
         tap("الكونكتورز")
         waitForText("ضيف كونكتور")
     }
