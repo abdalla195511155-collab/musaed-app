@@ -113,13 +113,14 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api30-default-x86_64-v3
+          key: avd-api30-pixel5-x86_64-v1
 
       - name: Create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
+          profile: pixel_5
           target: default
           arch: x86_64
           force-avd-creation: false
@@ -145,6 +146,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
+          profile: pixel_5
           target: default
           arch: x86_64
           force-avd-creation: false
