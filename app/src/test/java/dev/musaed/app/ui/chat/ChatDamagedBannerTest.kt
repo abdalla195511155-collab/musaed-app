@@ -121,5 +121,8 @@ class ChatDamagedBannerTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("بيانات المحادثات على الجهاز مش مقروءة").assertExists()
+        // "With a copy to save" is the other half of the row: the button that puts the kept bytes
+        // somewhere the user can keep them is drawn, because there is a copy to hand over.
+        compose.onNodeWithText("احفظ نسخة من الملف التالف").assertExists()
     }
 }
