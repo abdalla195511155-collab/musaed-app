@@ -10,6 +10,7 @@ import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentKind
 import dev.musaed.app.data.AttachmentReader
+import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.Conversation
@@ -24,10 +25,12 @@ import dev.musaed.app.data.ToolApproval
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionSkills
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ChatViewModel(
     private val chat: ChatRepository,
@@ -36,6 +39,11 @@ class ChatViewModel(
     private val addOns: AddOnStore,
     private val projectStore: ProjectStore,
     private val artifactStore: ArtifactStore,
+    /**
+     * Where a picked file goes: the same ingestor the Files screen uses, so a file attached in the
+     * chat is a record the tools can find by name, not only text in this one message.
+     */
+    private val ingestor: FileIngestor,
     /** Skills an imported plugin brought, so the `/` menu offers them too. */
     private val pluginSkills: ExtensionSkills = ExtensionSkills()
 ) : ViewModel() {
@@ -64,16 +72,26 @@ class ChatViewModel(
         _input.value = value
     }
 
-    /** Reads every picked file on a background thread; failures come back as UNREADABLE rows. */
+    /**
+     * Brings every picked file in twice over, from one read: a record in the app's files, which is
+     * what `reconcile_files` and `run_python` look a file up by, and an attachment for this
+     * message, which is what the model reads. The bytes are stored once and both sides read that
+     * copy, so the model and the tools are never looking at different versions of the same file.
+     *
+     * A file that cannot be opened still gets a record, so the Files screen can say which one
+     * failed and why, and an UNREADABLE attachment, so the message says it too.
+     */
     fun attach(context: Context, uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _readingFiles.value = true
             // A picker URI can stop being readable between the tap and the read (permission
             // revoked, provider gone). That must not take the app down mid-sentence.
-            val read = uris.map { uri ->
-                runCatching { AttachmentReader.read(context.applicationContext, uri) }
-                    .getOrElse { error ->
+            val read = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    runCatching {
+                        AttachmentReader.from(ingestor.ingest(context.applicationContext, uri))
+                    }.getOrElse { error ->
                         Attachment(
                             name = "file",
                             mime = "application/octet-stream",
@@ -82,6 +100,7 @@ class ChatViewModel(
                             note = error.message ?: "could not open this file"
                         )
                     }
+                }
             }
             _pending.value = _pending.value + read
             _readingFiles.value = false

@@ -111,36 +111,94 @@ object AttachmentReader {
         }
 
         val mime = resolver.getType(uri) ?: guessMime(name)
-        val extension = name.substringAfterLast('.', "").lowercase()
-
-        fun unreadable(note: String) = Attachment(
-            name = name,
-            mime = mime,
-            sizeBytes = size,
-            kind = AttachmentKind.UNREADABLE,
-            note = note
-        )
 
         if (size > MAX_DOC_BYTES) {
-            return@withContext unreadable("larger than ${humanSize(MAX_DOC_BYTES)}, not opened")
+            return@withContext Attachment(
+                name = name,
+                mime = mime,
+                sizeBytes = size,
+                kind = AttachmentKind.UNREADABLE,
+                note = "larger than ${humanSize(MAX_DOC_BYTES)}, not opened"
+            )
         }
 
         val bytes = runCatching {
             resolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull() ?: return@withContext unreadable("could not open this file")
+        }.getOrNull() ?: return@withContext Attachment(
+            name = name,
+            mime = mime,
+            sizeBytes = size,
+            kind = AttachmentKind.UNREADABLE,
+            note = "could not open this file"
+        )
 
-        val realSize = if (size > 0) size else bytes.size.toLong()
+        read(name = name, mime = mime, sizeBytes = size, bytes = bytes)
+    }
 
-        when {
+    /**
+     * The attachment for a file the app has already stored.
+     *
+     * This is the join between the two halves of a file: the record the tools read (the statement
+     * and the ledger, mounted by name) and the attachment the model reads. The bytes come from the
+     * record's stored copy, never from the picker a second time, so what the model is told about
+     * the file and what a tool computes from it are the same bytes.
+     */
+    fun from(record: FileRecord): Attachment {
+        if (record.status != FileStatus.READY || record.storagePath.isBlank()) {
+            return Attachment(
+                name = record.originalName.ifBlank { "file" },
+                mime = record.mime,
+                sizeBytes = record.sizeBytes,
+                kind = AttachmentKind.UNREADABLE,
+                note = record.failureReason.ifBlank { "the file was not stored" }
+            )
+        }
+        val bytes = runCatching { java.io.File(record.storagePath).readBytes() }.getOrNull()
+            ?: return Attachment(
+                name = record.originalName.ifBlank { "file" },
+                mime = record.mime,
+                sizeBytes = record.sizeBytes,
+                kind = AttachmentKind.UNREADABLE,
+                note = "the stored copy of this file could not be read"
+            )
+        return read(
+            name = record.originalName.ifBlank { "file" },
+            mime = record.mime,
+            sizeBytes = record.sizeBytes,
+            bytes = bytes
+        )
+    }
+
+    /**
+     * Turns the bytes of one file into what the model gets: extracted text, an image, or a note
+     * saying plainly why it could not be read. Everything that reads a file ends up here.
+     */
+    fun read(name: String, mime: String, sizeBytes: Long, bytes: ByteArray): Attachment {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        val realSize = if (sizeBytes > 0) sizeBytes else bytes.size.toLong()
+
+        fun unreadable(note: String) = Attachment(
+            name = name,
+            mime = mime,
+            sizeBytes = realSize,
+            kind = AttachmentKind.UNREADABLE,
+            note = note
+        )
+
+        if (bytes.size > MAX_DOC_BYTES) {
+            return unreadable("larger than ${humanSize(MAX_DOC_BYTES)}, not opened")
+        }
+
+        return when {
             mime.startsWith("image/") || extension in imageExtensions -> {
                 if (bytes.size > MAX_IMAGE_BYTES) {
-                    return@withContext unreadable("image larger than ${humanSize(MAX_IMAGE_BYTES)}")
+                    return unreadable("image larger than ${humanSize(MAX_IMAGE_BYTES)}")
                 }
                 // The declared type is only a hint. The header decides the format and the size, so a
                 // HEIC named .jpg is described correctly and a truncated file is refused here
                 // instead of failing at the provider.
                 val detected = when (val probed = ImageProbe.probe(bytes)) {
-                    is ImageProbe.Result.Unsupported -> return@withContext unreadable(probed.reason)
+                    is ImageProbe.Result.Unsupported -> return unreadable(probed.reason)
                     is ImageProbe.Result.Supported -> probed.info
                 }
                 // Large photos are downscaled before they are sent: a 20 MB camera shot would
