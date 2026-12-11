@@ -202,7 +202,9 @@ class OpenAiClient {
         var cutTool: String? = null
         toolNames.forEach { (index, name) ->
             val arguments = toolArgs[index]?.toString()?.takeIf { it.isNotBlank() } ?: "{}"
-            if (runCatching { json.parseToJsonElement(arguments) }.isFailure) {
+            // Only a cut reply is judged this way: an ordinary call keeps the lenient handling it
+            // always had, and only the call the limit landed inside is dropped.
+            if (cutByLimit && runCatching { Json.parseToJsonElement(arguments) }.isFailure) {
                 cutTool = cutTool ?: name
                 return@forEach
             }

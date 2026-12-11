@@ -69,7 +69,7 @@ class StreamParseTest {
         server.enqueue(
             sse(
                 """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}""",
-                """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"notes.md\\",\\"content\\":\\"line one"}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"notes.md\",\"content\":\"line one"}}""",
                 """{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"""
             )
         )
