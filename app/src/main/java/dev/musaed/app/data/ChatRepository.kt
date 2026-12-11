@@ -518,13 +518,19 @@ class ChatRepository(
                             }
                         )
 
+                        // Fragments arrive per token; the list is rebuilt per flush, not per token.
+                        val streamed = StreamBuffer()
+                        fun appendToAnswer(text: String) {
+                            if (text.isEmpty()) return
+                            updateMessage(assistantForRound) { current ->
+                                current.copy(content = current.content + text, servedBy = key.label)
+                            }
+                        }
                         client.stream(key, systemPrompt, history, if (closing) emptyMap() else tools).collect { event ->
                             when (event) {
                                 is StreamEvent.Delta -> {
                                     textFromThisKey += event.text.length
-                                    updateMessage(assistantForRound) { current ->
-                                        current.copy(content = current.content + event.text, servedBy = key.label)
-                                    }
+                                    streamed.add(event.text)?.let { appendToAnswer(it) }
                                 }
 
                                 is StreamEvent.ToolUse -> toolUses += event
@@ -532,6 +538,8 @@ class ChatRepository(
                                 else -> Unit
                             }
                         }
+                        // Whatever the buffer still holds goes in before the turn looks at the answer.
+                        appendToAnswer(streamed.take())
 
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
