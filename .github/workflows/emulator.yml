@@ -11,7 +11,11 @@ on:
       test_class:
         description: 'Optional: run only this test class (e.g. dev.musaed.app.ExtensionReviewTest). Leave empty for the whole suite.'
         required: false
-        default: '' 
+        default: ''
+      num_shards:
+        description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
+        required: false
+        default: '3'
 
 concurrency:
   group: emulator-${{ github.ref }}
