@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -56,6 +57,7 @@ import dev.musaed.app.data.extensions.ExtensionStore
 import dev.musaed.app.data.extensions.InstallDiff
 import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.InstallRecord
+import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.extensions.TrustPolicy
 import kotlinx.coroutines.launch
 
@@ -68,6 +70,7 @@ import kotlinx.coroutines.launch
 fun ExtensionLibraryScreen(
     store: ExtensionStore,
     installer: ExtensionInstaller,
+    settings: SettingsStore,
     onBack: () -> Unit,
     onImport: () -> Unit
 ) {
@@ -105,6 +108,7 @@ fun ExtensionLibraryScreen(
                     record = open,
                     store = store,
                     installer = installer,
+                    settings = settings,
                     onClose = { openId = null }
                 )
             } else if (records.isEmpty()) {
@@ -210,6 +214,7 @@ private fun ExtensionDetail(
     record: InstallRecord,
     store: ExtensionStore,
     installer: ExtensionInstaller,
+    settings: SettingsStore,
     onClose: () -> Unit
 ) {
     var busy by remember(record.id) { mutableStateOf(false) }
@@ -302,6 +307,38 @@ private fun ExtensionDetail(
                     )
                     Text(
                         Capabilities.meaning(permission.cap),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        val secretCaps = record.permissions.map { it.cap }
+            .filter { it.startsWith(Capabilities.SECRET_PREFIX) }
+            .map { it.removePrefix(Capabilities.SECRET_PREFIX) }
+        if (secretCaps.isNotEmpty()) {
+            item { Text("الأسرار", style = MaterialTheme.typography.titleSmall) }
+            items(secretCaps, key = { "secret-" + it }) { name ->
+                SecretRow(
+                    name = name,
+                    saved = settings.extensionSecret(name) != null,
+                    onSave = { value -> settings.setExtensionSecret(name, value) }
+                )
+            }
+        }
+
+        if (record.tools.isNotEmpty()) {
+            item { Text("الأدوات اللي بيقدمها", style = MaterialTheme.typography.titleSmall) }
+            items(record.tools, key = { "tool-" + it.name }) { tool ->
+                Column(Modifier.padding(vertical = 2.dp)) {
+                    Text(
+                        "${tool.name} · ${tool.method} ${tool.path}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace)
+                    )
+                    Text(
+                        tool.description.ifBlank { "من غير وصف" } +
+                            if (tool.isReadOnly) "" else " · بيغيّر حاجة",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -447,6 +484,34 @@ private fun ExtensionDetail(
                 TextButton(onClick = { confirmRemove = false }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+/** One declared secret: typed once, stored encrypted, never shown again. */
+@Composable
+private fun SecretRow(name: String, saved: Boolean, onSave: (String) -> Unit) {
+    var draft by remember(name) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            if (saved) "$name · محفوظ" else "$name · مش محفوظ",
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+            color = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("القيمة", style = MaterialTheme.typography.bodySmall) },
+                shape = RoundedCornerShape(10.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = {
+                onSave(draft)
+                draft = ""
+            }, enabled = draft.isNotBlank()) { Text("احفظ") }
+        }
     }
 }
 

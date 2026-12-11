@@ -55,6 +55,8 @@ data class InstallPlan(
     val reason: String = "",
     val files: List<PlannedFile> = emptyList(),
     val permissions: List<ExtensionPermission> = emptyList(),
+    val endpoint: String = "",
+    val tools: List<ExtensionTool> = emptyList(),
     val dependencies: List<ExtensionDependency> = emptyList(),
     val warnings: List<String> = emptyList(),
     val risks: List<String> = emptyList(),

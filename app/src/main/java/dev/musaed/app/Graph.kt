@@ -15,8 +15,10 @@ import dev.musaed.app.data.ProjectStore
 import dev.musaed.app.data.OpenAiClient
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
+import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionStore
+import dev.musaed.app.data.extensions.HttpToolRunner
 
 /**
  * Tiny service locator. The app is small enough that a DI framework would add more
@@ -50,6 +52,8 @@ object Graph {
         private set
     lateinit var extensionInstaller: ExtensionInstaller
         private set
+    lateinit var extensionGateway: ExtensionGateway
+        private set
 
     /** The files the user brought in, their bytes, and the path that puts them there. */
     lateinit var fileRecords: FileRecordStore
@@ -78,7 +82,11 @@ object Graph {
             github = GitHubClient(tokenProvider = { settings.settings.value.githubToken })
             addOns = AddOnStore(app)
             installer = AddOnInstaller(github)
-            mcp = McpRuntime(addOns, settings)
+            extensionGateway = ExtensionGateway(
+                records = { extensions.records.value },
+                runner = HttpToolRunner(secrets = { settings.extensionSecret(it) })
+            )
+            mcp = McpRuntime(addOns, settings, imported = { extensions.records.value })
             projects = ProjectStore(app)
             artifacts = ArtifactStore(app)
             audit = AuditStore(app)
@@ -91,7 +99,10 @@ object Graph {
                 appVersion = BuildConfig.VERSION_NAME,
                 store = extensions
             )
-            chat = ChatRepository(app, openAi, settings, skills, addOns, mcp, projects, audit)
+            chat = ChatRepository(
+                app, openAi, settings, skills, addOns, mcp, projects, audit,
+                gateway = extensionGateway
+            )
             initialized = true
         }
     }

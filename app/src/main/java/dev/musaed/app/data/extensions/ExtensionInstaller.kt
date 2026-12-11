@@ -212,6 +212,8 @@ class ExtensionInstaller(
             componentId = manifest.id,
             license = manifest.license,
             permissions = manifest.permissions,
+            endpoint = manifest.entryEndpoint,
+            tools = manifest.tools,
             dependencies = manifest.dependencies
         )
         addCommonRisk(plan, risks)
