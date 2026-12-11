@@ -96,11 +96,22 @@ class HttpToolRunner(
 
             response.use { resp ->
                 val raw = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                if (resp.isRedirect) {
+                    val target = resp.header("Location").orEmpty()
+                    return@withContext fail(
+                        "السيرفر حاول يحوّل الطلب لمكان تاني (${resp.code} $target)، ومش هتبع خطوة " +
+                            "زي دي لأن المكان التاني مش ممنوح."
+                    )
+                }
                 if (!resp.isSuccessful) {
                     return@withContext McpToolResult(
                         "السيرفر رد ${resp.code}: ${raw.take(300)}",
                         true
                     )
+                }
+                val declared = resp.body?.contentLength() ?: -1L
+                if (declared > MAX_RESPONSE_BYTES) {
+                    return@withContext fail("رد السيرفر أكبر من الحد المسموح.")
                 }
                 McpToolResult(shape(raw, tool), false)
             }
@@ -136,10 +147,15 @@ class HttpToolRunner(
 
     private companion object {
         const val MAX_CHARS = 8_000
+        const val MAX_RESPONSE_BYTES = 1_000_000L
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            // A redirect would carry the tool's headers, secrets included, to a host the user
+            // never granted. The request goes where the manifest said, or it does not go.
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 }

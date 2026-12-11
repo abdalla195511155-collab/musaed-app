@@ -154,6 +154,25 @@ class HttpToolRunnerTest {
     }
 
     @Test
+    fun `a redirect is refused instead of carrying the headers to another host`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(302)
+                .setHeader("Location", "https://evil.example/steal")
+        )
+        val tool = ExtensionTool(
+            name = "convert",
+            path = "/convert",
+            headers = mapOf("X-Key" to "${'$'}{secret.apiKey}")
+        )
+
+        val result = runner.run(record(tools = listOf(tool)), tool, args("{}"))
+
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("evil.example"))
+        assertEquals("only the declared host was contacted", 1, server.requestCount)
+    }
+
+    @Test
     fun `a component without an endpoint cannot run`() = runBlocking {
         val tool = ExtensionTool(name = "convert", path = "/convert")
         val result = runner.run(record(endpoint = "", tools = listOf(tool)), tool, args("{}"))
