@@ -3,7 +3,7 @@
 The board, as it actually is. Updated in the same pull request as every merge. If something is red,
 it says so here.
 
-Last updated: 2026-12-12 01:00 UTC+3.
+Last updated: 2026-12-12 01:10 UTC+3.
 
 ## Merged, with the run that proves it
 
@@ -28,7 +28,7 @@ executed, read off its own unit-test report, not an estimate.
 | The path map and the leak-and-drain map | `ce192d4` | run `48880627864`, 504 tests, docs only |
 | A tool result is capped at 20,000 characters on the wire | `1c57431` | run `48882000637`, 506 tests, `ToolResultCeilingTest` |
 | The Files screen says how much room the files take, and never deletes one to make room | `22179b3` | run `48883045289`, 509 tests, `StoragePressureTest`, 3 cases |
-| The conversation file is written on the writer's thread, and a save that did not land says so | PR `#38` (squash of it is this row's merge) | run `48883749166`, 517 tests, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
+| The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
 
 ## The two numbers this merge was asked for
 
@@ -59,7 +59,7 @@ messages each):
 
 ## In flight, not merged
 
-Nothing. PR `#38` is the last one, and it carries this file.
+Nothing. This correction of the row above is the only open pull request, and it changes no code.
 
 ## The gate trade, on the record
 
