@@ -190,6 +190,40 @@ class SettingsStore(
 
     fun removeMcpServer(id: String) = update { s -> s.copy(mcpServers = s.mcpServers.filterNot { it.id == id }) }
 
+    fun setMcpServerEnabled(id: String, enabled: Boolean) = update { s ->
+        s.copy(mcpServers = s.mcpServers.map { if (it.id == id) it.copy(enabled = enabled) else it })
+    }
+
+    /** Used to switch a plugin's server off again: the row it created goes away with it. */
+    fun removeMcpServerByOrigin(origin: String) = update { s ->
+        s.copy(mcpServers = s.mcpServers.filterNot { it.origin == origin })
+    }
+
+    /**
+     * Replaces a saved connector credential. A blank token keeps the one already stored, because
+     * the screen never shows the saved value back and so cannot resend it.
+     */
+    fun setMcpCredential(id: String, token: String, headers: Map<String, String>) = update { s ->
+        s.copy(
+            mcpServers = s.mcpServers.map {
+                if (it.id != id) it
+                else it.copy(token = token.ifBlank { it.token }, headers = headers)
+            }
+        )
+    }
+
+    fun setConnectorState(id: String, state: ConnectorState) = update { s ->
+        s.copy(connectorStates = s.connectorStates + (id to state))
+    }
+
+    fun setConnectorTools(id: String, tools: List<McpTool>) = update { s ->
+        s.copy(connectorTools = s.connectorTools + (id to tools))
+    }
+
+    fun connectorState(id: String): ConnectorState? = _settings.value.connectorStates[id]
+
+    fun connectorTools(id: String): List<McpTool> = _settings.value.connectorTools[id].orEmpty()
+
     private companion object {
         const val PREFS = "musaed_settings"
         const val KEY_ENCRYPTED = "settings_enc_v1"

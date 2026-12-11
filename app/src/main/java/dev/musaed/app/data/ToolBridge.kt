@@ -14,8 +14,17 @@ object ToolBridge {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun normalize(server: String): String =
-        server.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+    /**
+     * A provider-safe key for a server name. Providers only accept `[a-zA-Z0-9_-]` in a tool
+     * name, so a name the user typed in Arabic cannot pass through as-is: it becomes a stable
+     * `srv<hex>` key instead of an empty string, which would make every tool on that server
+     * uncallable.
+     */
+    fun normalize(server: String): String {
+        val cleaned = server.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        if (cleaned.isNotEmpty()) return cleaned
+        return "srv" + Integer.toHexString(server.hashCode()).replace("-", "n")
+    }
 
     fun qualified(server: String, tool: String): String = normalize(server) + "__" + tool
 
@@ -45,6 +54,37 @@ object ToolBridge {
         val index = qualifiedName.indexOf("__")
         if (index <= 0 || index >= qualifiedName.length - 2) return null
         return qualifiedName.substring(0, index) to qualifiedName.substring(index + 2)
+    }
+
+    /**
+     * What the model is allowed to see. A tool the user blocked is not offered at all, so the
+     * model cannot call it, cannot see it and cannot talk about calling it: the block is applied
+     * where the list is built, not only where the call is made.
+     */
+    fun offered(
+        tools: Map<String, List<McpTool>>,
+        policies: Map<String, String>
+    ): Map<String, List<McpTool>> {
+        val out = LinkedHashMap<String, List<McpTool>>()
+        for ((server, list) in tools) {
+            val kept = list.filter { policies[qualified(server, it.name)] != "block" }
+            if (kept.isNotEmpty()) out[server] = kept
+        }
+        return out
+    }
+
+    /**
+     * One honest line for the approval card about what the call may change. The app cannot know
+     * what a server does with a request, so this says what is known (the name, the annotation)
+     * and never claims a dry run.
+     */
+    fun changeNote(tool: McpTool?): String = when {
+        tool == null -> "الأداة دي مش في قايمة السيرفر دلوقتي، فمش بنقدر نقول هتغيّر إيه."
+        looksLikeWrite(tool.name) ->
+            "اسم الأداة بيقول إنها بتغيّر حاجة عند السيرفر. راجع المدخلات قبل الموافقة."
+
+        tool.readOnly -> "السيرفر بيقول إن الأداة دي للقراية بس، ومفيش في اسمها كلمة تغيير."
+        else -> "السيرفر مش قال إن الأداة دي للقراية، فاعتبرها بتغيّر حاجة لحد ما تتأكد."
     }
 
     /** OpenAI `tools` array. */

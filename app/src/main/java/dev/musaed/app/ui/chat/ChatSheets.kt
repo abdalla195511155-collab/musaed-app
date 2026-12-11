@@ -254,6 +254,14 @@ fun ToolApprovalCard(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
+            if (approval.changeNote.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = approval.changeNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
             val preview = remember(approval.argumentsJson) {
                 dev.musaed.app.data.ApprovalPreview.preview(approval.argumentsJson)
             }

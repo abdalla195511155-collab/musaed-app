@@ -35,7 +35,14 @@ object AppViewModels {
         AddOnsViewModel::class.java to { AddOnsViewModel(Graph.addOns, Graph.installer) },
         GitHubViewModel::class.java to { GitHubViewModel(Graph.github) },
         SettingsViewModel::class.java to { SettingsViewModel(Graph.settings) },
-        ConnectorViewModel::class.java to { ConnectorViewModel(Graph.settings, Graph.mcp, Graph.audit) },
+        ConnectorViewModel::class.java to {
+            ConnectorViewModel(
+                Graph.settings,
+                Graph.mcp,
+                Graph.audit,
+                records = { Graph.extensions.records.value }
+            )
+        },
         SkillsViewModel::class.java to { SkillsViewModel(Graph.skills) },
         FilesViewModel::class.java to { FilesViewModel(Graph.fileRecords, Graph.ingest, Graph.appContext) }
     )
