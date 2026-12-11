@@ -73,4 +73,12 @@ object Capabilities {
 
     fun hostCap(host: String): String = NET_PREFIX + host.trim().lowercase()
 
+    /**
+     * Kept, not called: this is the only place that builds a secret capability string, and a
+     * secret capability is a permission a plugin declares and the app records. Nothing calls it
+     * today - grants are read and checked through [SECRET_PREFIX] directly - but it is the
+     * builder a future grant path would use, and removing a permission-shaped helper on a caller
+     * count alone is exactly what the owner ruled out.
+     */
+    fun secretCap(name: String): String = SECRET_PREFIX + name.trim()
 }
