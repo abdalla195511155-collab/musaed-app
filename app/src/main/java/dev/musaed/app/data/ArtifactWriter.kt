@@ -1,7 +1,7 @@
 package dev.musaed.app.data
 
 import dev.musaed.app.data.extract.Csv
-import dev.musaed.app.data.extract.XlsxWriter
+import dev.musaed.app.data.extract.WorkbookWriter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,7 +34,9 @@ object ArtifactWriter {
         name = TOOL,
         description = "Write a file the user can open and share, such as a reconciliation " +
             "workbook. Give the rows as comma-separated text: the first row is the header. " +
-            "Use format csv for plain rows, or xlsx for a spreadsheet with one sheet.",
+            "Use format csv for plain rows, or xlsx for a workbook. In an xlsx body, a line " +
+            "starting with \"## \" opens a new sheet named after the rest of the line, and a line " +
+            "starting with \"==\" is a coloured section band across the sheet.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +
@@ -105,11 +107,11 @@ object ArtifactWriter {
             )
         }
 
-        val parsed = rows(content)
-        if (parsed.isEmpty()) {
+        val sheets = sheets(content)
+        if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
         }
-        val bytes = XlsxWriter.write(parsed, sheetName = "Sheet1")
+        val bytes = WorkbookWriter.write(sheets)
         val artifact = store.saveBytes(
             name = fileName,
             kind = ArtifactKind.DOCUMENT,
@@ -123,6 +125,58 @@ object ArtifactWriter {
             false
         )
     }
+
+    /**
+     * The workbook's sheets, read out of the content: a line starting with "## " opens a sheet,
+     * a line starting with "==" is a section band, and the first row of each sheet is its header.
+     *
+     * A body with no "## " marker is one sheet, which is what every older call produces.
+     */
+    private fun sheets(content: String): List<WorkbookWriter.Sheet> {
+        val blocks = ArrayList<Pair<String?, MutableList<String>>>()
+        for (line in content.trim('\n').lines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("## ")) {
+                blocks += (sheetTitle(trimmed.removePrefix("## ")) to ArrayList())
+            } else if (blocks.isEmpty()) {
+                if (trimmed.isNotEmpty()) blocks += (null to arrayListOf(line))
+            } else {
+                blocks.last().second += line
+            }
+        }
+        val sheets = ArrayList<WorkbookWriter.Sheet>()
+        blocks.forEachIndexed { index, (name, body) ->
+            val parsed = Csv.parse(body.joinToString("\n").trim('\n'), ',').rows
+                .filterNot { row -> row.size == 1 && row[0].isBlank() }
+            if (parsed.isEmpty()) return@forEachIndexed
+            val header = parsed.first()
+            val data = parsed.drop(1)
+            val columns = header.mapIndexed { column, label ->
+                WorkbookWriter.Column(
+                    header = label.trim(),
+                    kind = WorkbookWriter.inferKind(data.map { it.getOrNull(column).orEmpty() })
+                )
+            }
+            val rows = data.map { row ->
+                val first = row.firstOrNull()?.trim().orEmpty()
+                if (first.startsWith("==")) {
+                    WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
+                } else {
+                    WorkbookWriter.Row(row)
+                }
+            }
+            sheets += WorkbookWriter.Sheet(
+                name = WorkbookWriter.sheetName(name ?: "Sheet${index + 1}", index),
+                columns = columns,
+                rows = rows
+            )
+        }
+        return sheets
+    }
+
+    /** "matched pairs (12)" is the sheet "matched pairs": the count belongs in the sheet, not its name. */
+    private fun sheetTitle(raw: String): String =
+        raw.replace(Regex("""\s*\(\d+\)\s*$"""), "").trim()
 
     /** Reads the three arguments out of a tool call and writes; anything missing is refused. */
     fun run(store: ArtifactStore, conversationId: String?, argumentsJson: String): McpToolResult {
