@@ -311,11 +311,11 @@ internal object WorkbookWriter {
         }
         // The title block is read before anything else, so its values count towards the width:
         // an account number clipped to its first few digits is worse than no account number.
-        sheet.title.forEachIndexed { index, pair ->
-            if (index < width && pair.first.length > longest[index]) longest[index] = pair.first.length
-            if (index + 1 < width && pair.second.length > longest[index + 1]) {
-                longest[index + 1] = pair.second.length
-            }
+        // A title line is a label in the first column and its value in the second, whatever line
+        // it is on, so both go to those two columns and not to the line's own number.
+        sheet.title.forEach { pair ->
+            if (pair.first.length > longest[0]) longest[0] = pair.first.length
+            if (width > 1 && pair.second.length > longest[1]) longest[1] = pair.second.length
         }
         sheet.rows.forEach { row ->
             row.cells.forEachIndexed { index, value ->
