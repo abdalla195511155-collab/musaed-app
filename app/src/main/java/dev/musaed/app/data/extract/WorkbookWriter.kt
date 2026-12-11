@@ -132,7 +132,7 @@ internal object WorkbookWriter {
         contentTypes.append("""<Default Extension="xml" ContentType="application/xml"/>""")
         contentTypes.append("""<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
         parts.forEach { part ->
-            contentTypes.append("""<Override PartName="/""").append(part)
+            contentTypes.append("""<Override PartName="/""").append(part).append("\"")
                 .append(""" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""")
         }
         contentTypes.append("""<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""")

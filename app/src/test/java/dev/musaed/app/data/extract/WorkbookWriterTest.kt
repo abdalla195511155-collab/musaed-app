@@ -1,7 +1,10 @@
 package dev.musaed.app.data.extract
 
 import java.io.ByteArrayInputStream
+import java.io.StringReader
 import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.xml.sax.InputSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -175,5 +178,23 @@ class WorkbookWriterTest {
         assertEquals(WorkbookWriter.Kind.DATE, WorkbookWriter.inferKind(listOf("08/09/2026", "2026-09-10")))
         assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("حوالة فورية صادرة")))
         assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("572.00", "غير مطابق")))
+    }
+
+    @Test
+    fun `every part is well-formed XML, so a real spreadsheet app can open the file`() {
+        // The app's own reader is forgiving: it walks the parts it needs and ignores the rest.
+        // Excel, LibreOffice and anything else that opens the file are not, so every part has to
+        // parse as XML on its own. This is the check that a missing quote in [Content_Types].xml
+        // fails here instead of on the user's phone.
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        parts(workbook()).forEach { (name, body) ->
+            factory.newDocumentBuilder().parse(InputSource(StringReader(body)))
+        }
+        val contentTypes = parts(workbook()).getValue("[Content_Types].xml")
+        assertTrue(
+            "each sheet has to be declared with a quoted path: $contentTypes",
+            contentTypes.contains("""PartName="/xl/worksheets/sheet1.xml"""")
+        )
     }
 }
