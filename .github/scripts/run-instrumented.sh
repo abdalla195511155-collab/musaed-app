@@ -74,7 +74,7 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
 # A workbook in the device's Downloads, so the live test can attach a real file through the
 # system picker instead of pretending one is already there.
-for f in musaed-reconcile.xlsx gl-september-2026.xlsx statement-september-2026.pdf statement-august-september-2026.pdf; do
+for f in gl-september-2026.xlsx statement-september-2026.pdf statement-august-september-2026.pdf; do
   adb push "app/src/androidTest/assets/$f" "/sdcard/Download/$f" >/dev/null 2>&1 || true
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
     -d "file:///sdcard/Download/$f" >/dev/null 2>&1 || true
