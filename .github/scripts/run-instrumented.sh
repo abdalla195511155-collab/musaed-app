@@ -55,6 +55,12 @@ SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
 if [ -n "${MUSAED_API_KEY:-}" ]; then
   echo "a live key was supplied: the reconciliation test will run, not skip"
   SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
+  if [ -n "${MUSAED_BASE_URL:-}" ]; then
+    SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
+  fi
+  if [ -n "${MUSAED_MODEL:-}" ]; then
+    SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
+  fi
 else
   echo "no live key supplied: the reconciliation test will skip"
 fi

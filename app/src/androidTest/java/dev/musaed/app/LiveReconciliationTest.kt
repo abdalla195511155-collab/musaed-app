@@ -33,6 +33,15 @@ class LiveReconciliationTest : AppUiTest() {
             ?.takeIf { it.isNotEmpty() }
     }
 
+    private val arg = { name: String, fallback: String ->
+        InstrumentationRegistry.getArguments().getString(name)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: fallback
+    }
+
+    /** The endpoint and model the supplied key belongs to; the workflow can override both. */
+    private val baseUrl: String get() = arg("musaedBaseUrl", "https://integrate.api.nvidia.com/v1")
+    private val model: String get() = arg("musaedModel", "nvidia/nemotron-3.5-lightning-30b-a3b")
+
     override val startRoute: String get() = "settings"
 
     // The composer, the import screen and the picker all keep animations that Espresso's idle
@@ -53,8 +62,8 @@ class LiveReconciliationTest : AppUiTest() {
         tapDesc("ضيف مفتاح")
         waitForText("مفتاح API")
         typeIntoDialogField(0, "مفتاح التجربة")
-        typeIntoDialogField(1, "https://api.openai.com/v1")
-        typeIntoDialogField(2, "gpt-4.1-mini")
+        typeIntoDialogField(1, baseUrl)
+        typeIntoDialogField(2, model)
         typeIntoDialogField(3, key)
         tap("حفظ")
         compose.waitUntil(30_000) {

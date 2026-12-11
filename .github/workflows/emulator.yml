@@ -56,6 +56,8 @@ jobs:
       # The live test types this key on the real add-key screen. Absent, that test skips and the
       # gate stays green; present, it runs a real turn and leaves a screenshot behind.
       MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
+      MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
+      MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
