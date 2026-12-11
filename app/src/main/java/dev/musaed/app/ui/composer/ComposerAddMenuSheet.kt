@@ -40,7 +40,20 @@ fun ComposerAddMenuSheet(
     onAddOns: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+        ComposerAddMenuContent(onAttachFiles = onAttachFiles, onAddOns = onAddOns)
+    }
+}
+
+/**
+ * The sheet's body on its own, so a JVM render test can photograph it: a ModalBottomSheet lives in
+ * its own window and never shows up in a capture of the activity's decor view.
+ */
+@Composable
+internal fun ComposerAddMenuContent(
+    onAttachFiles: () -> Unit,
+    onAddOns: () -> Unit
+) {
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
             Text("إضافة للمحادثة", style = MaterialTheme.typography.titleLarge)
             Text(
                 "اللي لسه مش جاهز مكتوب جنبه إنه مش متاح، ومش بيتفتح.",
@@ -76,8 +89,7 @@ fun ComposerAddMenuSheet(
                 enabled = false,
                 onClick = {}
             )
-            Spacer(Modifier.height(20.dp))
-        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 

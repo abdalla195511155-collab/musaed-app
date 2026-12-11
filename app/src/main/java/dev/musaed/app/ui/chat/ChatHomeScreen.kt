@@ -628,7 +628,7 @@ private fun StatusLine(status: ChatStatus) {
 }
 
 @Composable
-private fun Composer(
+internal fun Composer(
     value: String,
     busy: Boolean,
     modelLabel: String,

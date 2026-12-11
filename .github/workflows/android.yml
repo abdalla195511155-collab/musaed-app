@@ -66,6 +66,14 @@ jobs:
 
       # The APK we hand over is this artifact and nothing else: it comes from the same job that
       # ran the unit tests, and its name carries the commit it was built from.
+      - name: Upload screenshots rendered by the JVM tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: composer-screens-${{ github.sha }}
+          path: app/build/screenshots
+          if-no-files-found: ignore
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
