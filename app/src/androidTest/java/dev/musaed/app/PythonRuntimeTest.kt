@@ -89,7 +89,7 @@ class PythonRuntimeTest {
     fun the_three_packages_read_his_real_files_on_the_device() {
         val result = run(
             """
-            import sys, openpyxl, pdfplumber, pandas, numpy
+            import sys, musaed, openpyxl, pdfplumber, pandas, numpy
             print("python", sys.version.split()[0])
             wb = openpyxl.load_workbook(musaed.path("gl-september-2026.xlsx"), data_only=True)
             rows = [r for r in wb.worksheets[0].iter_rows(min_row=2, values_only=True)]
