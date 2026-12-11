@@ -156,12 +156,14 @@ abstract class AppUiTest {
         val quick = minOf(timeoutMs, 6_000L)
         val quickDeadline = System.currentTimeMillis() + quick
         while (System.currentTimeMillis() < quickDeadline) {
+            if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (hasText(text)) return
             Thread.sleep(100)
         }
         if (scrollToText(text)) return
         val deadline = System.currentTimeMillis() + (timeoutMs - quick)
         while (System.currentTimeMillis() < deadline) {
+            if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (hasText(text)) return
             Thread.sleep(150)
         }
@@ -182,7 +184,7 @@ abstract class AppUiTest {
         val node = compose.onAllNodesWithText(text, substring = true).onFirst()
         runCatching { node.performScrollTo() }
         node.performClick()
-        compose.waitForIdle()
+        settle()
     }
 
     /** Tap a node whose whole text equals this, not a longer label that contains it. */

@@ -34,6 +34,14 @@ class ComposerAddOnsFlowTest : AppUiTest() {
 
     override val startRoute: String get() = "composer-addons"
 
+    /**
+     * This screen never settles under Espresso's idle check on the emulator: after a pick, the
+     * wait for the composer's status line sat in Espresso.onIdle until the five minute ceiling,
+     * with nothing happening in the app (the logcat is quiet for the whole 300 seconds). The
+     * clock is driven by hand for the whole run instead, so every wait is the test's own.
+     */
+    override val manualClock: Boolean get() = true
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
