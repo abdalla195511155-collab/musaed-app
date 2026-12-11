@@ -71,6 +71,8 @@ class LiveReconciliationTest : AppUiTest() {
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
 
         // 2. The finance plugin, imported from github.com over the real network.
+        // Settings is a full screen with a back arrow, not the drawer: back to the chat first.
+        back()
         step("import screen")
         drawer("استيراد من GitHub")
         waitForText("github.com/owner/repo")
