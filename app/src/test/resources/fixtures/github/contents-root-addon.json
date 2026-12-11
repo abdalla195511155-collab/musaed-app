@@ -1,0 +1,20 @@
+[
+  {
+    "name": "addon.json",
+    "path": "addon.json",
+    "sha": "9999999999999999999999999999999999999999",
+    "size": 120,
+    "type": "file",
+    "download_url": "https://raw.githubusercontent.com/acme/addons/main/addon.json",
+    "_links": {}
+  },
+  {
+    "name": "SKILL.md",
+    "path": "SKILL.md",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "size": 90,
+    "type": "file",
+    "download_url": "https://raw.githubusercontent.com/acme/addons/main/SKILL.md",
+    "_links": {}
+  }
+]

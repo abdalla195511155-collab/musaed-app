@@ -12,6 +12,8 @@ import dev.musaed.app.data.ProjectStore
 import dev.musaed.app.data.OpenAiClient
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
+import dev.musaed.app.data.extensions.ExtensionInstaller
+import dev.musaed.app.data.extensions.ExtensionStore
 
 /**
  * Tiny service locator. The app is small enough that a DI framework would add more
@@ -41,6 +43,10 @@ object Graph {
         private set
     lateinit var audit: AuditStore
         private set
+    lateinit var extensions: ExtensionStore
+        private set
+    lateinit var extensionInstaller: ExtensionInstaller
+        private set
 
     @Volatile
     private var initialized = false
@@ -60,6 +66,12 @@ object Graph {
             projects = ProjectStore(app)
             artifacts = ArtifactStore(app)
             audit = AuditStore(app)
+            extensions = ExtensionStore(app)
+            extensionInstaller = ExtensionInstaller(
+                github = github,
+                appVersion = BuildConfig.VERSION_NAME,
+                store = extensions
+            )
             chat = ChatRepository(app, openAi, settings, skills, addOns, mcp, projects, audit)
             initialized = true
         }

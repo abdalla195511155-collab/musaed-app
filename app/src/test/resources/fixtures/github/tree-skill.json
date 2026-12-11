@@ -1,0 +1,33 @@
+{
+  "sha": "8c1f0d2b4a6e9f3c5d7b1a2e4f6c8d0b2a4c6e8f",
+  "truncated": false,
+  "tree": [
+    {
+      "path": "SKILL.md",
+      "mode": "100644",
+      "type": "blob",
+      "size": 464,
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    {
+      "path": "references",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "2222222222222222222222222222222222222222"
+    },
+    {
+      "path": "references/matching-rules.md",
+      "mode": "100644",
+      "type": "blob",
+      "size": 92,
+      "sha": "3333333333333333333333333333333333333333"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "type": "blob",
+      "size": 40,
+      "sha": "4444444444444444444444444444444444444444"
+    }
+  ]
+}

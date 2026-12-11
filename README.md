@@ -21,6 +21,7 @@ Arabic-first interface (RTL), light theme, one accent colour. No account, no bac
 | `docs/10-roadmap.md` | Five phases, what ships first, definition of done |
 | `docs/11-decisions.md` | The decision log, with the reason each one was made |
 | `docs/12-build-and-ci.md` | Gradle, GitHub Actions, how an APK gets built |
+| `docs/13-extensions.md` | Importing skills, plugins and connectors from GitHub: the lifecycle, the manifest, capabilities, trust |
 
 ## Build
 

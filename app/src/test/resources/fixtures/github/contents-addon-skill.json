@@ -1,0 +1,14 @@
+{
+  "name": "SKILL.md",
+  "path": "SKILL.md",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "size": 108,
+  "url": "https://api.github.com/repos/acme/skills/contents/SKILL.md",
+  "html_url": "https://github.com/acme/skills/blob/main/SKILL.md",
+  "git_url": "https://api.github.com/repos/acme/skills/git/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "download_url": "https://raw.githubusercontent.com/acme/skills/main/SKILL.md",
+  "type": "file",
+  "encoding": "base64",
+  "content": "LS0tCm5hbWU6IFdlZWtseSByZXZpZXcKZGVzY3JpcHRpb246IFR1cm5zIG5vdGVzIGludG8gYSBwbGFuCi0tLQoKIyBXZWVrbHkgcmV2aWV3CgpLZWVwIGl0IHVuZGVyIDE1MCB3b3Jkcy4K",
+  "_links": {}
+}

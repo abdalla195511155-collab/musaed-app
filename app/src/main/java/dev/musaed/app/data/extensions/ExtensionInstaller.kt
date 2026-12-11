@@ -1,0 +1,460 @@
+package dev.musaed.app.data.extensions
+
+import dev.musaed.app.BuildConfig
+import dev.musaed.app.data.GitHubClient
+import dev.musaed.app.data.GitHubException
+import dev.musaed.app.data.GitHubText
+import dev.musaed.app.data.RepoRef
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.security.MessageDigest
+
+/**
+ * Steps 1 to 5 of the import lifecycle: parse the link, read the repository, decide what it is,
+ * fetch only what would be installed, and hand back a plan for the review screen.
+ *
+ * Nothing here writes to the device and nothing here executes a file from the repository. The
+ * only writes happen later, in [ExtensionStore.install], from the very plan that was shown.
+ */
+class ExtensionInstaller(
+    private val github: GitHubClient,
+    private val appVersion: String = BuildConfig.VERSION_NAME,
+    private val store: ExtensionStore? = null
+) {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    suspend fun analyse(input: String): InstallPlan {
+        val source = ExtensionUrl.parseOrThrow(input)
+        val repoRef = RepoRef(source.owner, source.repo)
+
+        val info = try {
+            github.repo(repoRef)
+        } catch (e: GitHubException) {
+            throw ExtensionException(arabicFor(e))
+        }
+
+        val branch = source.ref.ifBlank { info.defaultBranch }
+        val commit = try {
+            github.resolveCommit(repoRef, branch)
+        } catch (e: GitHubException) {
+            throw ExtensionException(arabicFor(e))
+        } ?: throw ExtensionException("مفيش فرع اسمه \"$branch\" في الريبو ده.")
+
+        val tree = try {
+            github.tree(repoRef, commit)
+        } catch (e: GitHubException) {
+            throw ExtensionException(arabicFor(e))
+        }
+        val files = tree.filter { !it.isDir }.map { TreeFile(it.path, it.size, it.sha) }
+        if (files.isEmpty()) throw ExtensionException("الريبو ده فاضي.")
+
+        val detection = ComponentClassifier.classify(files, source.path)
+        val byPath = files.associateBy { it.path }
+        val warnings = mutableListOf<String>()
+        val risks = mutableListOf<String>()
+
+        if (detection.refusal != null) {
+            return basePlan(source, commit, detection, files = emptyList())
+                .copy(
+                    name = info.fullName.substringAfter('/'),
+                    description = info.description.orEmpty(),
+                    warnings = warnings,
+                    risks = risks,
+                    existing = store?.find(source.componentId)
+                )
+        }
+
+        val manifestPath = detection.manifestPath
+        val plan = when {
+            manifestPath.endsWith("musaed.extension.json") || manifestPath.endsWith("addon.json") ||
+                manifestPath.endsWith("manifest.json") ->
+                planFromManifest(source, commit, detection, repoRef, byPath, warnings, risks)
+
+            detection.kind == ComponentKind.CONNECTOR ->
+                planFromMcp(source, commit, detection, repoRef, byPath, warnings)
+
+            detection.kind == ComponentKind.SKILL ->
+                planFromSkill(source, commit, detection, repoRef, byPath, warnings)
+
+            else -> basePlan(source, commit, detection, files = emptyList())
+                .copy(
+                    name = info.fullName.substringAfter('/'),
+                    description = info.description.orEmpty()
+                )
+        }
+
+        return plan.copy(
+            warnings = (plan.warnings + warnings).distinct(),
+            risks = (plan.risks + risks).distinct(),
+            existing = store?.find(plan.id)
+        )
+    }
+
+    // --- manifest ----------------------------------------------------------------
+
+    private suspend fun planFromManifest(
+        source: ExtensionSource,
+        commit: String,
+        detection: Detection,
+        repoRef: RepoRef,
+        byPath: Map<String, TreeFile>,
+        warnings: MutableList<String>,
+        risks: MutableList<String>
+    ): InstallPlan {
+        val text = fetch(repoRef, detection.manifestPath, commit, byPath)
+        val parsed = ManifestParser.parse(text, appVersion)
+        if (parsed is ManifestResult.Invalid) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = source.repo,
+                refusal = Refusal(
+                    title = "المانيفست مرفوض",
+                    reason = parsed.message,
+                    alternative = "اطلب من المؤلف يصلّح المانيفست. ولو الريبو فيه SKILL.md، " +
+                        "ممكن يتستورد كمهارة نصية من غير مانيفست."
+                )
+            )
+        }
+        val manifest = (parsed as ManifestResult.Valid).manifest
+        if (manifest.type == ComponentKind.CODE) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = manifest.name,
+                refusal = Refusal(
+                    title = "المكوّن ده شيفرة",
+                    reason = "المانيفست بيقول إن النوع code، والتطبيق مش بيشغّل شيفرة من ريبو GitHub.",
+                    alternative = "أقرب طريق: المؤلف ينشر المكوّن كسيرفر MCP بعيد، وتستورد عنوانه ككونكتور."
+                )
+            )
+        }
+
+        val needed = mutableListOf<String>()
+        if (manifest.entryFile.isNotBlank()) needed += manifest.entryFile
+        needed += manifest.resources.map { it.path }
+
+        val planned = mutableListOf<PlannedFile>()
+        for (path in needed.distinct()) {
+            val body = fetch(repoRef, path, commit, byPath)
+            val sha = Hashing.sha256(body)
+            val declared = manifest.integrity.firstOrNull { it.path == path }
+            if (declared != null && declared.sha256.isNotBlank() && declared.sha256 != sha) {
+                return basePlan(source, commit, detection, files = emptyList()).copy(
+                    name = manifest.name,
+                    refusal = Refusal(
+                        title = "التجزئة مش مطابقة",
+                        reason = "الملف $path تجزئته مختلفة عن اللي في المانيفست، فمش هثبته.",
+                        alternative = "اطلب من المؤلف يعيد نشر المكوّن بتجزئة صح."
+                    )
+                )
+            }
+            planned += PlannedFile(
+                path = path,
+                bytes = body.toByteArray(Charsets.UTF_8).size.toLong(),
+                sha256 = sha,
+                text = body,
+                role = if (path == manifest.entryFile) "entry" else "resource"
+            )
+        }
+
+        planned += PlannedFile(
+            path = detection.manifestPath,
+            bytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
+            sha256 = Hashing.sha256(text),
+            text = text,
+            role = "manifest"
+        )
+
+        if (manifest.repo.isNotBlank() && !manifest.repo.equals(source.fullName, ignoreCase = true)) {
+            warnings += "المصدر المكتوب في المانيفست (${manifest.repo}) مش نفس الريبو اللي بتستورده."
+        }
+        if (manifest.sourceCommit.isNotBlank() && !commit.startsWith(manifest.sourceCommit)) {
+            warnings += "الـ commit في المانيفست (${manifest.sourceCommit.take(7)}) مش نفس الـ commit اللي هيتثبت (${commit.take(7)})."
+        }
+        if (manifest.license.isBlank()) warnings += "المكوّن مش بيقول ترخيصه."
+        if (detection.codeFiles.isNotEmpty()) {
+            warnings += "الريبو فيه ملفات شيفرة (${detection.codeFiles.first()}) ومش هتتثبت ومش هتتنفذ."
+        }
+        addDependencyWarnings(manifest.dependencies, warnings)
+
+        val plan = basePlan(
+            source = source,
+            commit = commit,
+            detection = detection.copy(kind = manifest.type, runtime = manifest.runtime),
+            files = planned
+        ).copy(
+            name = manifest.name,
+            description = manifest.description,
+            version = manifest.version,
+            componentId = manifest.id,
+            license = manifest.license,
+            permissions = manifest.permissions,
+            dependencies = manifest.dependencies
+        )
+        addCommonRisk(plan, risks)
+        return plan
+    }
+
+    // --- MCP connector -----------------------------------------------------------
+
+    private suspend fun planFromMcp(
+        source: ExtensionSource,
+        commit: String,
+        detection: Detection,
+        repoRef: RepoRef,
+        byPath: Map<String, TreeFile>,
+        warnings: MutableList<String>
+    ): InstallPlan {
+        val text = fetch(repoRef, detection.manifestPath, commit, byPath)
+        val descriptor = parseMcp(text)
+        if (descriptor == null) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = source.repo,
+                refusal = Refusal(
+                    title = "ملف MCP مش مفهوم",
+                    reason = "الملف ${detection.manifestPath} مفيهوش عنوان سيرفر (url) أقدر أوصله.",
+                    alternative = "اطلب من المؤلف ينشر عنوان السيرفر في mcp.json بصيغة {\"mcpServers\": " +
+                        "{\"name\": {\"url\": \"https://...\"}}}."
+                )
+            )
+        }
+        if (descriptor.url.isBlank()) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = descriptor.name.ifBlank { source.repo },
+                refusal = Refusal(
+                    title = "سيرفر MCP بيشتغل على جهازك، مش هنا",
+                    reason = "الوصف بيشغّل عملية محلية (${descriptor.command.ifBlank { "command" }})، " +
+                        "وأندرويد مش بيشغّل كود من ريبو GitHub.",
+                    alternative = "شغّل السيرفر بنفسك أو عند مزوّده، وبعدين استورد عنوانه ككونكتور."
+                )
+            )
+        }
+        if (!ManifestParser.validEndpoint(descriptor.url)) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = descriptor.name.ifBlank { source.repo },
+                refusal = Refusal(
+                    title = "عنوان السيرفر مش آمن",
+                    reason = "الكونكتور لازم يكون https، أو http على شبكة محلية.",
+                    alternative = "اطلب من المؤلف عنوان https."
+                )
+            )
+        }
+
+        val host = Hashing.hostOf(descriptor.url)
+        val permissions = listOf(
+            ExtensionPermission(Capabilities.hostCap(host), "الاتصال بسيرفر MCP")
+        )
+        val planned = listOf(
+            PlannedFile(
+                path = detection.manifestPath,
+                bytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
+                sha256 = Hashing.sha256(text),
+                text = text,
+                role = "descriptor"
+            )
+        )
+        warnings += "الكونكتور ده مش هيتفعّل لوحده: بيتظبط ويتجرّب مرة من شاشة الكونكتورز."
+        if (detection.codeFiles.isNotEmpty()) {
+            warnings += "الريبو فيه شيفرة سيرفر، بس الشيفرة دي مش هتتثبت ولا هتتنفذ على الجهاز."
+        }
+        return basePlan(source, commit, detection, planned).copy(
+            name = descriptor.name.ifBlank { source.repo },
+            description = "كونكتور MCP على $host",
+            permissions = permissions
+        )
+    }
+
+    // --- skill -------------------------------------------------------------------
+
+    private suspend fun planFromSkill(
+        source: ExtensionSource,
+        commit: String,
+        detection: Detection,
+        repoRef: RepoRef,
+        byPath: Map<String, TreeFile>,
+        warnings: MutableList<String>
+    ): InstallPlan {
+        val entry = detection.entryPath
+        val body = fetch(repoRef, entry, commit, byPath)
+        val meta = frontMatter(body)
+        val root = detection.root
+        val prefix = if (root.isEmpty()) "" else "$root/"
+
+        val resourcePaths = byPath.keys
+            .filter { path ->
+                path != entry &&
+                    path.startsWith(prefix) &&
+                    !ComponentClassifier.isIgnored(path) &&
+                    (path.endsWith(".md", true) || path.endsWith(".txt", true) ||
+                        path.endsWith(".json", true) || path.endsWith(".yaml", true) ||
+                        path.endsWith(".yml", true))
+            }
+            .filter { path -> path.count { it == '/' } <= (prefix.count { it == '/' } + 2) }
+            .take(MAX_FILES - 2)
+
+        val planned = mutableListOf(
+            PlannedFile(
+                path = entry,
+                bytes = body.toByteArray(Charsets.UTF_8).size.toLong(),
+                sha256 = Hashing.sha256(body),
+                text = body,
+                role = "entry"
+            )
+        )
+        var total = planned.first().bytes
+        for (path in resourcePaths) {
+            val resourceBody = runCatching { fetch(repoRef, path, commit, byPath) }.getOrNull() ?: continue
+            val size = resourceBody.toByteArray(Charsets.UTF_8).size.toLong()
+            if (total + size > MAX_TOTAL_BYTES) {
+                warnings += "فيه ملفات مرجعية كتير؛ اللي دخل في الحد الأقصى بس هو اللي هيتثبت."
+                break
+            }
+            total += size
+            planned += PlannedFile(
+                path = path,
+                bytes = size,
+                sha256 = Hashing.sha256(resourceBody),
+                text = resourceBody,
+                role = "resource"
+            )
+        }
+
+        val name = meta["name"]?.takeIf { it.isNotBlank() } ?: source.repo
+        return basePlan(source, commit, detection, planned).copy(
+            name = name,
+            description = meta["description"].orEmpty(),
+            version = meta["version"].orEmpty(),
+            componentId = source.componentId
+        )
+    }
+
+    // --- shared ------------------------------------------------------------------
+
+    private fun basePlan(
+        source: ExtensionSource,
+        commit: String,
+        detection: Detection,
+        files: List<PlannedFile>
+    ): InstallPlan = InstallPlan(
+        source = source,
+        commit = commit,
+        kind = detection.kind,
+        runtime = detection.runtime,
+        name = detection.root.substringAfterLast('/').ifBlank { source.repo },
+        reason = detection.reason,
+        files = files,
+        verified = TrustPolicy.isVerified(source.fullName),
+        refusal = detection.refusal,
+        warnings = buildList {
+            add("مفيش توقيع رقمي من المؤلف: التطبيق بيتحقق من كل ملف بالتجزئة، والتجزئة دي من التطبيق نفسه.")
+            if (!TrustPolicy.isVerified(source.fullName)) add(TrustPolicy.COMMUNITY_NOTE)
+        }
+    )
+
+    private fun addCommonRisk(plan: InstallPlan, risks: MutableList<String>) {
+        if (plan.permissions.isNotEmpty()) {
+            risks += "بيطلب ${plan.permissions.size} قدرة: " + plan.permissions.joinToString("، ") { it.cap }
+        }
+        if (plan.files.size > 20) risks += "عدد الملفات كبير (${plan.files.size} ملف)."
+        if (plan.totalBytes > 1_000_000) risks += "الحجم الإجمالي أكبر من 1 م.ب."
+    }
+
+    private fun addDependencyWarnings(dependencies: List<ExtensionDependency>, warnings: MutableList<String>) {
+        for (dependency in dependencies) {
+            if (dependency.optional) continue
+            if (store?.find(dependency.id) == null) {
+                warnings += "محتاج مكوّن ${dependency.id} مش متثبت على الجهاز."
+            }
+        }
+    }
+
+    private suspend fun fetch(
+        repoRef: RepoRef,
+        path: String,
+        commit: String,
+        byPath: Map<String, TreeFile>
+    ): String {
+        val entry = byPath[path]
+            ?: throw ExtensionException("المكوّن بيشير لملف مش موجود في الريبو: $path")
+        if (entry.bytes > MAX_FILE_BYTES) {
+            throw ExtensionException("الملف $path أكبر من 256 ك.ب، ومش هينزل على الجهاز.")
+        }
+        val blob = try {
+            github.file(repoRef, path, commit)
+        } catch (e: GitHubException) {
+            throw ExtensionException(arabicFor(e))
+        }
+        if (blob.isBinary) throw ExtensionException("الملف $path باينري، والاستيراد بيقبل ملفات نصية بس.")
+        return blob.text
+    }
+
+    private fun arabicFor(e: GitHubException): String = GitHubText.arabic(e.message)
+
+    /** YAML front matter of a SKILL.md: name, description, and anything else the author wrote. */
+    fun frontMatter(raw: String): Map<String, String> {
+        val normalized = raw.replace("\r\n", "\n")
+        if (!normalized.startsWith("---")) return emptyMap()
+        val end = normalized.indexOf("\n---", startIndex = 3)
+        if (end <= 0) return emptyMap()
+        return normalized.substring(3, end).lineSequence().mapNotNull { line ->
+            val index = line.indexOf(':')
+            if (index <= 0) null
+            else line.substring(0, index).trim() to line.substring(index + 1).trim().trim('"', '\'')
+        }.toMap()
+    }
+
+    private data class McpDescriptor(val name: String, val url: String, val command: String)
+
+    private fun parseMcp(text: String): McpDescriptor? {
+        val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+        fun fromServer(name: String, obj: JsonObject): McpDescriptor = McpDescriptor(
+            name = obj.str("name") ?: name,
+            url = obj.str("url") ?: obj.str("endpoint") ?: obj.str("baseUrl").orEmpty(),
+            command = obj.str("command").orEmpty()
+        )
+        (root["mcpServers"] as? JsonObject)?.let { servers ->
+            servers.entries.firstOrNull()?.let { entry ->
+                (entry.value as? JsonObject)?.let { return fromServer(entry.key, it) }
+            }
+        }
+        (root["servers"] as? JsonArray)?.firstOrNull()?.let { first ->
+            (first as? JsonObject)?.let { return fromServer(it.str("name").orEmpty(), it) }
+        }
+        if (root.str("url") != null || root.str("command") != null) {
+            return fromServer(root.str("name").orEmpty(), root)
+        }
+        return null
+    }
+
+    private fun JsonObject.str(key: String): String? = runCatching {
+        this[key]?.jsonPrimitive?.content
+    }.getOrNull()
+
+    private companion object {
+        const val MAX_FILE_BYTES = 256L * 1024
+        const val MAX_TOTAL_BYTES = 5L * 1024 * 1024
+        const val MAX_FILES = 40
+    }
+}
+
+/** SHA-256 of the exact text that will be written, and small URL helpers used by the plan. */
+object Hashing {
+
+    fun sha256(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        val builder = StringBuilder(digest.size * 2)
+        for (byte in digest) {
+            val value = byte.toInt() and 0xFF
+            builder.append(HEX[value shr 4]).append(HEX[value and 0x0F])
+        }
+        return builder.toString()
+    }
+
+    fun hostOf(url: String): String {
+        val afterScheme = url.trim().substringAfter("://", url.trim())
+        val host = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        return host.substringAfterLast('@').substringBefore(':').lowercase()
+    }
+
+    private const val HEX = "0123456789abcdef"
+}

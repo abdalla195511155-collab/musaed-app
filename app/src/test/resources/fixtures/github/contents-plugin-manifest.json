@@ -1,0 +1,14 @@
+{
+  "name": "musaed.extension.json",
+  "path": "musaed.extension.json",
+  "sha": "8888888888888888888888888888888888888888",
+  "size": 855,
+  "url": "https://api.github.com/repos/acme/skills/contents/musaed.extension.json",
+  "html_url": "https://github.com/acme/skills/blob/main/musaed.extension.json",
+  "git_url": "https://api.github.com/repos/acme/skills/git/blobs/8888888888888888888888888888888888888888",
+  "download_url": "https://raw.githubusercontent.com/acme/skills/main/musaed.extension.json",
+  "type": "file",
+  "encoding": "base64",
+  "content": "ewogICJtYW5pZmVzdFZlcnNpb24iOiAxLAogICJpZCI6ICJpby5naXRodWIuYWNtZS5yYXRlcyIsCiAgIm5hbWUiOiAi2KPYs9i52KfYsSDYp9mE2LXYsdmBIiwKICAiZGVzY3JpcHRpb24iOiAi2YrYrdmI2ZHZhCDZhdio2YTYuiDYqNmK2YYg2LnZhdmE2KrZitmGINio2LPYudixINin2YTZitmI2YUiLAogICJ2ZXJzaW9uIjogIjAuOS4wIiwKICAidHlwZSI6ICJwbHVnaW4iLAogICJydW50aW1lIjogImh0dHAiLAogICJzb3VyY2UiOiB7CiAgICAicmVwbyI6ICJhY21lL3JhdGVzIiwKICAgICJwYXRoIjogIi4iLAogICAgInJlZiI6ICJtYWluIiwKICAgICJjb21taXQiOiAiM2FkMGMxZTJmNGE2YjhkMGMyZTRmNmE4YjBkMmM0ZTZmOGEwYjJkNCIsCiAgICAibGljZW5zZSI6ICJBcGFjaGUtMi4wIgogIH0sCiAgImVudHJ5IjogewogICAgImVuZHBvaW50IjogImh0dHBzOi8vYXBpLmFjbWUuZXhhbXBsZS92MSIKICB9LAogICJwZXJtaXNzaW9ucyI6IFsKICAgIHsKICAgICAgImNhcCI6ICJuZXQuaG9zdDphcGkuYWNtZS5leGFtcGxlIiwKICAgICAgInJlYXNvbiI6ICLZhtiv2KfYoSDZiNin2KzZh9ipINin2YTYo9iz2LnYp9ixIgogICAgfSwKICAgIHsKICAgICAgImNhcCI6ICJzZWNyZXQudXNlOmFwaUtleSIsCiAgICAgICJyZWFzb24iOiAi2KfZhNiq2YjYq9mK2YIg2KjZhdmB2KrYp9itINin2YTZhdiz2KrYrtiv2YUiCiAgICB9CiAgXSwKICAidG9vbHMiOiBbCiAgICB7CiAgICAgICJuYW1lIjogImNvbnZlcnQiLAogICAgICAiZGVzY3JpcHRpb24iOiAi2YrYrdmI2ZHZhCDZhdio2YTYuiIsCiAgICAgICJzZW5zaXRpdml0eSI6ICJyZWFkIgogICAgfQogIF0sCiAgInZlcmlmaWVkIjogdHJ1ZQp9",
+  "_links": {}
+}

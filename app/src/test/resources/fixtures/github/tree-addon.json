@@ -1,0 +1,18 @@
+{
+  "sha": "cccc",
+  "truncated": false,
+  "tree": [
+    {
+      "path": "addon.json",
+      "type": "blob",
+      "size": 134,
+      "sha": "9999999999999999999999999999999999999999"
+    },
+    {
+      "path": "SKILL.md",
+      "type": "blob",
+      "size": 108,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

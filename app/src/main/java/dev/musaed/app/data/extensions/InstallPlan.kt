@@ -1,0 +1,127 @@
+package dev.musaed.app.data.extensions
+
+/**
+ * Who the app trusts, and what the badge means.
+ *
+ * The list ships inside the APK. A component can never put itself in it: the manifest's own
+ * `verified` field is ignored everywhere, which is the defect the audit found in the add-on code
+ * (a repo could write `"verified": true` into its manifest and show up with the badge).
+ */
+object TrustPolicy {
+
+    /** Publishers whose repositories ship with the app. Add to this list in code, never from a repo. */
+    private val PUBLISHERS = setOf(
+        "musaed/addons",
+        "musaed/skills"
+    )
+
+    fun isVerified(repoFullName: String): Boolean {
+        val name = repoFullName.trim().lowercase()
+        if (name.isEmpty()) return false
+        return name in PUBLISHERS
+    }
+
+    /** Shown next to the badge, because a badge without this sentence overclaims. */
+    const val BADGE_NOTE =
+        "العلامة دي معناها إن الناشر في قائمة التطبيق الموثوقة، مش إن الكود اتراجع أمنيًا."
+
+    const val COMMUNITY_NOTE =
+        "المكوّن ده من ناشر مش في قائمة التطبيق، فبيتثبت كمجتمع: بيانات بس، من غير تنفيذ أي كود."
+}
+
+/** One file that will be written, with the exact text that will be written. */
+data class PlannedFile(
+    val path: String,
+    val bytes: Long,
+    val sha256: String,
+    val text: String,
+    val role: String
+)
+
+/**
+ * Everything the review screen shows and the install writes. The plan is built before anything
+ * touches the disk, so what is displayed is what gets installed.
+ */
+data class InstallPlan(
+    val source: ExtensionSource,
+    val commit: String,
+    val kind: ComponentKind,
+    val runtime: ComponentRuntime,
+    val name: String,
+    val description: String = "",
+    val version: String = "",
+    val componentId: String = "",
+    val license: String = "",
+    val reason: String = "",
+    val files: List<PlannedFile> = emptyList(),
+    val permissions: List<ExtensionPermission> = emptyList(),
+    val dependencies: List<ExtensionDependency> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val risks: List<String> = emptyList(),
+    val verified: Boolean = false,
+    val refusal: Refusal? = null,
+    val existing: InstallRecord? = null
+) {
+    val id: String get() = componentId.ifBlank { source.componentId }
+    val installable: Boolean get() = refusal == null && files.isNotEmpty()
+    val totalBytes: Long get() = files.sumOf { it.bytes }
+    val sensitive: List<ExtensionPermission>
+        get() = permissions.filter { Capabilities.isSensitive(it.cap) }
+    val shortCommit: String get() = commit.take(7)
+}
+
+enum class Change { ADDED, MODIFIED, REMOVED, SAME }
+
+data class FileChange(val path: String, val change: Change, val bytes: Long = 0)
+
+/** What an update would change: the files, and any capability that is new and must be asked again. */
+data class InstallDiff(
+    val added: List<FileChange> = emptyList(),
+    val modified: List<FileChange> = emptyList(),
+    val removed: List<FileChange> = emptyList(),
+    val newPermissions: List<String> = emptyList(),
+    val droppedPermissions: List<String> = emptyList(),
+    val versionChange: String = ""
+) {
+    val hasChanges: Boolean
+        get() = added.isNotEmpty() || modified.isNotEmpty() || removed.isNotEmpty() ||
+            newPermissions.isNotEmpty()
+
+    val fileCount: Int get() = added.size + modified.size + removed.size
+
+    companion object {
+
+        fun compute(record: InstallRecord?, plan: InstallPlan): InstallDiff {
+            if (record == null) {
+                return InstallDiff(
+                    added = plan.files.map { FileChange(it.path, Change.ADDED, it.bytes) },
+                    newPermissions = plan.permissions.map { it.cap },
+                    versionChange = plan.version
+                )
+            }
+            val active = record.active
+            val old = (active?.files ?: emptyList()).associateBy { it.path }
+            val fresh = plan.files.associateBy { it.path }
+
+            val added = plan.files.filter { it.path !in old }
+                .map { FileChange(it.path, Change.ADDED, it.bytes) }
+            val modified = plan.files.filter { file ->
+                val previous = old[file.path] ?: return@filter false
+                previous.sha256.isNotEmpty() && previous.sha256 != file.sha256
+            }.map { FileChange(it.path, Change.MODIFIED, it.bytes) }
+            val removed = old.values.filter { it.path !in fresh }
+                .map { FileChange(it.path, Change.REMOVED, it.bytes) }
+
+            val oldCaps = record.permissions.map { it.cap }.toSet()
+            val newCaps = plan.permissions.map { it.cap }
+            return InstallDiff(
+                added = added,
+                modified = modified,
+                removed = removed,
+                newPermissions = newCaps.filter { it !in oldCaps },
+                droppedPermissions = oldCaps.filter { it !in newCaps.toSet() }.toList(),
+                versionChange = "${record.active?.version.orEmpty()} → ${plan.version}"
+            )
+        }
+    }
+}

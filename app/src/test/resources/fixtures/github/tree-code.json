@@ -1,0 +1,24 @@
+{
+  "sha": "aaaa",
+  "truncated": false,
+  "tree": [
+    {
+      "path": "main.py",
+      "type": "blob",
+      "size": 120,
+      "sha": "5555555555555555555555555555555555555555"
+    },
+    {
+      "path": "requirements.txt",
+      "type": "blob",
+      "size": 20,
+      "sha": "6666666666666666666666666666666666666666"
+    },
+    {
+      "path": "README.md",
+      "type": "blob",
+      "size": 40,
+      "sha": "7777777777777777777777777777777777777777"
+    }
+  ]
+}
