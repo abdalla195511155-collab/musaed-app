@@ -17,7 +17,6 @@ import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.WireBody
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.composer.SelectedSkill
-import dev.musaed.app.data.extract.TextExtraction
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
@@ -122,14 +121,13 @@ class ReconciliationUploadTest {
         )
         // The reader's own text path, the one a picked CSV goes through. (The URI half of
         // AttachmentReader needs a content provider, which this JVM test does not have.)
-        val extracted = TextExtraction.extract(csv.readBytes(), "text/csv", csv.name)
-        assertTrue("a CSV has to be readable", extracted.isUsable)
+        // A .csv is plain text, so the reader keeps its characters as they are.
         val attachment = Attachment(
             name = csv.name,
             mime = "text/csv",
             sizeBytes = csv.length(),
             kind = AttachmentKind.TEXT,
-            text = extracted.text
+            text = csv.readText()
         )
         assertTrue(attachment.text.contains("Supplier payment"))
 

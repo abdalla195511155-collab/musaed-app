@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.Attachment
@@ -188,7 +189,7 @@ class AddOnDetailScreensTest {
         // Opening it shows the full description and the file the instructions live in.
         compose.onNodeWithText("reconciliation").performClick()
         compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
-        compose.onNodeWithText("استخدمها في المحادثة").performClick()
+        compose.onNodeWithText("استخدمها في المحادثة").performScrollTo().performClick()
         assertEquals("plugin:finance" to "s6", picked)
     }
 
