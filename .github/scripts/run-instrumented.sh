@@ -51,19 +51,23 @@ adb push app/src/androidTest/assets/musaed-reconcile.xlsx /sdcard/Download/musae
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
   -d file:///sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
 
-SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
+# The live test's arguments live in their own array: the class filter below replaces SELECTION
+# wholesale, and the first version of this silently dropped the key whenever a class was chosen.
+LIVE_ARGS=()
 if [ -n "${MUSAED_API_KEY:-}" ]; then
   echo "a live key was supplied: the reconciliation test will run, not skip"
-  SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
+  LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
   if [ -n "${MUSAED_BASE_URL:-}" ]; then
-    SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
   fi
   if [ -n "${MUSAED_MODEL:-}" ]; then
-    SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
   fi
 else
   echo "no live key supplied: the reconciliation test will skip"
 fi
+
+SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
 if [ -n "${TEST_CLASS:-}" ]; then
   # A dispatched run can narrow to one class; the package selection stays the default so an
   # ordinary run still picks up every class.
@@ -72,6 +76,7 @@ fi
 
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   "${SELECTION[@]}"
+  "${LIVE_ARGS[@]}"
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
