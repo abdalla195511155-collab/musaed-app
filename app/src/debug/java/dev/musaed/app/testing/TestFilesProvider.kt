@@ -39,6 +39,15 @@ class TestFilesProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val file = files[uri.lastPathSegment] ?: return null
         val target = File(context!!.cacheDir, "test-file-" + uri.lastPathSegment)
+        if (mode.contains("w")) {
+            // Stands in for the destination the system picker returns when the user saves a file.
+            return ParcelFileDescriptor.open(
+                target,
+                ParcelFileDescriptor.MODE_READ_WRITE or
+                    ParcelFileDescriptor.MODE_CREATE or
+                    ParcelFileDescriptor.MODE_TRUNCATE
+            )
+        }
         target.writeBytes(file.bytes)
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY)
     }
@@ -66,5 +75,11 @@ class TestFilesProvider : ContentProvider() {
         }
 
         fun reset() = files.clear()
+
+        /** What was written to a URI opened for writing, read back for the assertions. */
+        fun written(context: android.content.Context, key: String): ByteArray? {
+            val file = File(context.cacheDir, "test-file-$key")
+            return if (file.isFile) file.readBytes() else null
+        }
     }
 }

@@ -1,13 +1,17 @@
 package dev.musaed.app
 
 import dev.musaed.app.data.ContentStore
+import dev.musaed.app.data.FileExport
 import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.FileStatus
 import dev.musaed.app.testing.TestFilesProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -124,6 +128,32 @@ class FilesIngestTest : AppUiTest() {
         assertTrue(hasText("جاهز"))
         waitForText("تالف")
         assertTrue(hasText("فشل"))
+    }
+
+    @Test
+    fun aStoredFileIsExportedToTheUriThePickerReturned() {
+        val source = TestFilesProvider.publish("src", "كشف الحساب.pdf", "application/pdf", pdf())
+        val record = runBlocking { ingestor.ingestAll(app, listOf(source)) }.single()
+
+        // The destination a save-as dialog would hand back, with the name the picker suggested.
+        val target = TestFilesProvider.publish("target", "saved.pdf", "application/pdf", ByteArray(0))
+        val error = FileExport.write(app, target, File(record.storagePath))
+
+        assertNull(error)
+        val written = TestFilesProvider.written(app, "target")
+        assertNotNull(written)
+        assertArrayEquals(File(record.storagePath).readBytes(), written)
+        assertEquals("كشف الحساب.pdf", FileExport.suggestName(record.originalName, record.mime))
+    }
+
+    @Test
+    fun exportingAFileThatIsNotThereSaysSoInArabic() {
+        val target = TestFilesProvider.publish("empty", "saved.pdf", "application/pdf", ByteArray(0))
+
+        val error = FileExport.write(app, target, File(dir, "not-there.pdf"))
+
+        assertNotNull(error)
+        assertTrue(error!!.any { it in '\u0600'..'\u06FF' })
     }
 
     // ---- fixtures ----------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 package dev.musaed.app.ui.files
 
+import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -26,13 +29,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.data.FileExport
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileTypeDetect
 import dev.musaed.app.ui.artifacts.human
+import java.io.File
 
 /**
  * The files the user brought in, with what each one is and whether it made it.
@@ -51,6 +60,34 @@ fun FilesScreen(
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> viewModel.ingest(uris) }
+
+    val context = LocalContext.current
+    var pendingExport by remember { mutableStateOf<FileRecord?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    // The picker's grant is the permission: the app writes to the one place the user chose.
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val record = pendingExport
+        val target = result.data?.data
+        if (record != null && result.resultCode == Activity.RESULT_OK && target != null) {
+            note = FileExport.write(context, target, File(record.storagePath))
+                ?: "اتحفظ: ${record.originalName}"
+        }
+        pendingExport = null
+    }
+
+    fun startExport(record: FileRecord) {
+        pendingExport = record
+        exportLauncher.launch(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = record.mime.ifBlank { "application/octet-stream" }
+                putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(record.originalName, record.mime))
+            }
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -75,6 +112,15 @@ fun FilesScreen(
             )
         }
 
+        note?.let { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -91,20 +137,21 @@ fun FilesScreen(
                     )
                 }
             }
-            items(files, key = { it.id }) { file -> FileRow(file) }
+            items(files, key = { it.id }) { file -> FileRow(file, onExport = { startExport(file) }) }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
 
 @Composable
-private fun FileRow(file: FileRecord) {
+private fun FileRow(file: FileRecord, onExport: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Text(
                 file.displayName,
                 style = MaterialTheme.typography.bodyLarge,
@@ -128,6 +175,13 @@ private fun FileRow(file: FileRecord) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+        }
+            // Only a file that was stored has bytes to hand out.
+            if (file.isReady) {
+                IconButton(onClick = onExport) {
+                    Icon(Icons.Outlined.SaveAlt, contentDescription = "حفظ في الجهاز")
+                }
             }
         }
     }

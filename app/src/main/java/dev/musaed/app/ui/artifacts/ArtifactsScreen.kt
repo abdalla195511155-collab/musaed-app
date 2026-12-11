@@ -1,5 +1,9 @@
 package dev.musaed.app.ui.artifacts
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.Artifact
 import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.FileExport
+import java.io.File
 
 /** Everything the assistant produced, filterable by kind, with a viewer that can copy it back out. */
 @Composable
@@ -60,6 +67,7 @@ fun ArtifactsScreen(
             artifact = current,
             content = if (current.kind == ArtifactKind.IMAGE) "" else store.content(current),
             imagePath = if (current.kind == ArtifactKind.IMAGE) store.pathOf(current) else null,
+            sourceFile = File(store.pathOf(current)),
             onBack = { open = null },
             onDelete = { pendingDelete = current }
         )
@@ -182,10 +190,22 @@ private fun ArtifactViewer(
     artifact: Artifact,
     content: String,
     imagePath: String?,
+    sourceFile: File,
     onBack: () -> Unit,
     onDelete: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var note by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val target = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            note = FileExport.write(context, target, sourceFile)
+                ?: "اتحفظ في الجهاز: ${artifact.name}"
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -203,8 +223,25 @@ private fun ArtifactViewer(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            TextButton(onClick = {
+                exportLauncher.launch(
+                    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = artifact.mime
+                        putExtra(Intent.EXTRA_TITLE, FileExport.suggestName(artifact.name, artifact.mime))
+                    }
+                )
+            }) { Text("حفظ") }
             TextButton(onClick = { clipboard.setText(AnnotatedString(content)) }) { Text("نسخ") }
             TextButton(onClick = onDelete) { Text("حذف") }
+        }
+        note?.let { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
         if (imagePath != null) {
             val bitmap = remember(imagePath) {
