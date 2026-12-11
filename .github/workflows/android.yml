@@ -7,7 +7,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Superseding an older build of the same ref is right for the fast gate: it is cheap and
+  # only the newest commit matters. The emulator lives in its own workflow so it is never cut.
+  group: fast-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -64,108 +66,3 @@ jobs:
           name: musaed-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-  # The app on a real Android runtime: every screen and button, driven by Compose UI tests.
-  instrumented:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
-
-      # Hardware acceleration: the runner is a public repo VM, so /dev/kvm is available.
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: AVD cache
-        uses: actions/cache@v4
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api30-default-x86_64-v1
-
-      - name: Create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "AVD created for the cache"
-
-      - name: Instrumented tests on the emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: |
-            set -o pipefail
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace
-            status=$?
-            adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
-            exit $status
-
-      - name: Job summary
-        if: always()
-        run: |
-          python3 .github/scripts/test-summary.py "Instrumented UI tests (emulator)" \
-            "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Screenshots captured by the tour: $(ls screenshots 2>/dev/null | wc -l)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload instrumented test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-report
-          path: |
-            app/build/reports/androidTests/connected
-            app/build/outputs/androidTest-results/connected
-          if-no-files-found: ignore
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-screenshots
-          path: screenshots
-          if-no-files-found: ignore
-
-      - name: Upload logcat
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-logcat
-          path: |
-            app/build/outputs/androidTest-results/connected/**/logcat-*
-          if-no-files-found: ignore
