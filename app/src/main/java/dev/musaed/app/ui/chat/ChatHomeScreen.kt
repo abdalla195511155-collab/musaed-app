@@ -78,6 +78,8 @@ import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.ErrorText
 import dev.musaed.app.data.ToolApproval
+import dev.musaed.app.data.composer.AddOnComponent
+import dev.musaed.app.data.composer.ComponentSkill
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.ui.composer.ComposerAddMenuSheet
@@ -90,7 +92,10 @@ fun ChatHomeScreen(
     userName: String,
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAddOns: () -> Unit = {}
+    onOpenAddOns: () -> Unit = {},
+    components: List<AddOnComponent> = emptyList(),
+    onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
+    onOpenComponent: (AddOnComponent) -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     val status by viewModel.status.collectAsState()
@@ -287,6 +292,16 @@ fun ChatHomeScreen(
             onAddOns = {
                 showAddMenu = false
                 onOpenAddOns()
+            },
+            components = components,
+            selectedSkillId = selectedSkill?.id,
+            onPickSkill = { component, skill ->
+                showAddMenu = false
+                onPickSkill(component, skill)
+            },
+            onOpenComponent = { component ->
+                showAddMenu = false
+                onOpenComponent(component)
             }
         )
     }
@@ -879,6 +894,23 @@ private fun AttachmentChip(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 150.dp)
             )
+            // The kind pill the Claude composer shows under a file name, said in the file's own
+            // extension so nothing has to be guessed from the name alone.
+            val extension = attachment.name.substringAfterLast('.', "").uppercase()
+            if (extension.isNotEmpty() && attachment.kind != AttachmentKind.UNREADABLE) {
+                Spacer(Modifier.width(5.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = extension,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
             Text(
                 text = "  ${attachment.readableSize}",
                 style = MaterialTheme.typography.labelSmall,

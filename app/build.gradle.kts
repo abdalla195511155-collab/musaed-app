@@ -17,8 +17,8 @@ android {
         // GITHUB_RUN_NUMBER is set by Actions and only ever increases for the repo; a local build
         // falls back to the last released number.
         val ciBuild = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
-        versionCode = ciBuild?.let { 10_000 + it } ?: 47
-        versionName = ciBuild?.let { "1.47.$it" } ?: "1.47.0"
+        versionCode = ciBuild?.let { 10_000 + it } ?: 48
+        versionName = ciBuild?.let { "1.48.$it" } ?: "1.48.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

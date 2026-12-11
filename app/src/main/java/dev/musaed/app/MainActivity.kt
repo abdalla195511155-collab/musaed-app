@@ -178,12 +178,22 @@ private fun RootScreen(startRoute: String? = null) {
                 modifier = Modifier.padding(padding)
             ) {
                 composable("chat") {
+                    val components by composerAddOnsViewModel.components.collectAsState()
                     ChatHomeScreen(
                         viewModel = chatViewModel,
                         userName = "عبدالله",
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onOpenSettings = { navController.navigate("settings") },
-                        onOpenAddOns = { navController.navigate("composer-addons") }
+                        onOpenAddOns = { navController.navigate("composer-addons") },
+                        components = components,
+                        onPickSkill = { component, skill ->
+                            composerAddOnsViewModel.select(component, skill)
+                        },
+                        onOpenComponent = { component ->
+                            navController.navigate(
+                                "composer-addons/" + android.net.Uri.encode(component.id)
+                            )
+                        }
                     )
                 }
                 composable("composer-addons") {
@@ -193,11 +203,40 @@ private fun RootScreen(startRoute: String? = null) {
                         onBack = { navController.popBackStack() },
                         onOpenComponent = { component ->
                             navController.navigate(
-                                "composer-addons/" + android.net.Uri.encode(component.id) + "/skills"
+                                "composer-addons/" + android.net.Uri.encode(component.id)
                             )
                         },
                         // Management and adding a new one live where they already live.
                         onManage = { navController.navigate("addons") }
+                    )
+                }
+                composable("composer-addons/{componentId}") { entry ->
+                    val raw = entry.arguments?.getString("componentId").orEmpty()
+                    val componentId = android.net.Uri.decode(raw)
+                    val component = composerAddOnsViewModel.component(componentId)
+                    val selected by chatViewModel.selectedSkill.collectAsState()
+                    dev.musaed.app.ui.composer.AddOnDetailScreen(
+                        component = component,
+                        selectedSkillId = selected?.id,
+                        onBack = { navController.popBackStack() },
+                        onSelectSkill = { owner, skill ->
+                            composerAddOnsViewModel.select(owner, skill)
+                            navController.popBackStack("chat", inclusive = false)
+                        },
+                        onManage = { navController.navigate("addons") },
+                        onConnectors = { navController.navigate("connectors") },
+                        onAllSkills = {
+                            navController.navigate(
+                                "composer-addons/" + android.net.Uri.encode(componentId) + "/skills"
+                            )
+                        },
+                        // The Files tab shows what was really installed: read the copy on disk.
+                        readFile = { path ->
+                            val recordId = componentId.removePrefix("plugin:")
+                            Graph.extensions.find(recordId)?.let { record ->
+                                Graph.extensions.readInstalledFile(record, path)
+                            }
+                        }
                     )
                 }
                 composable("composer-addons/{componentId}/skills") { entry ->
