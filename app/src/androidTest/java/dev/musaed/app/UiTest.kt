@@ -44,7 +44,12 @@ abstract class AppUiTest {
         Graph.init(app)
         resetAppState()
         onBeforeLaunch()
-        scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario = ActivityScenario.launch(
+            android.content.Intent(app, MainActivity::class.java).apply {
+                startRoute?.let { putExtra(TestEntryPoint.EXTRA_START_ROUTE, it) }
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
         if (manualClock) {
             compose.mainClock.autoAdvance = false
             compose.mainClock.advanceTimeBy(1_000)
@@ -64,6 +69,12 @@ abstract class AppUiTest {
      * the test decides when time moves.
      */
     protected open val manualClock: Boolean get() = false
+
+    /**
+     * Debug builds can start on a route, so a test of a screen does not have to walk through the
+     * account sheet first. The release build has no such entry point.
+     */
+    protected open val startRoute: String? get() = null
 
     protected fun settle() {
         if (manualClock) {

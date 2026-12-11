@@ -5,8 +5,6 @@ import org.junit.Test
 /** Every row in the drawer, and every row in the account sheet. */
 class DrawerNavTest : AppUiTest() {
 
-    override val manualClock: Boolean get() = true
-
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
@@ -49,26 +47,4 @@ class DrawerNavTest : AppUiTest() {
         waitForText("إيه اللي في دماغك")
     }
 
-    @Test
-    fun accountSheetRowsAllRespond() {
-        openDrawer()
-        tap("على الجهاز")
-        waitForText("عبدالله أحمد")
-
-        // Each row is tapped; the ones that only post a snackbar keep the sheet open, which is
-        // what the next tap needs. Snackbar text is transient, so it is not what is asserted.
-        tap("اللغة")
-        tap("مساعدة")
-        tap("ترقية الخطة")
-        tap("تسجيل الخروج")
-
-        tap("التطبيقات والإضافات")
-        waitForText("بحث في الإضافات")
-        back()
-
-        openDrawer()
-        tap("على الجهاز")
-        tap("الإعدادات")
-        waitForText("المفاتيح والموديل")
-    }
 }

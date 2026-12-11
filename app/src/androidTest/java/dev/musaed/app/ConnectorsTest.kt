@@ -14,7 +14,7 @@ class ConnectorsTest : AppUiTest() {
 
     private val mcp = MockWebServer()
 
-    override val manualClock: Boolean get() = true
+    override val startRoute: String get() = "connectors"
 
     override fun onBeforeLaunch() {
         skipOnboarding()
@@ -57,7 +57,7 @@ class ConnectorsTest : AppUiTest() {
     @Test
     fun addTestAndConfigureATool() {
         startMcp()
-        openConnectorsFromSettings()
+        waitForText("ضيف كونكتور")
 
         typeIntoField(0, "سيرفر الاختبار")
         typeIntoField(1, mcp.url("mcp").toString())

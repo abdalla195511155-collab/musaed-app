@@ -10,7 +10,7 @@ import org.junit.Test
 /** Every control on the settings screen, one tap each. */
 class SettingsTest : AppUiTest() {
 
-    override val manualClock: Boolean get() = true
+    override val startRoute: String get() = "settings"
 
     override fun onBeforeLaunch() {
         skipOnboarding()
@@ -19,7 +19,7 @@ class SettingsTest : AppUiTest() {
 
     @Test
     fun togglesAndAppearance() {
-        openSettings()
+        waitForText("المفاتيح والموديل")
 
         // Auto failover: the key card's switch is first, this one is the last toggle on screen.
         assertTrue(Graph.settings.settings.value.autoFailover)
@@ -41,7 +41,7 @@ class SettingsTest : AppUiTest() {
 
     @Test
     fun promptTokenAndDiagnosticsReport() {
-        openSettings()
+        waitForText("المفاتيح والموديل")
 
         // The system prompt field is the first text field in its section.
         scrollToText("تعليمات النظام")
@@ -65,7 +65,7 @@ class SettingsTest : AppUiTest() {
 
     @Test
     fun theConnectorsRowOpensConnectors() {
-        openSettings()
+        waitForText("المفاتيح والموديل")
         tap("الكونكتورز")
         waitForText("ضيف كونكتور")
     }

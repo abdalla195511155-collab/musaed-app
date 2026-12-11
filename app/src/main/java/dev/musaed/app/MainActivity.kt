@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                             onDone = Graph.settings::finishOnboarding
                         )
                     } else {
-                        RootScreen()
+                        RootScreen(startRoute = TestEntryPoint.startRoute(intent))
                     }
                 }
             }
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RootScreen() {
+private fun RootScreen(startRoute: String? = null) {
     val navController = rememberNavController()
     val chatViewModel: ChatViewModel = viewModel(factory = AppViewModelFactory)
     val addOnsViewModel: AddOnsViewModel = viewModel(factory = AppViewModelFactory)
@@ -172,7 +172,7 @@ private fun RootScreen() {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
             NavHost(
                 navController = navController,
-                startDestination = "chat",
+                startDestination = startRoute ?: "chat",
                 modifier = Modifier.padding(padding)
             ) {
                 composable("chat") {
@@ -458,7 +458,7 @@ private fun DrawerRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountSheet(
+internal fun AccountSheet(
     onDismiss: () -> Unit,
     onSettings: () -> Unit,
     onAddOns: () -> Unit,
