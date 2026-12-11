@@ -2,6 +2,7 @@ package dev.musaed.app.data
 
 import android.content.Context
 import dev.musaed.app.data.extensions.ExtensionGateway
+import dev.musaed.app.data.extensions.ExtensionSkills
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +40,9 @@ class ChatRepository(
     private val projects: ProjectStore,
     private val audit: AuditStore,
     /** Installed components whose declared tools the model may call. Empty when none. */
-    private val gateway: ExtensionGateway = ExtensionGateway()
+    private val gateway: ExtensionGateway = ExtensionGateway(),
+    /** Skills an imported Claude plugin brought; read from the installed copy on disk. */
+    private val pluginSkills: ExtensionSkills = ExtensionSkills()
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -555,6 +558,7 @@ class ChatRepository(
         val catalog = buildList {
             skills.catalog().takeIf { it.isNotBlank() }?.let { add(it) }
             addOns.catalog().takeIf { it.isNotBlank() }?.let { add(it) }
+            pluginSkills.catalog().takeIf { it.isNotBlank() }?.let { add(it) }
         }.joinToString("\n")
         if (catalog.isNotBlank()) {
             parts += "## Available skills\n$catalog\n\nInvoke one by starting your message with " +
@@ -576,6 +580,7 @@ class ChatRepository(
             val hit = name == mentioned || (lower.isNotBlank() && lower.contains(name))
             if (hit) loaded += "## Skill: ${skill.name}\n${skill.body}"
         }
+        pluginSkills.bodies(lower, mentioned).forEach { loaded += it }
         mentioned?.let { token ->
             if (loaded.isEmpty()) resolveSkillBlock(token)?.let { loaded += it }
         }
@@ -596,6 +601,7 @@ class ChatRepository(
             .flatMap { it.skills.asSequence() }
             .firstOrNull { it.name.lowercase() == needle }
             ?.let { return "## Skill: ${it.name}\n${it.body}" }
+        pluginSkills.resolve(token)?.let { return it }
         return null
     }
 

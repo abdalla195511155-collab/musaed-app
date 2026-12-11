@@ -371,6 +371,56 @@ fun ReviewContent(
             }
         }
 
+        if (plan.skills.isNotEmpty() || plan.connectors.isNotEmpty()) {
+            item { SectionTitle("الفحص قبل التثبيت") }
+            item {
+                Column {
+                    InfoLine("المهارات", plan.skills.size.toString())
+                    InfoLine("الملفات", "${plan.files.size} · ${bytesText(plan.totalBytes)}")
+                    if (plan.connectors.isNotEmpty()) {
+                        InfoLine(
+                            "الموصّلات",
+                            "${plan.connectors.count { it.configured }} متظبط من ${plan.connectors.size}"
+                        )
+                    }
+                    InfoLine("الأذونات", plan.permissions.size.toString())
+                }
+            }
+            if (plan.skills.isNotEmpty()) {
+                item { Text("المهارات اللي جوه البلجن", style = MaterialTheme.typography.labelLarge) }
+                items(plan.skills, key = { "skill-" + it.entryPath }) { skill ->
+                    Column(Modifier.padding(vertical = 2.dp)) {
+                        Text(skill.name, style = MaterialTheme.typography.bodyMedium)
+                        if (skill.description.isNotBlank()) {
+                            Text(
+                                skill.description,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            "${skill.resources.size} ملف مرجعي · ${skill.entryPath}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (plan.connectors.isNotEmpty()) {
+                item { Text("الموصّلات اللي بيعرّفها البلجن", style = MaterialTheme.typography.labelLarge) }
+                items(plan.connectors, key = { "connector-" + it.name }) { connector ->
+                    Text(
+                        "${connector.name} · ${if (connector.configured) connector.host else "من غير عنوان"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (connector.configured) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         if (diff != null && diff.hasChanges) {
             item { SectionTitle("اللي هيتغير") }
             item {

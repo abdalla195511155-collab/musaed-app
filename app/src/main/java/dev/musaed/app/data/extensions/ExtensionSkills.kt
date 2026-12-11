@@ -1,0 +1,67 @@
+package dev.musaed.app.data.extensions
+
+/**
+ * The skills an installed Claude plugin brought, ready for the system prompt.
+ *
+ * A plugin's skills are ordinary SKILL.md files: the catalog is the name and the description
+ * (cheap, always present) and a body is loaded only when the message names that skill. The body
+ * is read from the installed copy on disk, so the prompt never depends on GitHub being reachable.
+ */
+class ExtensionSkills(
+    private val records: () -> List<InstallRecord> = { emptyList() },
+    private val readFile: (InstallRecord, String) -> String? = { _, _ -> null }
+) {
+
+    fun catalog(maxChars: Int = 2_000): String {
+        val builder = StringBuilder()
+        for (record in enabled()) {
+            for (skill in record.skills) {
+                val line = "- ${skill.name}: ${skill.description.ifBlank { record.description }}"
+                if (builder.length + line.length > maxChars) return builder.toString().trim()
+                builder.append(line).append('\n')
+            }
+        }
+        return builder.toString().trim()
+    }
+
+    /** Bodies for the skills this message named, within a character budget. */
+    fun bodies(userText: String, mentioned: String?, maxChars: Int = 8_000): List<String> {
+        val lower = userText.lowercase()
+        val token = mentioned?.lowercase()
+        val out = mutableListOf<String>()
+        var size = 0
+        for (record in enabled()) {
+            for (skill in record.skills) {
+                val name = skill.name.lowercase()
+                val hit = name == token || (lower.isNotBlank() && lower.contains(name))
+                if (!hit) continue
+                val body = readFile(record, skill.entryPath) ?: continue
+                val remaining = maxChars - size
+                if (remaining <= 0) return out
+                // A skill the message named is loaded even when its file is bigger than the
+                // budget: the budget trims the text, it does not drop the skill.
+                val trimmed = if (body.length > remaining) body.take(remaining) else body
+                size += trimmed.length
+                out += "## Skill: ${skill.name}\n$trimmed"
+            }
+        }
+        return out
+    }
+
+    /** The body for an explicit `/skill-name`, or null when no installed plugin has it. */
+    fun resolve(token: String?): String? {
+        if (token == null) return null
+        val needle = token.lowercase()
+        for (record in enabled()) {
+            val skill = record.skills.firstOrNull {
+                it.name.lowercase() == needle || it.folder.substringAfterLast('/').lowercase() == needle
+            } ?: continue
+            val body = readFile(record, skill.entryPath) ?: continue
+            return "## Skill: ${skill.name}\n$body"
+        }
+        return null
+    }
+
+    /** Skills the model can see right now: enabled records only. */
+    fun enabled(): List<InstallRecord> = records().filter { it.enabled && it.skills.isNotEmpty() }
+}

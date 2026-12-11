@@ -92,6 +92,9 @@ class ExtensionInstaller(
 
         val manifestPath = detection.manifestPath
         val plan = when {
+            manifestPath.endsWith(ClaudePluginReader.PLUGIN_MANIFEST) ->
+                planFromClaudePlugin(source, commit, detection, repoRef, byPath, warnings)
+
             manifestPath.endsWith("musaed.extension.json") || manifestPath.endsWith("addon.json") ||
                 manifestPath.endsWith("manifest.json") ->
                 planFromManifest(source, commit, detection, repoRef, byPath, warnings, risks)
@@ -217,6 +220,148 @@ class ExtensionInstaller(
             dependencies = manifest.dependencies
         )
         addCommonRisk(plan, risks)
+        return plan
+    }
+
+    // --- Claude plugin -----------------------------------------------------------
+
+    /**
+     * A Claude plugin: `.claude-plugin/plugin.json`, every SKILL.md under it with its own
+     * references, and the MCP servers `.mcp.json` pre-configures.
+     *
+     * The counts on the review screen come from the tree, never from the manifest: a plugin
+     * cannot claim to be smaller than it is. Code anywhere in the plugin is a refusal, because
+     * the app will not install a skill whose scripts it cannot run.
+     */
+    private suspend fun planFromClaudePlugin(
+        source: ExtensionSource,
+        commit: String,
+        detection: Detection,
+        repoRef: RepoRef,
+        byPath: Map<String, TreeFile>,
+        warnings: MutableList<String>
+    ): InstallPlan {
+        val pluginText = fetch(repoRef, detection.manifestPath, commit, byPath)
+        val plugin = ClaudePluginReader.parsePlugin(pluginText)
+            ?: return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = source.repo,
+                refusal = Refusal(
+                    title = "ملف plugin.json مش مفهوم",
+                    reason = "الملف ${detection.manifestPath} مش JSON سليم أو مفيهوش اسم للبلجن.",
+                    alternative = "اطلب من المؤلف يصلّح الملف، أو استورد الريبو كمهارة عادية لو فيه SKILL.md."
+                )
+            )
+
+        val rootPrefix = detection.manifestPath
+            .removeSuffix(ClaudePluginReader.PLUGIN_MANIFEST)
+            .trimEnd('/')
+        val mcpPath = if (rootPrefix.isEmpty()) ClaudePluginReader.MCP_DESCRIPTOR
+        else "$rootPrefix/${ClaudePluginReader.MCP_DESCRIPTOR}"
+
+        val connectors = if (byPath.containsKey(mcpPath)) {
+            val text = fetch(repoRef, mcpPath, commit, byPath)
+            ClaudePluginReader.parseMcpServers(text)
+        } else {
+            emptyList()
+        }
+
+        val scan = ClaudePluginReader.scan(
+            files = byPath.values.map { TreeFile(it.path, it.bytes, it.sha) },
+            root = rootPrefix,
+            plugin = plugin,
+            connectors = connectors
+        )
+
+        if (scan.codeFiles.isNotEmpty()) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = plugin.name,
+                description = plugin.description,
+                version = plugin.version,
+                refusal = Refusal(
+                    title = "البلجن ده فيه شيفرة، ومش هثبّته",
+                    reason = "لقيت ملف شيفرة زي ${scan.codeFiles.first()}. أندرويد مش بيشغّل كود من " +
+                        "ريبو GitHub، ومش هثبّت المهارات وأنا عارف إن جزء منها محتاج سكربت.",
+                    alternative = "أقرب طريق: نسخة من البلجن من غير scripts، أو تشغيل الشيفرة على " +
+                        "سيرفر MCP بعيد واستيراد عنوانه ككونكتور."
+                )
+            )
+        }
+
+        if (scan.skills.isEmpty()) {
+            return basePlan(source, commit, detection, files = emptyList()).copy(
+                name = plugin.name,
+                description = plugin.description,
+                version = plugin.version,
+                refusal = Refusal(
+                    title = "البلجن مفيهوش مهارات",
+                    reason = "plugin.json موجود، بس مفيش أي SKILL.md في أي فولدر تحته.",
+                    alternative = "اتأكد إن اللينك بيشير لفولدر البلجن نفسه، زي " +
+                        "https://github.com/${source.fullName}/tree/${source.ref.ifBlank { "main" }}/${rootPrefix.ifBlank { "finance" }}"
+                )
+            )
+        }
+
+        val planned = mutableListOf<PlannedFile>()
+        var total = 0L
+        for (file in scan.files) {
+            val body = fetch(repoRef, file.path, commit, byPath)
+            val bytes = body.toByteArray(Charsets.UTF_8).size.toLong()
+            if (total + bytes > MAX_PLUGIN_BYTES) {
+                warnings += "وقفنا عند ${MAX_PLUGIN_BYTES / (1024 * 1024)} م.ب: الباقي مش هيتثبت."
+                break
+            }
+            total += bytes
+            planned += PlannedFile(
+                path = file.path,
+                bytes = bytes,
+                sha256 = Hashing.sha256(body),
+                text = body,
+                role = when {
+                    file.path.endsWith("SKILL.md", true) -> "skill"
+                    file.path.endsWith(ClaudePluginReader.PLUGIN_MANIFEST) -> "manifest"
+                    file.path.endsWith(ClaudePluginReader.MCP_DESCRIPTOR) -> "connector"
+                    file.path.substringAfterLast('/') in setOf("README.md", ClaudePluginReader.CONNECTORS_DOC, "LICENSE") -> "doc"
+                    else -> "resource"
+                }
+            )
+        }
+
+        // The skill's own name and description come from its front matter, now that it is fetched.
+        val refined = scan.skills.map { skill ->
+            val body = planned.firstOrNull { it.path == skill.entryPath }?.text
+            val meta = body?.let { ClaudePluginReader.frontMatter(it) }.orEmpty()
+            skill.copy(
+                name = meta["name"]?.takeIf { it.isNotBlank() } ?: skill.name,
+                description = meta["description"].orEmpty()
+            )
+        }
+
+        val permissions = scan.configuredConnectors
+            .map { ExtensionPermission(Capabilities.hostCap(it.host), "الاتصال بسيرفر ${it.name}") }
+            .distinctBy { it.cap }
+
+        if (scan.unconfiguredConnectors.isNotEmpty()) {
+            warnings += "فيه ${scan.unconfiguredConnectors.size} موصّل معلن من غير عنوان " +
+                "(${scan.unconfiguredConnectors.joinToString("، ") { it.name }}): بيتسجل كإعلان، " +
+                "ومش بيتفعّل قبل ما تحط عنوانه."
+        }
+        if (scan.skippedForSize > 0) {
+            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد 60 ملف للبلجن)."
+        }
+        if (scan.configuredConnectors.isNotEmpty()) {
+            warnings += "الموصّلات بتتسجل مع البلجن، وبتتفعّل من شاشة الكونكتورز زي أي كونكتور."
+        }
+
+        val plan = basePlan(source, commit, detection, planned).copy(
+            name = plugin.name,
+            description = plugin.description,
+            version = plugin.version,
+            componentId = "${source.fullName.lowercase()}/${rootPrefix.ifBlank { "root" }}",
+            license = plugin.license,
+            permissions = permissions,
+            skills = refined,
+            connectors = connectors
+        )
         return plan
     }
 
@@ -459,6 +604,7 @@ class ExtensionInstaller(
         const val MAX_FILE_BYTES = 256L * 1024
         const val MAX_TOTAL_BYTES = 5L * 1024 * 1024
         const val MAX_FILES = 40
+        const val MAX_PLUGIN_BYTES = 5L * 1024 * 1024
     }
 }
 
