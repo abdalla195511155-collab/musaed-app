@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
@@ -23,7 +25,7 @@ import dev.musaed.app.ui.composer.AddOnComponentsScreen
 import dev.musaed.app.ui.chat.Composer
 import dev.musaed.app.ui.chat.ComposerSkillStatus
 import dev.musaed.app.ui.composer.AddOnSkillsScreen
-import dev.musaed.app.ui.composer.ComposerAddMenuSheet
+import dev.musaed.app.ui.composer.ComposerAddMenuContent
 import dev.musaed.app.ui.theme.MusaedTheme
 import java.io.File
 import org.junit.Test
@@ -134,7 +136,16 @@ class ComposerScreensShotTest {
 
     @Test
     fun plusSheet() = render("composer-plus-sheet") {
-        ComposerAddMenuSheet(onDismiss = {}, onAttachFiles = {}, onAddOns = {})
+        // The sheet body in a sheet-shaped surface: a real ModalBottomSheet opens its own window,
+        // which a decor-view capture cannot see.
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                ComposerAddMenuContent(onAttachFiles = {}, onAddOns = {})
+            }
+        }
     }
 
     @Test
