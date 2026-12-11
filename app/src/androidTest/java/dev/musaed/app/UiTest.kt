@@ -64,6 +64,7 @@ abstract class AppUiTest {
         Graph.artifacts.artifacts.value.map { it.id }.forEach { Graph.artifacts.delete(it) }
         Graph.chat.conversations.value.map { it.id }.forEach { Graph.chat.deleteChat(it) }
         Graph.skills.all().forEach { Graph.skills.setEnabled(it, true) }
+        Graph.fileRecords.all().map { it.id }.forEach { Graph.fileRecords.delete(it) }
     }
 
     protected fun skipOnboarding() {

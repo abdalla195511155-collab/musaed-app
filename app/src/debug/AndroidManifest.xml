@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug only, never part of a release build. The instrumented tests need a real content URI, which
+  is what the system picker hands the app: a display name, a reported type and a stream, with no
+  file path the app could cheat with. This provider is that stand-in.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="dev.musaed.app.testing.TestFilesProvider"
+            android:authorities="${applicationId}.testfiles"
+            android:exported="false" />
+    </application>
+</manifest>

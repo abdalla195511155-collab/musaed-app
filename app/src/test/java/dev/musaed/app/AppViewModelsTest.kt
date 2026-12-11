@@ -4,6 +4,7 @@ import dev.musaed.app.ui.AppViewModels
 import dev.musaed.app.ui.addons.AddOnsViewModel
 import dev.musaed.app.ui.chat.ChatViewModel
 import dev.musaed.app.ui.connectors.ConnectorViewModel
+import dev.musaed.app.ui.files.FilesViewModel
 import dev.musaed.app.ui.github.GitHubViewModel
 import dev.musaed.app.ui.settings.SettingsViewModel
 import dev.musaed.app.ui.skills.SkillsViewModel
@@ -21,7 +22,8 @@ class AppViewModelsTest {
             GitHubViewModel::class.java,
             SettingsViewModel::class.java,
             ConnectorViewModel::class.java,
-            SkillsViewModel::class.java
+            SkillsViewModel::class.java,
+            FilesViewModel::class.java
         )
         assertEquals(expected, AppViewModels.supported)
     }

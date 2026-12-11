@@ -6,6 +6,7 @@ import dev.musaed.app.Graph
 import dev.musaed.app.ui.addons.AddOnsViewModel
 import dev.musaed.app.ui.chat.ChatViewModel
 import dev.musaed.app.ui.connectors.ConnectorViewModel
+import dev.musaed.app.ui.files.FilesViewModel
 import dev.musaed.app.ui.github.GitHubViewModel
 import dev.musaed.app.ui.settings.SettingsViewModel
 import dev.musaed.app.ui.skills.SkillsViewModel
@@ -28,7 +29,8 @@ object AppViewModels {
         GitHubViewModel::class.java to { GitHubViewModel(Graph.github) },
         SettingsViewModel::class.java to { SettingsViewModel(Graph.settings) },
         ConnectorViewModel::class.java to { ConnectorViewModel(Graph.settings, Graph.mcp, Graph.audit) },
-        SkillsViewModel::class.java to { SkillsViewModel(Graph.skills) }
+        SkillsViewModel::class.java to { SkillsViewModel(Graph.skills) },
+        FilesViewModel::class.java to { FilesViewModel(Graph.fileRecords, Graph.ingest, Graph.appContext) }
     )
 
     /** For tests: every ViewModel the screens are allowed to ask for. */
