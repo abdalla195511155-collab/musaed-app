@@ -29,6 +29,7 @@ class AttachmentIntakeTest {
 
     private lateinit var dir: File
     private lateinit var records: FileRecordStore
+    private lateinit var content: ContentStore
     private lateinit var ingestor: FileIngestor
 
     @Before
@@ -39,11 +40,12 @@ class AttachmentIntakeTest {
             mkdirs()
         }
         records = FileRecordStore(File(dir, "files.json"))
-        ingestor = FileIngestor(records, ContentStore(File(dir, "store")))
+        content = ContentStore(File(dir, "store"))
+        ingestor = FileIngestor(records, content)
     }
 
-    private fun ingest(name: String, bytes: ByteArray): FileRecord =
-        ingestor.ingest(name) { ByteArrayInputStream(bytes) }
+    private fun ingest(name: String, bytes: ByteArray, maxBytes: Long = 0L): FileRecord =
+        ingestor.ingest(name, maxBytes) { ByteArrayInputStream(bytes) }
 
     private fun resource(name: String): ByteArray =
         javaClass.getResourceAsStream("/reconciliation/$name")!!.use { it.readBytes() }
@@ -104,5 +106,22 @@ class AttachmentIntakeTest {
         val attachment = AttachmentReader.from(record)
         assertEquals(AttachmentKind.UNREADABLE, attachment.kind)
         assertEquals(record.failureReason, attachment.note)
+    }
+
+    @Test
+    fun `a file over the ceiling the chat sets is refused before it is copied`() {
+        // The reader used to refuse a file over 25 MB before reading it. The record is written
+        // first now, so the ceiling moved into the copy itself: nothing over the limit is stored.
+        val big = ByteArray(4096) { 0x41 }
+
+        val record = ingest("recording.mp4", big, maxBytes = 1024)
+
+        assertEquals(FileStatus.FAILED, record.status)
+        assertTrue("the reason has to be in the record", record.failureReason.isNotBlank())
+        assertTrue(
+            "the reason says how big is too big: ${record.failureReason}",
+            record.failureReason.contains("أكبر من")
+        )
+        assertEquals("nothing over the ceiling may be left on disk", 0, content.blobCount())
     }
 }

@@ -90,7 +90,13 @@ class ChatViewModel(
             val read = withContext(Dispatchers.IO) {
                 uris.map { uri ->
                     runCatching {
-                        AttachmentReader.from(ingestor.ingest(context.applicationContext, uri))
+                        AttachmentReader.from(
+                            ingestor.ingest(
+                                context.applicationContext,
+                                uri,
+                                maxBytes = AttachmentReader.MAX_DOC_BYTES
+                            )
+                        )
                     }.getOrElse { error ->
                         Attachment(
                             name = "file",

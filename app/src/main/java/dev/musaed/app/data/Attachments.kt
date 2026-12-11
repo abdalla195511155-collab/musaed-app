@@ -1,8 +1,5 @@
 package dev.musaed.app.data
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import dev.musaed.app.data.extract.DocumentType
 import dev.musaed.app.data.extract.ExtractionResult
 import dev.musaed.app.data.extract.ExtractionStatus
@@ -12,8 +9,6 @@ import dev.musaed.app.data.extract.XlsxExtractor
 import dev.musaed.app.data.extract.TextExtraction
 import dev.musaed.app.data.extract.ImageProbe
 import dev.musaed.app.data.extract.TinyXml
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
@@ -84,7 +79,7 @@ object AttachmentReader {
     private const val DOWNSCALE_ABOVE_BYTES = 4 * 1024 * 1024L
     private const val MAX_IMAGE_DIMENSION = 2048
     private const val MAX_IMAGE_BYTES = 25 * 1024 * 1024L
-    private const val MAX_DOC_BYTES = 25 * 1024 * 1024L
+    const val MAX_DOC_BYTES = 25 * 1024 * 1024L
 
     private val imageExtensions = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "avif", "bmp")
 
@@ -94,46 +89,6 @@ object AttachmentReader {
         "scss", "sql", "sh", "bash", "zsh", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php",
         "swift", "dart", "gradle", "properties", "env", "gitignore", "dockerfile", "makefile"
     )
-
-    suspend fun read(context: Context, uri: Uri): Attachment = withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
-        var name = "file"
-        var size = 0L
-        runCatching {
-            resolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
-                }
-            }
-        }
-
-        val mime = resolver.getType(uri) ?: guessMime(name)
-
-        if (size > MAX_DOC_BYTES) {
-            return@withContext Attachment(
-                name = name,
-                mime = mime,
-                sizeBytes = size,
-                kind = AttachmentKind.UNREADABLE,
-                note = "larger than ${humanSize(MAX_DOC_BYTES)}, not opened"
-            )
-        }
-
-        val bytes = runCatching {
-            resolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull() ?: return@withContext Attachment(
-            name = name,
-            mime = mime,
-            sizeBytes = size,
-            kind = AttachmentKind.UNREADABLE,
-            note = "could not open this file"
-        )
-
-        read(name = name, mime = mime, sizeBytes = size, bytes = bytes)
-    }
 
     /**
      * The attachment for a file the app has already stored.

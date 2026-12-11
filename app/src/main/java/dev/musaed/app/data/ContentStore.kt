@@ -9,6 +9,9 @@ import java.util.UUID
 /** What one [ContentStore.put] produced: the address of the bytes and how many there were. */
 data class StoredBytes(val sha256: String, val sizeBytes: Long)
 
+/** Thrown while copying when a caller asked for a limit and the file went past it. */
+class FileTooLarge(val limit: Long) : Exception("larger than $limit bytes")
+
 /**
  * The bytes themselves, addressed by their SHA-256.
  *
@@ -26,7 +29,7 @@ class ContentStore(root: File) {
 
     private val dir: File = root.apply { mkdirs() }
 
-    fun put(open: InputStream): StoredBytes = open.use { stream ->
+    fun put(open: InputStream, maxBytes: Long = 0L): StoredBytes = open.use { stream ->
         val temp = File(dir, "tmp-" + UUID.randomUUID())
         val digest = MessageDigest.getInstance("SHA-256")
         var total = 0L
@@ -36,9 +39,12 @@ class ContentStore(root: File) {
                 while (true) {
                     val read = stream.read(buffer)
                     if (read < 0) break
+                    total += read
+                    // Checked before anything is written, so a file over the limit leaves neither
+                    // bytes on disk nor a half copy under a hash that claims to describe it.
+                    if (maxBytes > 0L && total > maxBytes) throw FileTooLarge(maxBytes)
                     digest.update(buffer, 0, read)
                     out.write(buffer, 0, read)
-                    total += read
                 }
             }
             val sha = digest.digest().toHex()
