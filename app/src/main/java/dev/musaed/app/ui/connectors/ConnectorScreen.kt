@@ -61,6 +61,7 @@ fun ConnectorScreen(
 ) {
     val settings by viewModel.settings.collectAsState()
     val tests by viewModel.tests.collectAsState()
+    val damage by viewModel.damaged.collectAsState()
 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
@@ -71,6 +72,10 @@ fun ConnectorScreen(
     val pluginRows = viewModel.pluginConnectors()
 
     Column(Modifier.fillMaxSize()) {
+        dev.musaed.app.ui.DamagedDataBanner(
+            report = damage,
+            onDismiss = viewModel::dismissDamage
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
