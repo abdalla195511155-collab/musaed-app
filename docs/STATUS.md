@@ -3,12 +3,13 @@
 The board, as it actually is. Updated in the same pull request as every merge. If something is red,
 it says so here.
 
-Last updated: 2026-12-12 01:10 UTC+3.
+Last updated: 2026-12-12 01:20 UTC+3.
 
 ## Merged, with the run that proves it
 
 Every row is a fast gate that ran green on that commit. "Tests" is the number of JVM tests the run
-executed, read off its own unit-test report, not an estimate.
+executed, read off its own unit-test report, not an estimate. A row written in the pull request it
+describes names the pull request instead of its own squash commit, which does not exist yet.
 
 | Change | Merge commit | Evidence |
 | --- | --- | --- |
@@ -28,7 +29,8 @@ executed, read off its own unit-test report, not an estimate.
 | The path map and the leak-and-drain map | `ce192d4` | run `48880627864`, 504 tests, docs only |
 | A tool result is capped at 20,000 characters on the wire | `1c57431` | run `48882000637`, 506 tests, `ToolResultCeilingTest` |
 | The Files screen says how much room the files take, and never deletes one to make room | `22179b3` | run `48883045289`, 509 tests, `StoragePressureTest`, 3 cases |
-| The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
+| The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` |
+| An audit row's verdict comes from the decision that was taken, and says `unknown` when nothing decided | PR `#40` | run `PENDING`, `AuditDecisionTest`, 5 cases | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
 
 ## The two numbers this merge was asked for
 

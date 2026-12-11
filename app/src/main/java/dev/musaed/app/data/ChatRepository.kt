@@ -65,7 +65,9 @@ class ChatRepository(
     /** The Python behind run_python. A test passes a fake so no interpreter is needed. */
     private val codeRunner: CodeRunner = PythonRuntime(context),
     /** How long a connector gets to list its tools before the turn goes on without them. */
-    private val toolLookupTimeoutMs: Long = TOOL_LOOKUP_TIMEOUT_MS
+    private val toolLookupTimeoutMs: Long = TOOL_LOOKUP_TIMEOUT_MS,
+    /** How long an approval card waits for an answer. A test passes a short one. */
+    private val approvalTimeoutMs: Long = APPROVAL_TIMEOUT_MS
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -613,7 +615,8 @@ class ChatRepository(
                                 )
                             }
                             val startedAt = System.currentTimeMillis()
-                            val result = runTool(use, tools)
+                            val run = runTool(use, tools)
+                            val result = run.result
                             opening?.let { (_, step) ->
                                 _progress.value = _progress.value.copy(
                                     steps = TurnSteps.finish(
@@ -635,7 +638,7 @@ class ChatRepository(
                                     ),
                                     result = result.text.take(2000),
                                     isError = result.isError,
-                                    decision = if (result.text.contains("declined")) "deny" else "allow",
+                                    decision = run.decision.wire,
                                     durationMs = System.currentTimeMillis() - startedAt
                                 )
                             )
@@ -785,14 +788,19 @@ class ChatRepository(
     private suspend fun runTool(
         use: StreamEvent.ToolUse,
         tools: Map<String, List<McpTool>>
-    ): McpToolResult {
+    ): ToolRun {
         val call = ToolBridge.parseCall(use.name, use.argumentsJson)
-            ?: return McpToolResult("Unknown tool ${use.name}.", true)
+            ?: return ToolRun(McpToolResult("Unknown tool ${use.name}.", true), ToolDecision.UNKNOWN)
 
         val key = ToolBridge.qualified(call.server, call.tool)
         val policy = settings.settings.value.toolPolicies[key]
         if (policy == "block") {
-            return McpToolResult("The user blocked ${call.tool}.", true)
+            // The policy refused it before the model was ever offered it. Nothing ran, and the row
+            // says blocked, not allow: the call is in the transcript and never reached a server.
+            return ToolRun(
+                McpToolResult("The user blocked ${call.tool}.", true),
+                ToolDecision.BLOCKED
+            )
         }
         val tool = tools.entries
             .firstOrNull { ToolBridge.normalize(it.key) == call.server }
@@ -814,7 +822,7 @@ class ChatRepository(
                 code = if (call.tool == PythonTool.TOOL) ApprovalPreview.code(use.argumentsJson) else ""
             )
             val allowed = try {
-                kotlinx.coroutines.withTimeoutOrNull(APPROVAL_TIMEOUT_MS) { gate.await() }
+                kotlinx.coroutines.withTimeoutOrNull(approvalTimeoutMs) { gate.await() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } finally {
@@ -822,13 +830,34 @@ class ChatRepository(
                 _approval.value = null
             }
             if (allowed != true) {
-                return McpToolResult(
-                    if (allowed == null) "No answer in time, so ${call.tool} was not run."
-                    else "The user declined to run ${call.tool}.",
-                    true
+                // Two different things, and the audit row has to tell them apart: the user said no,
+                // or nobody said anything before the card expired. Both leave the tool unrun.
+                val decision = if (allowed == null) ToolDecision.NO_ANSWER else ToolDecision.DECLINED
+                return ToolRun(
+                    McpToolResult(
+                        if (allowed == null) "No answer in time, so ${call.tool} was not run."
+                        else "The user declined to run ${call.tool}.",
+                        true
+                    ),
+                    decision
                 )
             }
         }
+
+        // Past this line the call runs. What the row records is the decision that let it, taken
+        // here rather than inferred from the answer that comes back.
+        val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
+        return ToolRun(runDecided(call), decided)
+    }
+
+    /**
+     * The call itself, once it is decided it may run.
+     *
+     * Split out of [runTool] so every way a call can end - a local tool, a component's, a
+     * connector's, a connector that failed - comes back through the one place that knows what
+     * decision let it run.
+     */
+    private suspend fun runDecided(call: ToolCall): McpToolResult {
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
@@ -1208,6 +1237,14 @@ internal fun forDisk(conversations: List<Conversation>): List<Conversation> =
             }
         )
     }
+
+/**
+ * One tool call's outcome, with the decision that let it run.
+ *
+ * The two travel together because the audit row needs both and must not derive one from the
+ * other: what a tool printed is not a record of whether the user allowed it.
+ */
+data class ToolRun(val result: McpToolResult, val decision: ToolDecision)
 
 /** A tool call waiting for the user's yes/no. */
 data class ToolApproval(
