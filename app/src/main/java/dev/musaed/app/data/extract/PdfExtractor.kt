@@ -554,9 +554,6 @@ internal object PdfExtractor {
             text.contains("BT") && (text.contains("Tj") || text.contains("TJ"))
     }
 
-    private fun looksLikeContentStream(text: String): Boolean =
-        text.contains("BT") && (text.contains("Tj") || text.contains("TJ"))
-
     private fun inflate(raw: ByteArray): ByteArray? {
         val first = runCatching {
             val inflater = Inflater()

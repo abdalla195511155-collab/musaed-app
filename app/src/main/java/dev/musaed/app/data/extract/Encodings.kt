@@ -102,6 +102,4 @@ internal object Encodings {
         return supplement > arabic
     }
 
-    /** The name of the encoding Windows-1256 uses, for reporting. */
-    fun windows1256Name(): String = WINDOWS_1256?.name() ?: "windows-1256 (unavailable)"
 }

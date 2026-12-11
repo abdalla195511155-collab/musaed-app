@@ -125,18 +125,6 @@ class AddOnStore(context: Context) {
                 else (acc + skill).toMutableList().let { it to (size + skill.body.length) }
             }.first
 
-    /** Skill bodies from enabled skill add-ons, ready for the system prompt. */
-    fun enabledSkillsPrompt(maxChars: Int = 8_000): String {
-        val builder = StringBuilder()
-        for (addOn in _addOns.value.filter { it.enabled && it.kind == AddOnKind.SKILL }) {
-            for (skill in addOn.skills) {
-                val block = "## Skill: ${skill.name}\n${skill.body}".trim()
-                if (builder.length + block.length > maxChars) return builder.toString().trim()
-                builder.append(block).append("\n\n")
-            }
-        }
-        return builder.toString().trim()
-    }
 }
 
 /** Fields an add-on manifest can declare. */
