@@ -39,14 +39,36 @@ class ArtifactStore(context: Context) {
     private val folder = File(app.filesDir, "artifacts").apply { mkdirs() }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /**
+     * Set when the index on disk could not be read. The screen shows this instead of an empty
+     * list, because "your data is damaged" and "you have no data" are not the same thing.
+     */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    /** The banner was read and closed. The kept copy of the damaged file is not touched. */
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     private val _artifacts = MutableStateFlow(read())
     val artifacts: StateFlow<List<Artifact>> = _artifacts.asStateFlow()
 
-    private fun read(): List<Artifact> = runCatching {
-        val text = JsonFile.read(index)
-        if (text == null) emptyList() else
-        json.decodeFromString(ListSerializer(Artifact.serializer()), text)
-    }.getOrDefault(emptyList())
+    private fun read(): List<Artifact> = when (val stored = JsonFile.load(index)) {
+        is StoredText.Ok -> runCatching {
+            json.decodeFromString(ListSerializer(Artifact.serializer()), stored.text)
+        }.getOrElse { reportDamage(); emptyList() }
+        is StoredText.Damaged -> {
+            reportDamage()
+            emptyList()
+        }
+        StoredText.Missing -> emptyList()
+    }
+
+    private fun reportDamage() {
+        _damaged.value = DamagedData.report("المخرجات", index)
+    }
 
     private fun write(list: List<Artifact>) {
         _artifacts.value = list.sortedByDescending { it.createdAt }

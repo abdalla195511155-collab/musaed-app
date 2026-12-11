@@ -14,6 +14,7 @@ import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.Conversation
+import dev.musaed.app.data.DamageReport
 import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.Project
@@ -58,6 +59,14 @@ class ChatViewModel(
     val approval: StateFlow<ToolApproval?> = chat.approval
     /** The steps of the turn in flight, drawn above the composer. */
     val progress: StateFlow<TurnProgress> = chat.progress
+
+    /** A conversations file that could not be read, and the same for projects. Shown in the chat. */
+    val conversationsDamaged: StateFlow<DamageReport?> = chat.damaged
+    val projectsDamaged: StateFlow<DamageReport?> = projectStore.damaged
+
+    fun dismissConversationsDamage() = chat.dismissDamage()
+
+    fun dismissProjectsDamage() = projectStore.dismissDamage()
     val projects: StateFlow<List<Project>> = projectStore.projects
     val selectedSkill: StateFlow<SelectedSkill?> = chat.selectedSkill
     val composerInsertion: StateFlow<String?> = chat.composerInsertion

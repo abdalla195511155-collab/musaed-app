@@ -46,12 +46,17 @@ fun ProjectsScreen(
     onOpenProject: (String) -> Unit
 ) {
     val projects by viewModel.projects.collectAsState()
+    val damage by viewModel.projectsDamaged.collectAsState()
     val conversations by viewModel.conversations.collectAsState()
     var pendingDelete by remember { mutableStateOf<Project?>(null) }
     var showCreate by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize()) {
+        dev.musaed.app.ui.DamagedDataBanner(
+            report = damage,
+            onDismiss = viewModel::dismissProjectsDamage
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()

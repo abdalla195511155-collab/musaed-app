@@ -3,6 +3,7 @@ package dev.musaed.app.ui.addons
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.musaed.app.data.AddOn
+import dev.musaed.app.data.DamageReport
 import dev.musaed.app.data.AddOnInstaller
 import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.GitHubException
@@ -33,6 +34,11 @@ class AddOnsViewModel(
     )
 
     val addOns: StateFlow<List<AddOn>> = store.addOns
+
+    /** Set when addons.json could not be read. */
+    val damaged: StateFlow<DamageReport?> = store.damaged
+
+    fun dismissDamage() = store.dismissDamage()
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()

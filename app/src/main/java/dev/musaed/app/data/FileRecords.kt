@@ -56,6 +56,19 @@ class FileRecordStore(private val index: File) {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /**
+     * Set when the index on disk could not be read. The screen shows this instead of an empty
+     * list, because "your data is damaged" and "you have no data" are not the same thing.
+     */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    /** The banner was read and closed. The kept copy of the damaged file is not touched. */
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     private val _records = MutableStateFlow(read())
     val records: StateFlow<List<FileRecord>> = _records.asStateFlow()
 
@@ -74,10 +87,22 @@ class FileRecordStore(private val index: File) {
         write(_records.value.filterNot { it.id == id })
     }
 
-    private fun read(): List<FileRecord> = runCatching {
-        val text = JsonFile.read(index) ?: return@runCatching emptyList()
-        json.decodeFromString(ListSerializer(FileRecord.serializer()), text)
-    }.getOrDefault(emptyList()).sortedByDescending { it.createdAt }
+    private fun read(): List<FileRecord> {
+        val loaded = when (val stored = JsonFile.load(index)) {
+            is StoredText.Ok -> runCatching {
+                json.decodeFromString(ListSerializer(FileRecord.serializer()), stored.text)
+            }.getOrElse {
+                _damaged.value = DamagedData.report("الملفات", index)
+                emptyList()
+            }
+            is StoredText.Damaged -> {
+                _damaged.value = DamagedData.report("الملفات", index)
+                emptyList()
+            }
+            StoredText.Missing -> emptyList()
+        }
+        return loaded.sortedByDescending { it.createdAt }
+    }
 
     private fun write(list: List<FileRecord>) {
         val ordered = list.sortedByDescending { it.createdAt }

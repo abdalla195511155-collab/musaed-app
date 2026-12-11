@@ -51,14 +51,35 @@ class AddOnStore(context: Context) {
     private val file = File(context.applicationContext.filesDir, "addons.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /**
+     * Set when the index on disk could not be read. The screen shows this instead of an empty
+     * list, because "your data is damaged" and "you have no data" are not the same thing.
+     */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    /** The banner was read and closed. The kept copy of the damaged file is not touched. */
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     private val _addOns = MutableStateFlow(read())
     val addOns: StateFlow<List<AddOn>> = _addOns.asStateFlow()
 
-    private fun read(): List<AddOn> = runCatching {
-        val text = JsonFile.read(file)
-        if (text == null) emptyList() else
-        json.decodeFromString(ListSerializer(AddOn.serializer()), text)
-    }.getOrDefault(emptyList())
+    private fun read(): List<AddOn> = (when (val stored = JsonFile.load(file)) {
+        is StoredText.Ok -> runCatching {
+            json.decodeFromString(ListSerializer(AddOn.serializer()), stored.text)
+        }.getOrElse {
+            _damaged.value = DamagedData.report("الإضافات", file)
+            emptyList()
+        }
+        is StoredText.Damaged -> {
+            _damaged.value = DamagedData.report("الإضافات", file)
+            emptyList()
+        }
+        StoredText.Missing -> emptyList()
+    })
         // The badge is derived from the app's own list on every read, so an add-on cannot carry
         // a trusted label in its own JSON file any more than it could in its manifest.
         .map { it.copy(verified = TrustPolicy.isVerified(it.source)) }
