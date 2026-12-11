@@ -21,15 +21,35 @@ def collect(patterns):
     return suites
 
 
+def authored_tests(source_dir):
+    """How many @Test methods the sources declare, so a skipped class cannot hide."""
+    count = 0
+    for path in glob.glob(os.path.join(source_dir, "**", "*.kt"), recursive=True):
+        with open(path, errors="ignore") as handle:
+            for line in handle:
+                if line.strip().startswith("@Test"):
+                    count += 1
+    return count
+
+
 def main():
-    label = sys.argv[1] if len(sys.argv) > 1 else "tests"
-    patterns = sys.argv[2:] or ["**/TEST-*.xml"]
+    args = sys.argv[1:]
+    source_dir = None
+    if "--guard-sources" in args:
+        index = args.index("--guard-sources")
+        source_dir = args[index + 1]
+        args = args[:index] + args[index + 2:]
+    label = args[0] if args else "tests"
+    patterns = args[1:] or ["**/TEST-*.xml"]
     suites = collect(patterns)
 
     out = sys.stdout
     out.write(f"## {label}\n\n")
     if not suites:
         out.write("_No test results were produced._\n")
+        if source_dir:
+            out.write(f"\n❌ The sources declare {authored_tests(source_dir)} tests and none ran.\n")
+            sys.exit(1)
         return
 
     total = failures = errors = skipped = 0
@@ -51,8 +71,21 @@ def main():
             cases.append(case)
 
     status = "✅ all green" if failures + errors == 0 else "❌ failing"
-    out.write(f"**{status}** — {total} tests, {failures} failures, {errors} errors, {skipped} skipped "
+    out.write(f"**{status}** — {total} tests executed, {failures} failures, {errors} errors, {skipped} skipped "
               f"across {len(rows)} suites.\n\n")
+
+    guard_failed = False
+    if source_dir:
+        authored = authored_tests(source_dir)
+        out.write(f"**Executed vs authored:** {total} executed, {authored} declared with @Test in "
+                  f"`{source_dir}`.\n\n")
+        if total < authored:
+            guard_failed = True
+            out.write(f"❌ {authored - total} declared test(s) did not run. Selection has drifted: "
+                      "a test class is compiled and silently skipped.\n\n")
+        executed_classes = sorted({case.get("classname", "").split(".")[-1] for case in cases})
+        out.write("<details><summary>Executed classes (" + str(len(executed_classes)) + ")</summary>\n\n")
+        out.write(", ".join(executed_classes) + "\n\n</details>\n\n")
 
     out.write("| Suite | Tests | Failed | Errors | Skipped | Time (s) |\n")
     out.write("| --- | ---: | ---: | ---: | ---: | ---: |\n")
@@ -82,6 +115,9 @@ def main():
             out.write(f"- `{case.get('classname','').split('.')[-1]}.{case.get('name','')}` — {first[:300]}\n")
         if len(bad) > LIMIT:
             out.write(f"- and {len(bad) - LIMIT} more\n")
+
+    if guard_failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
