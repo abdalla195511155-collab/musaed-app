@@ -21,10 +21,11 @@ plan and the code differ, the code is listed at the bottom.
 | 5. Show exactly what would be installed | `ui/extensions/ExtensionImportScreen.kt` |
 | 6. Explicit approval | the install button, and a switch per sensitive capability |
 | 7. It appears in the library | `ExtensionStore`, `ui/extensions/ExtensionLibraryScreen.kt` |
-| 8. Run it | not in this slice: the component is stored, listed and manageable, and its tools are not yet exposed to the model |
+| 8. Run it | `ExtensionGateway`, `HttpToolRunner`: a plugin's declared tools are callable from the chat |
 | 9. Update, roll back, disable, uninstall | `ExtensionStore`, `ExtensionLibraryScreen` |
 
-Steps 1 to 7 and 9 are done. Step 8 is the next slice, and the PR says so rather than pretending.
+All nine steps are in place for the component types the app can run. What is not supported is
+listed at the bottom rather than implied.
 
 ## What a repository can be
 
@@ -99,12 +100,32 @@ The component's files never go into `SharedPreferences`, so an uninstall deletes
 its record and cannot take an app setting with it. The previous two versions are kept, which is
 what a rollback without a network call needs.
 
+## Running a component's tools
+
+A plugin declares its tools in the manifest: name, description, sensitivity, and an HTTP request
+template (`method`, `path` with `{arg}` placeholders, `headers`, `body`) plus the response fields
+to keep. The app builds and sends that request itself. The component still never executes.
+
+- **One way in.** The gateway exposes each tool as `<component>__<tool>`, the same namespaced
+  shape a connector uses, so the approval sheet, the per-tool policy and the audit log are the
+  existing ones. There is no second path to a tool call.
+- **Enable/disable is the whole switch.** A disabled component's tools are not in the list the
+  model is given, so it cannot call them.
+- **Three checks before a request leaves the device:** the host is one the user granted
+  (`net.host:`), every `${secret.name}` the tool needs exists, and every `{arg}` is present. A
+  missing one is an error the model is told about, not a request with a blank in it.
+- **A declared sensitivity is a claim.** `read` does not stop the question: a tool whose name
+  looks like a write still asks, exactly as a connector's `readOnlyHint` does.
+- **Secrets** live in the same Keystore-encrypted settings blob as the API keys, are entered once
+  in the component's screen, and are never shown again or written to a log.
+
 ## What this slice does not do
 
-- **The model cannot call a component's tools yet.** Step 8 is the next slice. The import, review,
-  store, library and trust work stand on their own; the tool gateway is not half-wired.
 - `openapi.yaml` is refused: the app has no YAML parser, so only `openapi.json` is read.
 - `type: code` with `runtime: wasm` is refused. There is no wasm runtime in the app.
 - No signature verification. Integrity is the SHA-256 the app computes itself, compared with the
   manifest when the manifest declares one.
 - A repository tree GitHub marks as truncated is refused rather than imported half-read.
+- A plugin tool runs only against the single endpoint its manifest declared; there is no
+  multi-step workflow engine and no wasm runtime, so `type: workflow` and `type: code` are
+  refused at import.
