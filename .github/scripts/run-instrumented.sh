@@ -74,10 +74,16 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
 # A workbook in the device's Downloads, so the live test can attach a real file through the
 # system picker instead of pretending one is already there.
-for f in gl-september-2026.xlsx statement-september-2026.pdf statement-august-september-2026.pdf; do
-  adb push "app/src/androidTest/assets/$f" "/sdcard/Download/$f" >/dev/null 2>&1 || true
+# The names the files keep in the repository are descriptive, but the picker's rows are one line
+# and this screen ellipsises a long name, so a test that looks for the name cannot find it. They are
+# pushed under short names the picker always shows in full; the contents, and therefore what the
+# app reads, are unchanged.
+for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf; do
+  src="app/src/androidTest/assets/${pair%%:*}"
+  dst="${pair##*:}"
+  adb push "$src" "/sdcard/Download/$dst" >/dev/null 2>&1 || true
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-    -d "file:///sdcard/Download/$f" >/dev/null 2>&1 || true
+    -d "file:///sdcard/Download/$dst" >/dev/null 2>&1 || true
 done
 echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
 

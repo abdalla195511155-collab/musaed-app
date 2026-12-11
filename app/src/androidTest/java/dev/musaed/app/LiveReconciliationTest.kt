@@ -170,9 +170,9 @@ class LiveReconciliationTest : AppUiTest() {
         // multi-select needs a long press and this path is the same one a person takes.
         step("attach the three files")
         val artifactsBefore = artifactCount()
-        attachFromDownloads("gl-september-2026.xlsx", 1)
-        attachFromDownloads("statement-september-2026.pdf", 2)
-        attachFromDownloads("statement-august-september-2026.pdf", 3)
+        attachFromDownloads("gl.xlsx", 1)
+        attachFromDownloads("sep.pdf", 2)
+        attachFromDownloads("aug.pdf", 3)
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
         step("send the turn")
