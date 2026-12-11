@@ -710,7 +710,8 @@ class ChatRepository(
     fun buildSystemPrompt(
         userText: String = "",
         mentionedSkill: String? = null,
-        selectedSkill: SelectedSkill? = null
+        /** Defaults to the skill in play for the open conversation, which is what a turn uses. */
+        selectedSkill: SelectedSkill? = _selected.value
     ): String {
         val base = settings.settings.value.systemPrompt.ifBlank { DEFAULT_SYSTEM_PROMPT }
         // The rule is added after the base prompt and cannot be edited away from the UI.
