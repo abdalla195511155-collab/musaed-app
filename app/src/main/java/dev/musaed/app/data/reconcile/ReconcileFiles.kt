@@ -19,6 +19,10 @@ object ReconcileFiles {
     /** What the run produced: the text to hand back, and whether it is a refusal. */
     data class Outcome(val text: String, val failed: Boolean)
 
+    /** One document of the statement side: its name, its bytes, and the type the app detected. */
+    data class BankFile(val name: String, val bytes: ByteArray, val type: String?)
+
+    /** One statement against a ledger. A single-file call reads exactly as it always did. */
     fun run(
         bankName: String,
         bankBytes: ByteArray,
@@ -27,17 +31,44 @@ object ReconcileFiles {
         ledgerBytes: ByteArray,
         ledgerType: String?,
         windowDays: Int
+    ): Outcome = run(
+        banks = listOf(BankFile(bankName, bankBytes, bankType)),
+        ledgerName = ledgerName,
+        ledgerBytes = ledgerBytes,
+        ledgerType = ledgerType,
+        windowDays = windowDays
+    )
+
+    /**
+     * The statement side may be more than one document: a busy month does not fit in one statement,
+     * and the bank prints the next chunk with the movements it already printed in it. They are
+     * merged on the running balance before anything is matched, and the merge is reported.
+     */
+    fun run(
+        banks: List<BankFile>,
+        ledgerName: String,
+        ledgerBytes: ByteArray,
+        ledgerType: String?,
+        windowDays: Int
     ): Outcome {
         val window = windowDays.coerceIn(0, MAX_WINDOW_DAYS)
-
-        val statementExtraction = TextExtraction.extract(bankBytes, bankType, bankName)
-        if (!statementExtraction.isUsable) {
-            return Outcome(
-                "The statement \"$bankName\" could not be read: " +
-                    (statementExtraction.reason ?: "nothing came out of it") + ".",
-                true
-            )
+        if (banks.isEmpty()) {
+            return Outcome("No statement file was named, so there is nothing to match.", true)
         }
+
+        val tables = ArrayList<StatementTable>(banks.size)
+        for (bank in banks) {
+            val extraction = TextExtraction.extract(bank.bytes, bank.type, bank.name)
+            if (!extraction.isUsable) {
+                return Outcome(
+                    "The statement \"${bank.name}\" could not be read: " +
+                        (extraction.reason ?: "nothing came out of it") + ".",
+                    true
+                )
+            }
+            tables += StatementTableBuilder.build(extraction)
+        }
+
         val ledgerExtraction = TextExtraction.extract(ledgerBytes, ledgerType, ledgerName)
         if (!ledgerExtraction.isUsable) {
             return Outcome(
@@ -47,7 +78,9 @@ object ReconcileFiles {
             )
         }
 
-        val statement = StatementTableBuilder.build(statementExtraction)
+        val merged = StatementMerge.merge(tables)
+        val statement = merged.table
+        val bankName = banks.joinToString(" + ") { it.name }
         val ledger = LedgerTableBuilder.build(ledgerExtraction)
 
         if (statement.rows.isEmpty()) {
@@ -79,7 +112,7 @@ object ReconcileFiles {
 
         val result = Reconciler.match(statement, ledger, window)
         return Outcome(
-            ReconcileReport.text(bankName, statement, ledgerName, ledger, result),
+            ReconcileReport.text(bankName, statement, ledgerName, ledger, result, merge = merged.report),
             false
         )
     }

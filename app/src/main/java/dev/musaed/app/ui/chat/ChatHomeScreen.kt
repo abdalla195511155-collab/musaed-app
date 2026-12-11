@@ -99,6 +99,7 @@ fun ChatHomeScreen(
 ) {
     val messages by viewModel.messages.collectAsState()
     val status by viewModel.status.collectAsState()
+    val progress by viewModel.progress.collectAsState()
     val input by viewModel.input.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val pending by viewModel.pending.collectAsState()
@@ -207,6 +208,8 @@ fun ChatHomeScreen(
                     modifier = Modifier.padding(horizontal = 18.dp)
                 )
             }
+
+            TurnStepsPanel(progress = progress)
 
             StatusLine(status = status)
 

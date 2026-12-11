@@ -37,6 +37,14 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
+      # Chaquopy builds the app's Python packages at build time with a Python of the same minor
+      # version, so this step is what makes the build reproducible instead of depending on
+      # whichever python3 the runner image happens to ship.
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -46,6 +54,9 @@ jobs:
         run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build debug APK
+        # Also always: the APK is how the app's size is measured, and the Python runtime is the
+        # first change that adds tens of megabytes to it. A red unit test must not hide the number.
+        if: always()
         run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Job summary
@@ -75,6 +86,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload debug APK
+        # Always: the APK is also how the app's size is measured, and a red unit test should not
+        # hide the artifact that says how much Python added to it. The job still fails, so nothing
+        # is green because of this.
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: musaed-debug-apk-${{ github.sha }}

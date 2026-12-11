@@ -8,6 +8,9 @@ import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionSkills
+import dev.musaed.app.data.python.CodeRunner
+import dev.musaed.app.data.python.PythonRuntime
+import dev.musaed.app.data.python.PythonTool
 import dev.musaed.app.data.reconcile.ReconcileTool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,7 +55,15 @@ class ChatRepository(
     /** Where a file the model writes lands, so it shows up in the Files screen. */
     private val artifacts: ArtifactStore = ArtifactStore(context),
     /** The files the user brought in, which is where reconcile_files reads its two sides from. */
-    private val fileRecords: FileRecordStore = FileRecordStore(context)
+    private val fileRecords: FileRecordStore = FileRecordStore(context),
+    /** How many times the model may be asked in one turn before it is asked to wrap up. */
+    private val maxToolRounds: Int = MAX_TOOL_ROUNDS,
+    /** How long a turn may run before it is asked to wrap up. Not a kill switch: see [send]. */
+    private val turnBudgetMs: Long = TURN_BUDGET_MS,
+    /** The clock the budget is measured on, so a test can compress three minutes into a millisecond. */
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** The Python behind run_python. A test passes a fake so no interpreter is needed. */
+    private val codeRunner: CodeRunner = PythonRuntime(context)
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -78,6 +89,16 @@ class ChatRepository(
     private val _approval = MutableStateFlow<ToolApproval?>(null)
     val approval: StateFlow<ToolApproval?> = _approval.asStateFlow()
     private var approvalGate: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    /**
+     * The steps of the turn in flight, or the settled list of the last one.
+     *
+     * The chat draws this as the progress panel: what the model said it was going to do, then one
+     * row per tool the turn actually ran, with the first line of what each one answered. It is state
+     * rather than a transcript entry because it is replaced as the turn moves, not appended to.
+     */
+    private val _progress = MutableStateFlow(TurnProgress())
+    val progress: StateFlow<TurnProgress> = _progress.asStateFlow()
 
     /** The skill in play for the open conversation, mirrored from the conversation it is stored on. */
     private val _selected = MutableStateFlow<SelectedSkill?>(null)
@@ -335,6 +356,7 @@ class ChatRepository(
         client.cancelActive()
         setMessages(_messages.value.map { if (it.streaming) it.copy(streaming = false) else it })
         if (_status.value !is ChatStatus.Failed) _status.value = ChatStatus.Idle
+        settle("وقفت الدور")
     }
 
     suspend fun send(text: String, attachments: List<Attachment> = emptyList()) {
@@ -393,19 +415,28 @@ class ChatRepository(
             // where the list is built, not only where the call is made.
             ToolBridge.offered(found, settings.settings.value.toolPolicies)
         } + ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
-            (
-                SkillFiles.SERVER to listOf(
-                    SkillFiles.declaration,
-                    ArtifactWriter.declaration,
-                    ReconcileTool.declaration
-                )
-                )
+            // The app's own tools are offered through the same block list as a connector's: a tool
+            // the user blocked is not offered at all, whichever side it comes from.
+            ToolBridge.offered(
+                mapOf(
+                    SkillFiles.SERVER to listOf(
+                        SkillFiles.declaration,
+                        ArtifactWriter.declaration,
+                        ReconcileTool.declaration,
+                        PlanSteps.declaration,
+                        PythonTool.declaration
+                    )
+                ),
+                settings.settings.value.toolPolicies
+            )
 
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
         val attempts = mutableListOf<Pair<String, String>>()
 
-        val turnDeadline = System.currentTimeMillis() + TURN_BUDGET_MS
+        val turnStarted = clock()
+        val turnDeadline = turnStarted + turnBudgetMs
+        _progress.value = TurnProgress(running = true, startedAt = turnStarted)
 
         try {
             for ((index, key) in keys.withIndex()) {
@@ -416,20 +447,27 @@ class ChatRepository(
 
                 try {
                     var round = 0
+                    // The ceiling and the budget end the tool work, not the turn. When either is
+                    // reached the model is asked once more with no tools offered, so it answers
+                    // with what it has and the run ends with a result instead of dying mid-step.
+                    var closing = false
                     while (true) {
-                        if (System.currentTimeMillis() > turnDeadline) {
-                            updateMessage(assistantForRound) {
-                                it.copy(streaming = false, error = "الدور خد وقت أطول من المسموح (٥ دقايق).")
+                        if (!closing) {
+                            val overBudget = clock() > turnDeadline
+                            if (round >= maxToolRounds || overBudget) {
+                                closing = true
+                                noteStop(
+                                    if (overBudget) "وقفت عند وقت الدور (${turnBudgetMs / 60_000} دقيقة)"
+                                    else "وقفت عند حد $maxToolRounds جولة أدوات"
+                                )
                             }
-                            _status.value = ChatStatus.Failed("الدور خد وقت أطول من المسموح (٥ دقايق).")
-                            return
                         }
                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
                         val history = _messages.value.filter {
                             it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
                         }
 
-                        client.stream(key, systemPrompt, history, tools).collect { event ->
+                        client.stream(key, systemPrompt, history, if (closing) emptyMap() else tools).collect { event ->
                             when (event) {
                                 is StreamEvent.Delta -> {
                                     textFromThisKey += event.text.length
@@ -443,7 +481,7 @@ class ChatRepository(
                             }
                         }
 
-                        if (toolUses.isEmpty()) {
+                        if (toolUses.isEmpty() || closing) {
                             val answer = _messages.value.firstOrNull { it.id == assistantForRound }?.content.orEmpty()
                             val promptChars = history.sumOf { it.content.length + it.toolCalls.sumOf { call -> call.argumentsJson.length } }
                             val inTokens = (promptChars / 4.0).toInt()
@@ -461,6 +499,7 @@ class ChatRepository(
                             settings.recordSpend(cost)
                             settings.markKeyHealth(key.id, "ok")
                             _status.value = ChatStatus.Idle
+                            settle()
                             return
                         }
 
@@ -475,14 +514,41 @@ class ChatRepository(
 
                         toolUses.forEach { use ->
                             _status.value = ChatStatus.RunningTool(use.name)
+                            // A row for this call is on the panel before it starts, so a step that
+                            // takes a minute is visible as a step, not as silence.
+                            val opening = if (TurnSteps.isPlanCall(use.name)) null else
+                                TurnSteps.begin(
+                                    _progress.value.steps,
+                                    TurnSteps.label(use.name, use.argumentsJson),
+                                    clock()
+                                )
+                            if (opening != null) {
+                                _progress.value = _progress.value.copy(
+                                    steps = opening.first,
+                                    toolCalls = _progress.value.toolCalls + 1
+                                )
+                            }
                             val startedAt = System.currentTimeMillis()
                             val result = runTool(use, tools)
+                            opening?.let { (_, step) ->
+                                _progress.value = _progress.value.copy(
+                                    steps = TurnSteps.finish(
+                                        _progress.value.steps,
+                                        step.id,
+                                        !result.isError,
+                                        result.text,
+                                        clock()
+                                    )
+                                )
+                            }
                             val parsed = ToolBridge.parseCall(use.name, use.argumentsJson)
                             audit.record(
                                 ToolCallEntry(
                                     connector = parsed?.server ?: use.name.substringBefore("__"),
                                     tool = parsed?.tool ?: use.name,
-                                    argumentsJson = use.argumentsJson.take(4000),
+                                    argumentsJson = use.argumentsJson.take(
+                                        if (parsed?.tool == PythonTool.TOOL) 20_000 else 4000
+                                    ),
                                     result = result.text.take(2000),
                                     isError = result.isError,
                                     decision = if (result.text.contains("declined")) "deny" else "allow",
@@ -499,16 +565,7 @@ class ChatRepository(
                         }
 
                         round += 1
-                        if (round >= MAX_TOOL_ROUNDS) {
-                            setMessages(
-                                _messages.value + ChatMessage(
-                                    role = ChatMessage.Role.SYSTEM,
-                                    content = "وقفت بعد $MAX_TOOL_ROUNDS جولة أدوات عشان ميفضلش يلف. ابعت تاني لو محتاج تكمل."
-                                )
-                            )
-                            _status.value = ChatStatus.Idle
-                            return
-                        }
+                        _progress.value = _progress.value.copy(rounds = round)
 
                         assistantForRound = java.util.UUID.randomUUID().toString()
                         setMessages(
@@ -575,17 +632,20 @@ class ChatRepository(
 
                     updateMessage(assistantForRound) { it.copy(streaming = false, error = reason) }
                     _status.value = ChatStatus.Failed(reason)
+                    settle()
                     return
                 } catch (t: Throwable) {
                     if (t is kotlinx.coroutines.CancellationException) {
                         updateMessage(assistantForRound) { it.copy(streaming = false) }
                         _status.value = ChatStatus.Idle
+                        settle()
                         return
                     }
                     val message = t.message ?: t.javaClass.simpleName
                     lastError = message
                     updateMessage(assistantForRound) { it.copy(streaming = false, error = message) }
                     _status.value = ChatStatus.Failed(message)
+                    settle()
                     return
                 }
             }
@@ -595,6 +655,7 @@ class ChatRepository(
                 it.copy(streaming = false, error = summary, servedBy = null)
             }
             _status.value = ChatStatus.Failed(summary)
+            settle()
         } finally {
             persist()
         }
@@ -644,7 +705,9 @@ class ChatRepository(
                 tool = call.tool,
                 argumentsJson = use.argumentsJson,
                 policyKey = key,
-                changeNote = ToolBridge.changeNote(tool)
+                changeNote = if (call.tool == PythonTool.TOOL) PythonTool.CHANGE_NOTE
+                else ToolBridge.changeNote(tool),
+                code = if (call.tool == PythonTool.TOOL) ApprovalPreview.code(use.argumentsJson) else ""
             )
             val allowed = try {
                 kotlinx.coroutines.withTimeoutOrNull(APPROVAL_TIMEOUT_MS) { gate.await() }
@@ -665,11 +728,36 @@ class ChatRepository(
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
+            // The plan is the model's own task list: it is applied to the panel and answered in
+            // words, and it never reaches the network.
+            if (call.tool == PlanSteps.TOOL) {
+                val items = PlanSteps.parse(call.arguments.toString())
+                    ?: return McpToolResult(
+                        "plan_steps needs a steps array, each step with a title and a status.",
+                        true
+                    )
+                _progress.value = _progress.value.copy(
+                    steps = TurnSteps.applyPlan(_progress.value.steps, PlanSteps.toSteps(items), clock())
+                )
+                return McpToolResult(PlanSteps.report(items), false)
+            }
             if (call.tool == ArtifactWriter.TOOL) {
                 return ArtifactWriter.run(artifacts, _currentId.value, call.arguments.toString())
             }
             if (call.tool == ReconcileTool.TOOL) {
                 return ReconcileTool.run(fileRecords, call.arguments.toString())
+            }
+            // Code execution runs on the phone, in the conversation's own run folder: the files
+            // are mounted, the output is capped, and what the script writes lands in Files.
+            if (call.tool == PythonTool.TOOL) {
+                return PythonTool.run(
+                    files = fileRecords,
+                    artifacts = artifacts,
+                    conversationId = _currentId.value,
+                    argumentsJson = call.arguments.toString(),
+                    runner = codeRunner,
+                    root = File(appContext.filesDir, "python")
+                )
             }
             return skills.readSkillFileTool(call.tool, call.arguments.toString())
         }
@@ -876,6 +964,44 @@ class ChatRepository(
     }
 
     /**
+     * Says on screen, and in the panel, that the turn is being wrapped up and why.
+     *
+     * This is the visible half of the ceiling: a run that hits the round ceiling or the time budget
+     * used to end with nothing but a system line after the fact, and a run that hit the old five
+     * minute budget was cut off with an error even though every step it had taken had worked.
+     */
+    private fun noteStop(reason: String) {
+        _progress.value = _progress.value.copy(stoppedBy = reason)
+        setMessages(
+            _messages.value + ChatMessage(
+                role = ChatMessage.Role.SYSTEM,
+                content = "$reason. بطلب من الموديل يقفل باللي معاه بدل ما الدور يتقطع في النص."
+            )
+        )
+    }
+
+    /** Settles the panel: no step keeps a spinner once the turn is over. */
+    private fun settle(note: String = "") {
+        val current = _progress.value
+        if (!current.running) return
+        val now = clock()
+        val stopped = if (note.isBlank()) current.stoppedBy else note
+        val settled = current.copy(
+            running = false,
+            endedAt = now,
+            stoppedBy = stopped,
+            steps = current.steps.map { step ->
+                if (step.status == StepStatus.RUNNING) {
+                    step.copy(status = StepStatus.DONE, endedAt = now)
+                } else {
+                    step
+                }
+            }
+        )
+        _progress.value = settled.copy(summary = TurnSteps.summary(settled, now))
+    }
+
+    /**
      * Encoding is cheap and stays on the caller's thread so the snapshot is taken now; the write
      * itself goes to one background thread. A whole transcript is too much to touch on the main
      * thread every time a message lands, and a single writer keeps the snapshots in order.
@@ -888,11 +1014,24 @@ class ChatRepository(
     }
 
     private companion object {
-        /** Guard against a model that keeps calling tools forever. */
-        const val MAX_TOOL_ROUNDS = 6
+        /**
+         * How many times the model may be asked in one turn.
+         *
+         * It was six, and a real reconciliation does not fit in six: the run this loop was measured
+         * against took twelve command executions. The number is a guard against a model that loops
+         * forever, not a guess at how much work a job needs, so it is high enough for the work and
+         * the honest end of it is visible: reaching the ceiling asks the model to close out.
+         */
+        const val MAX_TOOL_ROUNDS = 40
 
-        /** One turn, including every tool round, gets five minutes and then stops with a reason. */
-        const val TURN_BUDGET_MS = 5 * 60 * 1000L
+        /**
+         * How long one turn may run. Past this the tools stop and the model is asked to wrap up.
+         *
+         * It was five minutes, which killed the turn outright: a real run of twelve steps over three
+         * minutes and change left no room for a slower provider or a bigger statement. Twenty minutes
+         * is longer than any run observed and still bounded.
+         */
+        const val TURN_BUDGET_MS = 20 * 60 * 1000L
 
         /** How long a 429 keeps a key out of the front of the queue. */
         const val RATE_LIMIT_COOLDOWN_MS = 60 * 1000L
@@ -941,5 +1080,7 @@ data class ToolApproval(
     val argumentsJson: String,
     val policyKey: String = "",
     /** What this call may change, in one honest line. Never a promise about the server's behaviour. */
-    val changeNote: String = ""
+    val changeNote: String = "",
+    /** The code a run_python call would execute, so the card can show it before the user agrees. */
+    val code: String = ""
 )
