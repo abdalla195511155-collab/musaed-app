@@ -1,7 +1,12 @@
 package dev.musaed.app
 
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,10 +56,17 @@ class SettingsTest : AppUiTest() {
         tap("حفظ التعليمات")
         assertEquals("ردود قصيرة بالعربي", Graph.settings.settings.value.systemPrompt)
 
-        // The GitHub token field sits right below it, and its save button says only "حفظ".
-        scrollToText("تعليمات النظام")
-        typeIntoField(1, "ghp_instrumented_token")
-        tapExact("حفظ")
+        // The GitHub token field sits right below it, in a row with its own "حفظ" button.
+        // Indexes are the wrong tool on this screen: it is a LazyColumn, so which fields are
+        // composed depends on where it is scrolled, and typeIntoField(1) typed into whichever
+        // field happened to be second. Anchor on the row instead: the field whose sibling is the
+        // save button, and the save button whose sibling is a field. tapExact("حفظ") alone could
+        // not work, because the row is a separate list item and was not composed until scrolled to.
+        scrollToText("توكن GitHub")
+        val tokenField = compose.onNode(hasSetTextAction() and hasAnySibling(hasText("حفظ")))
+        tokenField.performTextClearance()
+        tokenField.performTextInput("ghp_instrumented_token")
+        compose.onNode(hasText("حفظ") and hasAnySibling(hasSetTextAction())).performClick()
         assertEquals("ghp_instrumented_token", Graph.settings.settings.value.githubToken)
 
         // The diagnostics report is built and then shown, with a copy action.
