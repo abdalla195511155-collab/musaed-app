@@ -3,17 +3,26 @@
 The rules this repository is run by. They are short on purpose, so they can be checked rather than
 argued about.
 
-## One gate
+## One gate, and one release condition
 
-Nothing merges to `main` unless CI is green on both suites:
+Two things are being decided, and they are not the same decision.
 
-- `Android build and tests` (`.github/workflows/android.yml`): the JVM unit suite and a debug APK.
-- `Android emulator UI tests` (`.github/workflows/emulator.yml`): the instrumented suite on a real
-  emulator.
+**The merge gate.** Nothing merges to `main` unless `Android build and tests`
+(`.github/workflows/android.yml`) is green on that commit: the JVM unit suite and a debug APK. It
+runs on every pull request, and it is mandatory. It is never relaxed to make a night go faster.
 
-A green fast job is not a merge. A red emulator run is not "probably the runner" unless the log
-proves it: no `Starting N tests` line means the suite never ran, and that is a gate failure to fix,
-not a result to explain away.
+**The release condition.** Nothing is built for release, released, or handed to the owner unless
+`Android emulator UI tests` (`.github/workflows/emulator.yml`) is green on that exact `main`
+commit. That suite runs on `main` and on manual dispatch, not on every pull request, and this is a
+deliberate trade: three shards of up to an hour per branch filled the queue and delayed the fast
+gate that guards every merge. A UI break can therefore land on `main`. It then blocks the release,
+which is the right order when nothing is shipping overnight.
+
+This is a release condition and not a schedule choice. "The emulator does not gate PRs" must never
+become "the emulator does not matter": a commit whose emulator run is red, missing, or never
+produced a `Starting N tests` line is not released, however green its fast job was. A red emulator
+run is not "probably the runner" unless the log proves it: no `Starting N tests` line means the
+suite never ran, and that is a failure to fix, not a result to explain away.
 
 ## Order of work
 

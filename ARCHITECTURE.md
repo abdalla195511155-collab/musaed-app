@@ -74,9 +74,14 @@ two connectors can both expose `search`.
 
 ## Tests
 
-70 JVM unit tests, no Android framework needed for the ones that matter: MCP payload parsing, tool
+The JVM suite needs no Android framework for the ones that matter: MCP payload parsing, tool
 policy, wire bodies for both providers, markdown parsing, attachment parsing, add-on manifests,
 settings serialisation, error text, diagnostics, cross-provider number comparison.
+
+The count is not written here on purpose. It said 70 for a long time while the suite grew past
+four hundred, which made this the one paragraph in the repository that was simply wrong. The fast
+gate prints the number it executed on every run, and the emulator verdict compares executed tests
+against the tests the sources declare, so the number lives where it is measured.
 
 ## Deliberately absent
 
