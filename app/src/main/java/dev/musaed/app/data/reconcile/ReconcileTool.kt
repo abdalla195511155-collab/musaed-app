@@ -6,6 +6,7 @@ import dev.musaed.app.data.FileStatus
 import dev.musaed.app.data.McpTool
 import dev.musaed.app.data.McpToolResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -37,48 +38,72 @@ object ReconcileTool {
     val declaration = McpTool(
         name = TOOL,
         description = "Reconcile a bank statement against a ledger by matching rows on amount and " +
-            "date. Both files must already be in the app's files (attached in this conversation). " +
+            "date. A month the bank printed in more than one statement goes in as `bank_files`: the " +
+            "documents are merged on the running balance first, and the repeats between them are " +
+            "dropped rather than counted twice. Every file must already be in the app's files " +
+            "(attached in this conversation). " +
             "Returns counts, opening and closing balances for each side, the difference, the " +
             "matched pairs, and both unmatched lists with the reason each row did not match, as " +
             "CSV blocks ready to pass to write_file. Matching is done here, in code: do not match " +
             "rows yourself, and do not claim a pair this tool did not return.",
         inputSchema = """{"type":"object","properties":{""" +
             """"bank_file":{"type":"string","description":"name of the statement file, as it was attached"},""" +
+            """"bank_files":{"type":"array","items":{"type":"string"},"description":"every statement """ +
+            """file of the same account when the month was printed in more than one; they are merged """ +
+            """on the running balance"},""" +
             """"ledger_file":{"type":"string","description":"name of the ledger or GL workbook"},""" +
             """"date_window_days":{"type":"integer","description":"how many days apart a pair may be, default 3"}},""" +
-            """"required":["bank_file","ledger_file"]}""",
+            """"required":["ledger_file"]}""",
         readOnly = true
     )
 
-    /** Runs the tool from the arguments the model sent, reading the two files from the app's own store. */
+    /** Runs the tool from the arguments the model sent, reading the files from the app's own store. */
     fun run(files: FileRecordStore, argumentsJson: String): McpToolResult {
-        val bankName = argument(argumentsJson, "bank_file")
+        val bankNames = bankNames(argumentsJson)
         val ledgerName = argument(argumentsJson, "ledger_file")
-        if (bankName.isNullOrBlank() || ledgerName.isNullOrBlank()) {
+        if (bankNames.isEmpty() || ledgerName.isNullOrBlank()) {
             return McpToolResult("reconcile_files needs bank_file and ledger_file.", true)
         }
         val window = argument(argumentsJson, "date_window_days")?.trim()?.toIntOrNull() ?: 3
 
-        val bankRecord = find(files, bankName)
-            ?: return McpToolResult(notFound(files, bankName), true)
+        val banks = ArrayList<ReconcileFiles.BankFile>(bankNames.size)
+        for (name in bankNames) {
+            val record = find(files, name) ?: return McpToolResult(notFound(files, name), true)
+            val bytes = bytesOf(record) ?: return McpToolResult(unreadable(record), true)
+            banks += ReconcileFiles.BankFile(record.originalName, bytes, record.mime)
+        }
+
         val ledgerRecord = find(files, ledgerName)
             ?: return McpToolResult(notFound(files, ledgerName), true)
-
-        val bankBytes = bytesOf(bankRecord)
-            ?: return McpToolResult(unreadable(bankRecord), true)
         val ledgerBytes = bytesOf(ledgerRecord)
             ?: return McpToolResult(unreadable(ledgerRecord), true)
 
         val outcome = ReconcileFiles.run(
-            bankName = bankRecord.originalName,
-            bankBytes = bankBytes,
-            bankType = bankRecord.mime,
+            banks = banks,
             ledgerName = ledgerRecord.originalName,
             ledgerBytes = ledgerBytes,
             ledgerType = ledgerRecord.mime,
             windowDays = window
         )
         return McpToolResult(outcome.text, outcome.failed)
+    }
+
+    /**
+     * The statement files the call names: `bank_files` when it lists them, otherwise `bank_file`,
+     * which may still hold several names separated by a comma or a plus sign.
+     */
+    private fun bankNames(argumentsJson: String): List<String> {
+        val listed = runCatching {
+            val root = Json.parseToJsonElement(argumentsJson) as? JsonObject
+            (root?.get("bank_files") as? JsonArray)?.mapNotNull { element ->
+                (element as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+        if (!listed.isNullOrEmpty()) return listed
+        val single = argument(argumentsJson, "bank_file").orEmpty()
+        return single.split(",", "+")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
     }
 
     /** The attached file a name points at: the exact name first, then a unique part of it. */

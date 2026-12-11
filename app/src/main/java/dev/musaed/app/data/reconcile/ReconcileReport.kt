@@ -23,7 +23,8 @@ object ReconcileReport {
         ledgerName: String,
         ledger: LedgerTable,
         result: Reconciliation,
-        maxChars: Int = MAX_CHARS
+        maxChars: Int = MAX_CHARS,
+        merge: StatementMerge.Report? = null
     ): String {
         val out = StringBuilder()
         out.append("reconcile_files: statement \"").append(bankName)
@@ -55,6 +56,18 @@ object ReconcileReport {
         if (statement.headerLinesDropped > 0) {
             out.append("  ").append(statement.headerLinesDropped)
                 .append(" repeated column-label line(s) dropped while reading the pages\n")
+        }
+        if (merge != null && merge.joined) {
+            // A month split across two documents is only one month if the join can be proved, so
+            // what the merge did is stated next to the rows it produced.
+            out.append("  joined from ").append(merge.documents).append(" documents: ")
+                .append(merge.rowsRead).append(" rows read, ")
+                .append(merge.repeatsDropped).append(" repeated row(s) dropped, ")
+                .append(merge.rows).append(" movements")
+            if (!merge.sameAccount) {
+                out.append(" (the documents print different account numbers)")
+            }
+            out.append('\n')
         }
 
         out.append("ledger: ").append(ledger.rows.size).append(" posting(s)\n")
