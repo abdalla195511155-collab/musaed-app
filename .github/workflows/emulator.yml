@@ -118,7 +118,11 @@ jobs:
           target: default
           arch: x86_64
           force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Boot cold. Restoring the cached snapshot makes sys.boot_completed answer "1" before
+          # the framework services exist, and the runner's own unlock (adb shell input keyevent)
+          # then dies on "No service published for: input" -- which fails the step before a single
+          # test runs. That is the emulator startup failure that kept this suite red.
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash .github/scripts/run-instrumented.sh
 

@@ -1,14 +1,9 @@
 package dev.musaed.app
 
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onRoot
 import dev.musaed.app.data.AddOn
 import dev.musaed.app.data.AddOnKind
 import dev.musaed.app.data.AddOnSkill
 import dev.musaed.app.data.ArtifactKind
-import java.io.File
 import org.junit.Test
 
 /**
@@ -34,13 +29,6 @@ class ScreenshotTourTest : AppUiTest() {
                 skills = listOf(AddOnSkill(name = "مهارة العرض", description = "وصف", body = "نص"))
             )
         )
-    }
-
-    private fun shoot(name: String) {
-        compose.waitForIdle()
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     @Test

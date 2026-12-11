@@ -1,13 +1,7 @@
 package dev.musaed.app
 
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onRoot
 import dev.musaed.app.data.AddOn
 import dev.musaed.app.data.AddOnKind
 import dev.musaed.app.data.AddOnSkill
@@ -18,7 +12,6 @@ import dev.musaed.app.data.extensions.Hashing
 import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.PluginSkill
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -115,17 +108,6 @@ class ComposerFlowTest : AppUiTest() {
                 )
             )
         )
-    }
-
-    private fun shoot(name: String) {
-        compose.waitForIdle()
-        // A sheet is its own window, so "the root" is ambiguous while one is open: the picture
-        // has to be of the topmost root, which is what a person is looking at.
-        val roots = compose.onAllNodes(isRoot())
-        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
-        val bitmap = target.captureToImage().asAndroidBitmap()
-        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     private fun composerText(): String =

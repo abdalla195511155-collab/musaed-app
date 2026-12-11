@@ -1,10 +1,16 @@
 package dev.musaed.app
 
 import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,6 +27,7 @@ import androidx.test.espresso.Espresso
 import dev.musaed.app.data.ApiKey
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.Provider
+import java.io.File
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -226,6 +233,22 @@ abstract class AppUiTest {
     protected fun back() {
         Espresso.pressBack()
         settle()
+    }
+
+    // ---- pictures ------------------------------------------------------------------------
+
+    /**
+     * Saves a PNG of what is on screen to the device. A sheet or a dialog is a window of its own,
+     * so "the root" is ambiguous while one is open: the picture is of the topmost root, which is
+     * what a person is looking at.
+     */
+    protected fun shoot(name: String) {
+        compose.waitForIdle()
+        val roots = compose.onAllNodes(isRoot())
+        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
+        val bitmap = target.captureToImage().asAndroidBitmap()
+        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     // ---- navigation ----------------------------------------------------------------------

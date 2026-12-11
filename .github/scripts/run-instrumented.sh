@@ -9,12 +9,27 @@ SHARD_INDEX=${SHARD_INDEX:-0}
 NUM_SHARDS=${NUM_SHARDS:-1}
 
 adb wait-for-device
-for _ in $(seq 1 90); do
-  if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-    break
-  fi
+# boot_completed is not readiness: on a restored snapshot it says 1 while the framework services
+# are still coming up, and the next adb call dies on "No service published for: input". Wait for
+# the services the suite actually uses, and say plainly if they never arrive.
+READY=0
+for _ in $(seq 1 120); do
+  BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+  INPUT="$(adb shell service check input 2>/dev/null | tr -d '\r')"
+  PKG="$(adb shell service check package 2>/dev/null | tr -d '\r')"
+  case "$INPUT$PKG" in
+    *"not found"*) ;;
+    *)
+      if [ "$BOOTED" = "1" ]; then READY=1; break; fi
+      ;;
+  esac
   sleep 2
 done
+if [ "$READY" != "1" ]; then
+  echo "::error::The emulator never became ready (boot_completed=$BOOTED, input=$INPUT, package=$PKG)"
+  exit 1
+fi
+echo "emulator ready: $(adb shell service check input | tr -d '\r')"
 adb devices
 
 # A ModalBottomSheet that never settles under Espresso's idle check is usually the system
