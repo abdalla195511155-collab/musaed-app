@@ -31,6 +31,16 @@ class McpRuntime(
     private val imported: () -> List<dev.musaed.app.data.extensions.InstallRecord> = { emptyList() }
 ) {
 
+    /**
+     * The shape the app used before connectors could come from a plugin: an [AddOnStore] read
+     * directly. Kept so existing call sites (and tests) keep compiling; it is the same runtime.
+     */
+    constructor(
+        addOns: AddOnStore,
+        settings: SettingsStore,
+        imported: () -> List<dev.musaed.app.data.extensions.InstallRecord> = { emptyList() }
+    ) : this(settings = settings, addOns = { addOns.addOns.value }, imported = imported)
+
     data class Server(
         val id: String,
         val name: String,
