@@ -1,5 +1,6 @@
 package dev.musaed.app
 
+import android.util.Log
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,29 +15,41 @@ class ProjectsTest : AppUiTest() {
         seedKey()
     }
 
+    /** Names the step in logcat, so a hang says where instead of only saying it timed out. */
+    private fun step(name: String) = Log.i("MusaedUi", "step: $name")
+
     @Test
     fun createEditAndDeleteAProject() {
+        step("the empty list")
         waitForText("مفيش مشاريع لسه")
 
+        step("open the create dialog")
         tapDesc("مشروع جديد")
         waitForText("اسم المشروع")
+        step("name it")
         typeIntoDialogField(0, "مشروع الكتاب")
         tapExact("إنشاء")
 
+        step("it is in the list")
         waitForText("مشروع الكتاب")
         assertEquals(1, Graph.projects.projects.value.size)
 
+        step("open it")
         tap("مشروع الكتاب")
         waitForText("تعليمات المشروع")
+        step("write its instructions")
         typeIntoField(0, "كل الردود بالعربي")
         tapExact("حفظ")
         assertEquals("كل الردود بالعربي", Graph.projects.projects.value.first().instructions)
 
+        step("start a chat in it")
         tap("محادثة جديدة في المشروع")
         waitForText("إيه اللي في دماغك")
 
+        step("back to the list")
         back()
         waitForText("مشروع الكتاب")
+        step("delete it")
         tapDesc("حذف")
         waitForText("تحذف المشروع؟")
         tapExact("احذف")
