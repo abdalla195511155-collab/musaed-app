@@ -36,6 +36,8 @@ class SettingsTest : AppUiTest() {
         tap("حسب النظام")
         assertEquals("system", Graph.settings.settings.value.themeMode)
 
+        // The storage card is below the fold; scroll to it before reading it.
+        scrollToText("التخزين")
         assertTrue(hasText("من 5 ج.ب"))
     }
 
