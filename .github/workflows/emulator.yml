@@ -25,10 +25,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2]
-    name: UI tests shard ${{ matrix.shard }} of 3
+    name: UI tests shard ${{ matrix.shard }}
+    if: ${{ matrix.shard < fromJSON(github.event.inputs.num_shards || '3') }}
     env:
       SHARD_INDEX: ${{ matrix.shard }}
-      NUM_SHARDS: 3
+      NUM_SHARDS: ${{ github.event.inputs.num_shards || '3' }}
       TEST_CLASS: ${{ github.event.inputs.test_class }}
     steps:
       - name: Checkout
