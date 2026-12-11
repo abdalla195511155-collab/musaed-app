@@ -239,18 +239,27 @@ class OpenAiClient {
     }
 
     private fun describeHttpError(code: Int, body: String): String {
-        val detail = runCatching {
+        val error = runCatching {
             json.parseToJsonElement(body).jsonObject["error"]?.jsonObject
-                ?.get("message")?.jsonPrimitive?.content
-        }.getOrNull()?.take(160)
+        }.getOrNull()
+        val detail = runCatching { error?.get("message")?.jsonPrimitive?.content }.getOrNull()?.take(160)
+        // A 429 is two different failures: too many requests right now, or this key has no credit
+        // left. Only the body tells them apart, and the second one must not look like the first.
+        val quota = runCatching {
+            listOfNotNull(
+                error?.get("type")?.jsonPrimitive?.content,
+                error?.get("code")?.jsonPrimitive?.content
+            ).any { it.contains("quota", ignoreCase = true) || it.contains("insufficient", ignoreCase = true) }
+        }.getOrDefault(false)
 
-        val base = when (code) {
-            401 -> "Key rejected (401)"
-            402 -> "No credit on this key (402)"
-            403 -> "Access denied (403)"
-            404 -> "Model or path not found (404)"
-            429 -> "Rate limited (429)"
-            500, 502, 503, 504 -> "Provider unavailable ($code)"
+        val base = when {
+            code == 429 && quota -> "No credit left on this key (429 quota exhausted)"
+            code == 429 -> "Rate limited (429)"
+            code == 401 -> "Key rejected (401)"
+            code == 402 -> "No credit on this key (402)"
+            code == 403 -> "Access denied (403)"
+            code == 404 -> "Model or path not found (404)"
+            code in setOf(500, 502, 503, 504) -> "Provider unavailable ($code)"
             else -> "HTTP $code"
         }
         return if (detail.isNullOrBlank()) base else "$base: $detail"

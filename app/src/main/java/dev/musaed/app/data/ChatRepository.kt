@@ -519,10 +519,26 @@ class ChatRepository(
                     // A rate limit clears on its own, so the key sits out a short cooldown
                     // instead of being tried first and failing again on the next turn.
                     val rateLimited = reason.contains("429") || reason.contains("Rate limited")
-                    val cooldown = if (rateLimited) System.currentTimeMillis() + RATE_LIMIT_COOLDOWN_MS else 0L
+                    // An exhausted key is a different thing: it answers 429 with a quota body, or
+                    // 402 with no balance, and waiting a minute does not bring the credit back. It
+                    // is parked as unhealthy and skipped until it recovers, instead of cycling
+                    // back to the front of the queue every minute.
+                    val exhausted = reason.contains("No credit left on this key") ||
+                        reason.contains("No credit on this key") ||
+                        reason.contains("insufficient_quota")
+                    val now = System.currentTimeMillis()
+                    val cooldown = when {
+                        exhausted -> now + EXHAUSTED_COOLDOWN_MS
+                        rateLimited -> now + RATE_LIMIT_COOLDOWN_MS
+                        else -> 0L
+                    }
                     settings.markKeyHealth(
                         key.id,
-                        if (rejected) "rejected" else "limited",
+                        when {
+                            rejected -> "rejected"
+                            exhausted -> "exhausted"
+                            else -> "limited"
+                        },
                         reason,
                         cooldown
                     )
@@ -853,6 +869,13 @@ class ChatRepository(
 
         /** How long a 429 keeps a key out of the front of the queue. */
         const val RATE_LIMIT_COOLDOWN_MS = 60 * 1000L
+
+        /**
+         * How long a key with no credit left is parked. Long on purpose: the credit comes back when
+         * the account is topped up, not when a minute passes, and the user can clear it by editing
+         * or re-enabling the key.
+         */
+        const val EXHAUSTED_COOLDOWN_MS = 6 * 60 * 60 * 1000L
 
         /** An unanswered approval card expires rather than holding the turn open all night. */
         const val APPROVAL_TIMEOUT_MS = 10 * 60 * 1000L
