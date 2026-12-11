@@ -116,7 +116,9 @@ jobs:
       # device first: the dex2oat stall on a cold AVD is what made unrelated tests sit until the
       # per-test ceiling.
       - name: UI tests (shard ${{ matrix.shard }})
-        timeout-minutes: 40
+        # A hang should report itself in the time a person would wait, not the time a runner
+        # will tolerate. Boot plus install is about four minutes of this.
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30

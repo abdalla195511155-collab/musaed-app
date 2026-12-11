@@ -79,7 +79,7 @@ class LiveReconciliationTest : AppUiTest() {
         tap("افحص")
         waitForText("تثبيت", 240_000)
         tap("تثبيت")
-        awaitTrue(240_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        awaitTrue(150_000) { Graph.extensions.records.value.any { it.name == "finance" } }
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
         step("back to the chat")
@@ -105,7 +105,7 @@ class LiveReconciliationTest : AppUiTest() {
         tapDesc("إرسال")
 
         // 4. The answer, waited for by watching the app stop streaming. Not a sleep.
-        awaitTrue(300_000) {
+        awaitTrue(180_000) {
             val messages = Graph.chat.messages.value
             messages.isNotEmpty() &&
                 messages.none { it.streaming } &&
