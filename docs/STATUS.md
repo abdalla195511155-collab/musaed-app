@@ -31,7 +31,7 @@ describes names the pull request instead of its own squash commit, which does no
 | The Files screen says how much room the files take, and never deletes one to make room | `22179b3` | run `48883045289`, 509 tests, `StoragePressureTest`, 3 cases |
 | The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
 | An audit row's verdict comes from the decision that was taken, and says `unknown` when nothing decided | PR `#40` | run `48887990836`, 522 tests, `AuditDecisionTest`, 5 cases |
-| A connector that does not answer is named; an imported component's file is read back character for character; and the path map names only tests that start where their row starts | PR `#41` | run `PENDING` |
+| A connector that does not answer is named; an imported component's file is read back character for character; and the path map names only tests that start where their row starts | PR `#41` | run `48891476732`, 524 tests, `ToolLookupTimeoutTest`, `PluginSkillFileTest`, `ChatDamagedBannerTest`, `ComposerAttachTest` |
 
 ## The two numbers this merge was asked for
 
