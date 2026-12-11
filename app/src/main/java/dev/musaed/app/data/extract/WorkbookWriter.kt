@@ -57,6 +57,12 @@ internal object WorkbookWriter {
     private const val MIN_COLUMN_CHARS = 9
     private const val MAX_COLUMN_CHARS = 34
 
+    /** Column names that hold an amount even when every value in them happens to be whole. */
+    private val MONEY_HEADERS = listOf(
+        "amount", "debit", "credit", "balance", "total", "difference",
+        "مبلغ", "مدين", "دائن", "رصيد", "إجمالي", "فرق", "صافي"
+    )
+
     private val MONEY_TEXT = Regex("""^-?\d{1,3}(,\d{3})*(\.\d{1,2})?$|^-?\d+(\.\d{1,2})?$""")
     private val DATE_TEXT = Regex("""^\d{2}/\d{2}/\d{4}$|^\d{4}-\d{2}-\d{2}$""")
 
@@ -64,12 +70,16 @@ internal object WorkbookWriter {
      * What a column of text really holds, judged from the values themselves so the caller does not
      * have to declare it: every non-empty value has to fit, or the column stays text.
      */
-    fun inferKind(values: List<String>): Kind {
+    fun inferKind(values: List<String>, header: String = ""): Kind {
         val present = values.map { it.trim() }.filter { it.isNotEmpty() }
         if (present.isEmpty()) return Kind.TEXT
         if (present.all { DATE_TEXT.matches(it) }) return Kind.DATE
-        if (present.all { MONEY_TEXT.matches(it) }) return Kind.MONEY
-        return Kind.TEXT
+        if (!present.all { MONEY_TEXT.matches(it) }) return Kind.TEXT
+        // A column of whole numbers is only money when it says so: a page number or a count is
+        // not an amount, and "1.00" on the page column reads like a mistake.
+        if (present.any { it.contains('.') }) return Kind.MONEY
+        val moneyWord = MONEY_HEADERS.any { header.lowercase().contains(it) }
+        return if (moneyWord) Kind.MONEY else Kind.NUMBER
     }
 
     fun write(sheets: List<Sheet>): ByteArray {

@@ -178,6 +178,11 @@ class WorkbookWriterTest {
         assertEquals(WorkbookWriter.Kind.DATE, WorkbookWriter.inferKind(listOf("08/09/2026", "2026-09-10")))
         assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("حوالة فورية صادرة")))
         assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("572.00", "غير مطابق")))
+        // A count is a count: a page number formatted as money reads like a mistake.
+        assertEquals(WorkbookWriter.Kind.NUMBER, WorkbookWriter.inferKind(listOf("1", "2", "3"), "page"))
+        assertEquals(WorkbookWriter.Kind.NUMBER, WorkbookWriter.inferKind(listOf("6", "4"), "matched_count"))
+        // A whole-number amount is still money when the column says it is.
+        assertEquals(WorkbookWriter.Kind.MONEY, WorkbookWriter.inferKind(listOf("572", "100000"), "bank_amount"))
     }
 
     @Test

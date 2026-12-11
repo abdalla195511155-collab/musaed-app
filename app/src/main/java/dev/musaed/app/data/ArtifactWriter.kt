@@ -169,7 +169,10 @@ object ArtifactWriter {
             val columns = header.mapIndexed { column, label ->
                 WorkbookWriter.Column(
                     header = label.trim(),
-                    kind = WorkbookWriter.inferKind(data.map { it.getOrNull(column).orEmpty() })
+                    kind = WorkbookWriter.inferKind(
+                        data.map { it.getOrNull(column).orEmpty() },
+                        header = label
+                    )
                 )
             }
             val rows = data.map { row ->
