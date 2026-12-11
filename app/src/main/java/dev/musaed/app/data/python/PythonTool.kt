@@ -38,7 +38,7 @@ object PythonTool {
 
     const val DEFAULT_TIMEOUT_MS = 60_000L
     const val MIN_TIMEOUT_MS = 2_000L
-    const val MAX_TIMEOUT_MS = 180_000L
+    const val MAX_TIMEOUT_MS = 300_000L
     const val MAX_OUTPUT_CHARS = 20_000
     const val MAX_CODE_CHARS = 60_000
     /** How much of the conversation's files one run may copy in. */
@@ -60,7 +60,7 @@ object PythonTool {
         inputSchema = """{"type":"object","properties":{""" +
             """"code":{"type":"string","description":"the Python script to run"},""" +
             """"timeout_ms":{"type":"integer","description":"wall clock limit in milliseconds; """ +
-            """default 60000, maximum 180000"},""" +
+            """default 60000, maximum 300000"},""" +
             """"allow_network":{"type":"boolean","description":"only when the user asked for """ +
             """something that needs the internet; default false"}},""" +
             """"required":["code"]}""",

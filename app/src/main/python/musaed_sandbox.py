@@ -29,8 +29,9 @@ import time
 import traceback
 import types
 
-# How often the trace hook looks at the clock. Every line would be slower than the work itself.
-_TRACE_EVERY = 200
+# How often the traced script looks at the clock. Only the model's own lines are traced (see
+# _watch), so this is a check every few hundred of its own statements, not of a library's.
+_TRACE_EVERY = 50
 
 
 class _Capture(io.TextIOBase):
@@ -113,14 +114,28 @@ def _network(allowed):
 
 
 def _watch(deadline):
-    """A trace hook that raises once the clock passes the deadline, even inside a tight loop."""
+    """Stop the script once it passes its deadline, without slowing down the libraries it uses.
+
+    Tracing every line of every frame costs about nine times the run time of the same work
+    (measured on the 63-page statement: 90.9 s against 10.2 s), which would make the tool useless
+    for exactly the documents it exists for. So only the model's own script is traced: a runaway
+    `while True` it wrote is caught on the next line, while pdfplumber and pandas run untraced at
+    full speed. A hang inside a C call is caught by the outer bound in Kotlin instead.
+    """
     state = {"n": 0}
 
-    def hook(frame, event, arg):
+    def local(frame, event, arg):
         state["n"] += 1
         if state["n"] % _TRACE_EVERY == 0 and time.monotonic() > deadline:
             raise TimeoutError("the run passed its time limit and was stopped")
-        return hook
+        return local
+
+    def hook(frame, event, arg):
+        if event != "call":
+            return None
+        if frame.f_code.co_filename != "<run_python>":
+            return None
+        return local
 
     return hook
 
