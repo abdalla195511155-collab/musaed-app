@@ -21,6 +21,40 @@ data class ComponentSkill(
 )
 
 /**
+ * One connector an installed component declares, as the plugin's own page lists it.
+ *
+ * [configured] is the truth on the device: a connector the manifest names but that has no URL is
+ * listed as "not connected" rather than hidden, because the user still has to set it up.
+ */
+data class ComponentConnector(
+    val name: String,
+    val host: String = "",
+    val configured: Boolean = false
+) {
+    val state: String get() = if (configured) "مضبوط" else "مش متصل"
+}
+
+/**
+ * One file inside an installed component's copy on the device, for the Files tab.
+ *
+ * The list comes from the install record, so it is exactly what was written: nothing that the
+ * manifest claims and nothing that was not downloaded.
+ */
+data class ComponentFile(val path: String, val bytes: Long = 0L) {
+    val name: String get() = path.substringAfterLast('/')
+    val extension: String get() = name.substringAfterLast('.', "").lowercase()
+    val size: String get() = when {
+        bytes <= 0L -> ""
+        bytes < 1024L -> "$bytes B"
+        else -> "${bytes / 1024} KB"
+    }
+
+    /** Text formats the Files tab can actually show. Anything else says it cannot. */
+    val readable: Boolean
+        get() = extension in setOf("md", "txt", "json", "yaml", "yml", "csv", "xml", "js", "py")
+}
+
+/**
  * One installed thing the add-ons screen lists.
  *
  * Two kinds of install land in the same list because they are the same thing to the user: an
@@ -38,7 +72,9 @@ data class AddOnComponent(
     val verified: Boolean,
     val version: String = "",
     val commit: String = "",
-    val skills: List<ComponentSkill> = emptyList()
+    val skills: List<ComponentSkill> = emptyList(),
+    val connectors: List<ComponentConnector> = emptyList(),
+    val files: List<ComponentFile> = emptyList()
 ) {
     val status: String get() = AddOnComponents.status(enabled, kind, skills.size)
     val hasSkills: Boolean get() = skills.isNotEmpty()
@@ -94,7 +130,12 @@ object AddOnComponents {
                 description = skill.description,
                 entryPath = skill.entryPath
             )
-        }
+        },
+        connectors = record.connectors.map {
+            ComponentConnector(name = it.name, host = it.host, configured = it.configured)
+        },
+        files = record.active?.files?.map { ComponentFile(path = it.path, bytes = it.bytes) }
+            ?: emptyList()
     )
 
     fun kindOf(type: String): ComponentKind = when (type.trim().lowercase()) {
@@ -114,6 +155,24 @@ object AddOnComponents {
             else -> "مفيهاش مهارات"
         }
         return "$state · $what"
+    }
+
+    /**
+     * The label under a skills list: show the rest when some are hidden, fewer when all are shown.
+     * Null when there is nothing to toggle, so a short list never shows a dead control.
+     */
+    fun skillToggleLabel(shown: Int, total: Int): String? = when {
+        total <= shown -> if (total > 0) "عرض أقل" else null
+        else -> "عرض كل الـ $total مهارات"
+    }
+
+    /** 1 ملف واحد، 2 ملفين، 3-10 ملفات، 11 وأكتر ملف. */
+    fun fileCountLabel(count: Int): String = when {
+        count <= 0 -> "مفيش ملفات"
+        count == 1 -> "ملف واحد"
+        count == 2 -> "ملفين"
+        count in 3..10 -> "$count ملفات"
+        else -> "$count ملف"
     }
 
     /** 1 مهارة واحدة، 2 مهارتين، 3-10 مهارات، 11 وأكتر مهارة. */

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.composer.AddOnComponent
+import dev.musaed.app.ui.forText
 
 /**
  * The installed add-ons, from the composer's "+" menu: one row per add-on with its name and a
@@ -178,7 +179,7 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
                 if (component.description.isNotBlank()) {
                     Text(
                         component.description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.forText(component.description),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis

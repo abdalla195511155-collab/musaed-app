@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import dev.musaed.app.data.Attachment
+import dev.musaed.app.data.AttachmentKind
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
 import dev.musaed.app.data.composer.SelectedSkill
@@ -90,6 +92,46 @@ class ComposerScreensShotTest {
                         name = "budget",
                         available = true
                     ),
+                    pendingInsertion = null,
+                    onInsertionConsumed = {},
+                    onClearSkill = {},
+                    onRemoveAttachment = {},
+                    onValueChange = {},
+                    onSend = {},
+                    onStop = {},
+                    onAttach = {},
+                    onVoice = {},
+                    onSkills = {},
+                    onModels = {},
+                    onProjects = {},
+                    onAddMenu = {}
+                )
+            }
+        }
+    }
+
+    /** The composer with both the picked skill and an uploaded statement on it. */
+    @Test
+    fun composerWithSkillTokenAndFile() {
+        val skill = SelectedSkill(id = "plugin:finance:skills/reconciliation/SKILL.md", name = "reconciliation", componentName = "Finance")
+        val statement = Attachment(
+            name = "bank-statement-nov.csv",
+            mime = "text/csv",
+            sizeBytes = 1_240,
+            kind = AttachmentKind.TEXT,
+            text = "date,description,amount\n2026-11-09,Supplier payment,-1450.75\n"
+        )
+        render("composer-skill-and-file") {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                Composer(
+                    value = "/reconciliation طابق كشف البنك مع دفتر الأستاذ لشهر نوفمبر",
+                    busy = false,
+                    modelLabel = "gpt-4o-mini",
+                    pending = listOf(statement),
+                    readingFiles = false,
+                    selectedSkill = skill,
+                    skillAvailable = true,
+                    skillToken = ComposerSkillStatus(token = "reconciliation", name = "reconciliation", available = true),
                     pendingInsertion = null,
                     onInsertionConsumed = {},
                     onClearSkill = {},

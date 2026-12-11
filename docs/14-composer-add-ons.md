@@ -77,3 +77,46 @@ loading nothing, and the composer shows the chip in the error colour.
 - `ComposerFlowTest` — the whole sequence on the real app: "+" → الإضافات → add-on → skill →
   token in the composer → the body in the system prompt → cleared; plus an imported plugin and
   a `/ghost` token that is refused.
+
+## The add-on's own page, the way Claude shows a plugin
+
+Opening a component no longer jumps straight to a flat skill list. `AddOnDetailScreen`
+(`composer-addons/{componentId}`) is the page Claude shows for a plugin, in Musaed's own words:
+
+| Part | What it holds |
+| --- | --- |
+| Header | The name, a verified mark when the record is verified, the source repo, and the status line. |
+| Tabs | `نظرة عامة` and `الملفات · N`, where N is the number of files actually installed. |
+| Overview | The description, the connectors the component declares (name, host, `مش متصل` when it has no URL), then the skills as an accordion. |
+| One skill | Closed: name and one line. Open: the whole description, the `SKILL.md` path it lives in, and `استخدمها في المحادثة`. |
+| Show all | Five skills show first, like Claude's page; `عرض كل الـ N مهارات` reveals the rest and turns into `عرض أقل`. |
+| Files | Every file written by the install, with its size. Tapping one opens its text with a `معاينة / الكود` toggle, read from the copy on the device. |
+| About | Source, version and commit, whether it is verified, and the enable state. |
+
+Nothing on that page is invented. Connectors and files come from the install record
+(`data/extensions/ExtensionStore`), and a file that cannot be read says so instead of showing
+nothing. The old flat skill list is still there, reachable from the page as `كل المهارات كقائمة`.
+
+## The "+" sheet now opens the add-ons in place
+
+The four rows keep their order: files, design system, add-ons, memory. Add-ons is now a real
+submenu rather than a door to another screen:
+
+1. `الإضافات` expands in the sheet with a search box over every installed add-on and plugin.
+2. One add-on expands again to its skills, with the picked one marked `مختارة`.
+3. Picking a skill puts `/skill-name` in the composer and stores it on the conversation, the same
+   path the add-ons screen uses.
+4. `إدارة الإضافات وإضافة جديدة` at the bottom of the list is still the way to install and manage,
+   and `افتح صفحة الإضافة` goes to the page above.
+
+## The upload, in the same turn as the skill
+
+The composer shows an attached file as a chip with its name, its kind (`CSV`, `PDF`, …) and a
+remove control, above the text that carries the `/skill` token. That is the whole of Claude's
+upload flow: one picker (`*/*`, multiple), one chip, one place to remove it.
+
+What matters is what leaves the device, and it is now tested: `ReconciliationUploadTest` imports
+the real finance plugin from the recorded repository fixture, reads a bank statement through
+`AttachmentReader` (the reader the paperclip and the "+" both use), picks `reconciliation`, sends
+the turn at a local server, and asserts the request body carries the plugin's own `SKILL.md` in the
+system prompt, the statement's rows in the user message, and no `/reconciliation` token.
