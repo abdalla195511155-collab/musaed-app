@@ -157,9 +157,11 @@ object ReconcileReport {
         // The postings the statement has no answer for, so nothing the tool found is dropped from
         // the workbook a person reads: the tool's own text has them, and so does this sheet.
         result.ledgerOnly.forEach { item ->
+            // The date goes at the end, after an Arabic word: a Latin date at the start of an
+            // Arabic sentence is what makes a wrapped cell draw its two halves on top of each other.
             summary.append(
                 row(
-                    "${Dates.printed(item.row.date)} ${item.row.description}",
+                    "${item.row.description.trim()} بتاريخ ${Dates.printed(item.row.date)}",
                     Money.format(item.row.signed)
                 )
             ).append('\n')
