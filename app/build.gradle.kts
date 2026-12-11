@@ -52,6 +52,12 @@ android {
     }
 }
 
+// Robolectric downloads its android-all jar from Maven Central the first time a test runs. On a
+// runner where that one request fails, every screen test dies for a reason that has nothing to do
+// with the code. Gradle resolves the same artifact through the build's own retries, and the tests
+// then run offline against that copy.
+val robolectricRuntime: Configuration by configurations.creating
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
@@ -94,4 +100,20 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i6")
+}
+
+val robolectricJars = tasks.register<Copy>("robolectricJars") {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric-jars"))
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(robolectricJars)
+    systemProperty("robolectric.offline", "true")
+    systemProperty(
+        "robolectric.dependency.dir",
+        layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath
+    )
 }
