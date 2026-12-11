@@ -24,10 +24,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
+import androidx.test.espresso.IdlingPolicies
 import dev.musaed.app.data.ApiKey
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.Provider
 import java.io.File
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -48,6 +50,10 @@ abstract class AppUiTest {
 
     @Before
     fun launchApp() {
+        // A screen that never settles should fail in half a minute with Espresso's own words,
+        // not sit until the five minute per-test ceiling and take the next tests down with it.
+        IdlingPolicies.setMasterPolicyTimeout(30, TimeUnit.SECONDS)
+        IdlingPolicies.setIdlingResourceTimeout(30, TimeUnit.SECONDS)
         Graph.init(app)
         resetAppState()
         onBeforeLaunch()
