@@ -58,6 +58,14 @@ jobs:
       - name: Unit tests
         run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
+      # The instrumented tests are compiled only by the emulator workflow, which spends half an
+      # hour booting before a typo in a test file shows up as a red suite. Compiling them here
+      # costs about a minute and turns that into a fast-gate failure. Always: a broken test file
+      # and a failing unit test are separate facts, and neither hides the other.
+      - name: Compile the instrumented tests
+        if: always()
+        run: bash .github/scripts/gradle-retry.sh ./gradlew compileDebugAndroidTestKotlin --no-daemon --stacktrace
+
       - name: Build debug APK
         # Also always: the APK is how the app's size is measured, and the Python runtime is the
         # first change that adds tens of megabytes to it. A red unit test must not hide the number.
