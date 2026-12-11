@@ -99,6 +99,19 @@ jobs:
           cache-read-only: false
 
       # Hardware acceleration: the repo is public, so /dev/kvm is available on the runner.
+      # The runner image carries several gigabytes of toolchains this job never uses, and with the
+      # Python runtime in the app plus a restored Gradle cache there is not enough room left for the
+      # system image: a run died on "Free space left: 3 MB" while installing it, after the build had
+      # already succeeded. This frees roughly fifteen gigabytes before anything needs it.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          df -h / | tail -1
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
