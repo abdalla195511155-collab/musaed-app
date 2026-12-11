@@ -41,8 +41,18 @@ object WireBody {
                     builder.append("[File: ${attachment.name} (${attachment.mime}, ${attachment.readableSize})]\n")
                         .append(attachment.text)
 
-                AttachmentKind.IMAGE ->
-                    builder.append("[Image attached: ${attachment.name} (${attachment.readableSize})]")
+                AttachmentKind.IMAGE -> {
+                    val size = if (attachment.width > 0 && attachment.height > 0) {
+                        "${attachment.width}x${attachment.height} px, ${attachment.readableSize}"
+                    } else {
+                        attachment.readableSize
+                    }
+                    builder.append("[Image attached: ${attachment.name} ($size)")
+                    if (attachment.imageBase64.isEmpty()) {
+                        builder.append(" - the image data is no longer stored in this conversation")
+                    }
+                    builder.append("]")
+                }
 
                 AttachmentKind.UNREADABLE ->
                     builder.append(
@@ -102,7 +112,11 @@ object WireBody {
 
                         else -> {
                             put("role", message.role.wire)
-                            val images = message.attachments.filter { it.kind == AttachmentKind.IMAGE }
+                            // An image with no bytes would produce "data:;base64," and a request
+                            // the provider rejects, so only images that carry data are sent.
+                            val images = message.attachments.filter {
+                                it.kind == AttachmentKind.IMAGE && it.imageBase64.isNotEmpty()
+                            }
                             if (images.isEmpty()) {
                                 put("content", textFor(message))
                             } else {
@@ -115,7 +129,7 @@ object WireBody {
                                         addJsonObject {
                                             put("type", "image_url")
                                             putJsonObject("image_url") {
-                                                put("url", "data:${image.mime};base64,${image.imageBase64}")
+                                                put("url", "data:${image.mime.ifBlank { "image/jpeg" }};base64,${image.imageBase64}")
                                             }
                                         }
                                     }
@@ -166,7 +180,9 @@ object WireBody {
 
                 addJsonObject {
                     put("role", if (message.role == ChatMessage.Role.ASSISTANT) "assistant" else "user")
-                    val images = message.attachments.filter { it.kind == AttachmentKind.IMAGE }
+                    val images = message.attachments.filter {
+                        it.kind == AttachmentKind.IMAGE && it.imageBase64.isNotEmpty()
+                    }
                     if (message.role == ChatMessage.Role.ASSISTANT && message.toolCalls.isNotEmpty()) {
                         putJsonArray("content") {
                             if (textFor(message).isNotBlank()) {
@@ -197,7 +213,7 @@ object WireBody {
                                     put("type", "image")
                                     putJsonObject("source") {
                                         put("type", "base64")
-                                        put("media_type", image.mime)
+                                        put("media_type", image.mime.ifBlank { "image/jpeg" })
                                         put("data", image.imageBase64)
                                     }
                                 }

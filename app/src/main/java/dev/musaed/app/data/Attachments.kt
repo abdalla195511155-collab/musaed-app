@@ -3,11 +3,19 @@ package dev.musaed.app.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import dev.musaed.app.data.extract.DocumentType
+import dev.musaed.app.data.extract.ExtractionResult
+import dev.musaed.app.data.extract.ExtractionStatus
+import dev.musaed.app.data.extract.PdfExtractor
+import dev.musaed.app.data.extract.DocxExtractor
+import dev.musaed.app.data.extract.XlsxExtractor
+import dev.musaed.app.data.extract.TextExtraction
+import dev.musaed.app.data.extract.ImageProbe
+import dev.musaed.app.data.extract.TinyXml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayInputStream
-import java.util.zip.Inflater
 import java.util.zip.ZipInputStream
 
 @Serializable
@@ -26,7 +34,10 @@ data class Attachment(
     val kind: AttachmentKind,
     val text: String = "",
     val imageBase64: String = "",
-    val note: String = ""
+    val note: String = "",
+    /** Pixel size read from the image header; 0 for anything that is not an image. */
+    val width: Int = 0,
+    val height: Int = 0
 ) {
     val readableSize: String get() = humanSize(sizeBytes)
 }
@@ -75,6 +86,8 @@ object AttachmentReader {
     private const val MAX_IMAGE_BYTES = 25 * 1024 * 1024L
     private const val MAX_DOC_BYTES = 25 * 1024 * 1024L
 
+    private val imageExtensions = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "avif", "bmp")
+
     private val textExtensions = setOf(
         "txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "xml", "yaml", "yml", "toml",
         "ini", "log", "kt", "kts", "java", "py", "js", "jsx", "ts", "tsx", "html", "htm", "css",
@@ -119,67 +132,97 @@ object AttachmentReader {
         val realSize = if (size > 0) size else bytes.size.toLong()
 
         when {
-            mime.startsWith("image/") -> {
+            mime.startsWith("image/") || extension in imageExtensions -> {
                 if (bytes.size > MAX_IMAGE_BYTES) {
                     return@withContext unreadable("image larger than ${humanSize(MAX_IMAGE_BYTES)}")
+                }
+                // The declared type is only a hint. The header decides the format and the size, so a
+                // HEIC named .jpg is described correctly and a truncated file is refused here
+                // instead of failing at the provider.
+                val detected = when (val probed = ImageProbe.probe(bytes)) {
+                    is ImageProbe.Result.Unsupported -> return@withContext unreadable(probed.reason)
+                    is ImageProbe.Result.Supported -> probed.info
                 }
                 // Large photos are downscaled before they are sent: a 20 MB camera shot would
                 // otherwise become a 27 MB base64 string inside the request and risk the process.
                 val downscaled = if (bytes.size > DOWNSCALE_ABOVE_BYTES) downscale(bytes) else null
                 val sent = downscaled ?: bytes
+                // After a downscale the bytes are a new JPEG, so the type and size are read again
+                // from what is actually sent rather than from what came in.
+                val sentInfo = if (downscaled != null) {
+                    (ImageProbe.probe(sent) as? ImageProbe.Result.Supported)?.info ?: detected
+                } else {
+                    detected
+                }
                 val base64 = android.util.Base64.encodeToString(sent, android.util.Base64.NO_WRAP)
                 Attachment(
                     name = name,
-                    // A downscaled photo is JPEG bytes, so the declared type has to match them.
-                    mime = if (downscaled != null) "image/jpeg" else mime,
+                    mime = sentInfo.mime,
                     sizeBytes = realSize,
                     kind = AttachmentKind.IMAGE,
-                    imageBase64 = base64
+                    imageBase64 = base64,
+                    width = sentInfo.width,
+                    height = sentInfo.height
                 )
             }
 
             mime == "application/pdf" || extension == "pdf" -> {
-                val text = runCatching { PdfText.extract(bytes) }.getOrDefault("")
-                if (text.isBlank()) {
-                    unreadable("no extractable text in this PDF (it may be scanned)")
+                val result = TextExtraction.extract(bytes, "application/pdf", name)
+                if (!result.isUsable) {
+                    unreadable(result.reason ?: "could not read this PDF")
                 } else {
                     Attachment(
                         name = name,
                         mime = "application/pdf",
                         sizeBytes = realSize,
                         kind = AttachmentKind.TEXT,
-                        text = text.take(MAX_TEXT_CHARS)
+                        text = result.text.take(MAX_TEXT_CHARS),
+                        note = result.noteForModel()
                     )
                 }
             }
 
             extension in setOf("docx", "xlsx", "pptx") ||
                 mime.contains("officedocument") -> {
-                val text = runCatching { Ooxml.extract(bytes, extension) }.getOrDefault("")
-                if (text.isBlank()) {
-                    unreadable("could not read this Office file")
+                // Slides still go through the simple slide reader; documents and workbooks go
+                // through the extraction module, which keeps structure and reports its status.
+                val result = if (extension == "pptx") {
+                    val text = runCatching { Ooxml.extract(bytes, extension) }.getOrDefault("")
+                    ExtractionResult(
+                        type = DocumentType.PPTX,
+                        status = if (text.isBlank()) ExtractionStatus.UNSUPPORTED else ExtractionStatus.OK,
+                        text = text,
+                        reason = if (text.isBlank()) "could not read this presentation" else null
+                    )
+                } else {
+                    TextExtraction.extract(bytes, mime.ifBlank { extension }, name)
+                }
+                if (!result.isUsable) {
+                    unreadable(result.reason ?: "could not read this Office file")
                 } else {
                     Attachment(
                         name = name,
                         mime = mime,
                         sizeBytes = realSize,
                         kind = AttachmentKind.TEXT,
-                        text = text.take(MAX_TEXT_CHARS)
+                        text = result.text.take(MAX_TEXT_CHARS),
+                        note = result.noteForModel()
                     )
                 }
             }
 
             mime.startsWith("text/") || extension in textExtensions -> {
-                val decoded = decodeText(bytes)
-                if (decoded == null) {
-                    unreadable("looks binary, not read")
+                val result = TextExtraction.extract(bytes, mime.ifBlank { extension }, name)
+                if (!result.isUsable) {
+                    unreadable(result.reason ?: "looks binary, not read")
                 } else {
                     Attachment(
                         name = name,
                         mime = if (mime.isBlank()) guessMime(name) else mime,
                         sizeBytes = realSize,
                         kind = AttachmentKind.TEXT,
-                        text = decoded.take(MAX_TEXT_CHARS)
+                        text = result.text.take(MAX_TEXT_CHARS),
+                        note = result.noteForModel()
                     )
                 }
             }
@@ -188,12 +231,14 @@ object AttachmentReader {
         }
     }
 
-    private fun decodeText(bytes: ByteArray): String? {
-        val head = bytes.take(4096)
-        if (head.any { it == 0.toByte() }) return null
-        val utf8 = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()
-        if (utf8 != null && !utf8.contains('\uFFFD')) return utf8
-        return String(bytes, Charsets.ISO_8859_1)
+    /**
+     * What the model is told about a file that did not come out whole. The header of the text part
+     * carries this, so the model knows what it is missing instead of guessing.
+     */
+    private fun ExtractionResult.noteForModel(): String = when (status) {
+        ExtractionStatus.OK -> ""
+        ExtractionStatus.PARTIAL -> "partly extracted: ${reason ?: "some content could not be read"}"
+        ExtractionStatus.UNSUPPORTED -> reason ?: "could not be read"
     }
 
     private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
@@ -217,132 +262,72 @@ object AttachmentReader {
     }
 }
 
-/** Minimal PDF text extractor: inflates content streams and pulls text out of Tj / TJ. */
+/**
+ * Compatibility entry point for callers that only want the text: the module's PDF reader.
+ *
+ * The real work (pages, fonts, ToUnicode CMaps, reading order) lives in
+ * [dev.musaed.app.data.extract.PdfExtractor]. This keeps the old one-argument shape working for
+ * callers that do not care about pages or status.
+ */
 object PdfText {
-
-    fun extract(bytes: ByteArray): String {
-        val output = StringBuilder()
-        var index = 0
-        while (true) {
-            val start = indexOf(bytes, STREAM, index) ?: break
-            var contentStart = start + STREAM.size
-            if (contentStart < bytes.size && bytes[contentStart] == 13.toByte()) contentStart++
-            if (contentStart < bytes.size && bytes[contentStart] == 10.toByte()) contentStart++
-            val end = indexOf(bytes, ENDSTREAM, contentStart) ?: break
-            val raw = bytes.copyOfRange(contentStart, end)
-            val data = runCatching { inflate(raw) }.getOrNull() ?: raw
-            output.append(parseContent(String(data, Charsets.ISO_8859_1)))
-            output.append('\n')
-            index = end + ENDSTREAM.size
-        }
-        return output.toString().replace(Regex("\n{3,}"), "\n\n").trim()
-    }
-
-    private fun parseContent(content: String): String {
-        val out = StringBuilder()
-        val literal = Regex("""\((?:\\.|[^\\()])*\)""")
-        var cursor = 0
-        while (cursor < content.length) {
-            val tj = content.indexOf("Tj", cursor)
-            val tjArray = content.indexOf("TJ", cursor)
-            val next = when {
-                tj < 0 && tjArray < 0 -> break
-                tj < 0 -> tjArray
-                tjArray < 0 -> tj
-                else -> minOf(tj, tjArray)
-            }
-            val segment = content.substring(cursor, next)
-            literal.findAll(segment).forEach { match ->
-                out.append(unescape(match.value.substring(1, match.value.length - 1)))
-            }
-            if (content.startsWith("T*", next)) out.append('\n')
-            cursor = next + 2
-        }
-        return out.toString()
-    }
-
-    private fun unescape(value: String): String = buildString {
-        var i = 0
-        while (i < value.length) {
-            val c = value[i]
-            if (c == '\\' && i + 1 < value.length) {
-                when (val next = value[i + 1]) {
-                    'n' -> append('\n')
-                    'r' -> append('\r')
-                    't' -> append('\t')
-                    '(', ')', '\\' -> append(next)
-                    else -> append(next)
-                }
-                i += 2
-            } else {
-                append(c)
-                i++
-            }
-        }
-    }
-
-    private fun inflate(raw: ByteArray): ByteArray {
-        val inflater = Inflater()
-        inflater.setInput(raw)
-        val buffer = ByteArray(64 * 1024)
-        val out = java.io.ByteArrayOutputStream()
-        try {
-            while (!inflater.finished()) {
-                val read = inflater.inflate(buffer)
-                if (read == 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break
-                } else {
-                    out.write(buffer, 0, read)
-                }
-            }
-        } finally {
-            inflater.end()
-        }
-        return out.toByteArray()
-    }
-
-    private fun indexOf(haystack: ByteArray, needle: ByteArray, from: Int): Int? {
-        if (needle.isEmpty()) return from
-        var i = from
-        while (i <= haystack.size - needle.size) {
-            var match = true
-            for (j in needle.indices) {
-                if (haystack[i + j] != needle[j]) {
-                    match = false
-                    break
-                }
-            }
-            if (match) return i
-            i++
-        }
-        return null
-    }
-
-    private val STREAM = "stream".toByteArray()
-    private val ENDSTREAM = "endstream".toByteArray()
+    fun extract(bytes: ByteArray): String = PdfExtractor.extract(bytes).text
 }
 
-/** DOCX / XLSX / PPTX are zips of XML; pull the text out without any extra dependency. */
+/**
+ * Compatibility entry point for the OOXML formats. DOCX and XLSX now go through the extraction
+ * module; slides keep the simple reader, since the module leaves presentations to their own reader.
+ */
 object Ooxml {
 
-    fun extract(bytes: ByteArray, extension: String): String {
+    fun extract(bytes: ByteArray, extension: String): String = when (extension) {
+        "docx" -> DocxExtractor.extract(bytes).text
+        "xlsx" -> XlsxExtractor.extract(bytes).text.ifBlank { sharedStringsOnly(bytes) }
+        "pptx" -> slides(bytes)
+        else -> ""
+    }
+
+    /** A workbook part with no workbook.xml: still hand back the strings it does contain. */
+    private fun sharedStringsOnly(bytes: ByteArray): String {
+        val xml = runCatching { unzipEntry(bytes, "xl/sharedStrings.xml") }.getOrNull() ?: return ""
+        val strings = ArrayList<String>()
+        val current = StringBuilder()
+        var insideItem = false
+        var insideText = false
+        TinyXml.walk(xml) { event ->
+            when (event) {
+                is TinyXml.Event.Start -> when (TinyXml.localName(event.name)) {
+                    "si" -> {
+                        insideItem = true
+                        current.setLength(0)
+                    }
+                    "t" -> insideText = true
+                }
+                is TinyXml.Event.End -> when (TinyXml.localName(event.name)) {
+                    "t" -> insideText = false
+                    "si" -> {
+                        if (insideItem) strings.add(current.toString())
+                        insideItem = false
+                    }
+                }
+                is TinyXml.Event.Text -> if (insideItem && insideText) current.append(event.text)
+            }
+        }
+        return strings.joinToString("\n").trim()
+    }
+
+    /** Slide-by-slide text, in slide order, each slide labelled with its part name. */
+    private fun slides(bytes: ByteArray): String {
         val zip = ZipInputStream(ByteArrayInputStream(bytes))
         val builder = StringBuilder()
         try {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
-                val interesting = when (extension) {
-                    "docx" -> name == "word/document.xml"
-                    "pptx" -> name.startsWith("ppt/slides/slide") && name.endsWith(".xml")
-                    "xlsx" -> name == "xl/sharedStrings.xml"
-                    else -> false
-                }
-                if (!interesting) continue
+                if (!(name.startsWith("ppt/slides/slide") && name.endsWith(".xml"))) continue
                 val xml = zip.readBytes().toString(Charsets.UTF_8)
                 if (builder.isNotEmpty()) builder.append("\n\n")
-                builder.append(if (extension == "pptx") "--- $name ---\n" else "")
-                builder.append(xmlToText(xml, extension))
+                builder.append("--- $name ---\n")
+                builder.append(slideText(xml))
             }
         } finally {
             runCatching { zip.close() }
@@ -350,38 +335,39 @@ object Ooxml {
         return builder.toString().trim()
     }
 
-    private fun xmlToText(xml: String, extension: String): String {
-        val spaced = xml
-            .replace("</w:p>", "\n")
-            .replace("</a:p>", "\n")
-            .replace("</row>", "\n")
-            .replace("<w:tab/>", "\t")
-            .replace("<w:br/>", "\n")
-        val tag = when (extension) {
-            "docx" -> "w:t"
-            "pptx" -> "a:t"
-            else -> "t"
+    private fun slideText(xml: String): String {
+        val lines = ArrayList<String>()
+        val current = StringBuilder()
+        var insideText = false
+        TinyXml.walk(xml) { event ->
+            when (event) {
+                is TinyXml.Event.Start -> when (TinyXml.localName(event.name)) {
+                    "t" -> insideText = true
+                    "p" -> current.setLength(0)
+                }
+                is TinyXml.Event.End -> when (TinyXml.localName(event.name)) {
+                    "t" -> insideText = false
+                    "p" -> {
+                        val line = current.toString().trim()
+                        if (line.isNotEmpty()) lines.add(line)
+                        current.setLength(0)
+                    }
+                }
+                is TinyXml.Event.Text -> if (insideText) current.append(event.text)
+            }
         }
-        val texts = Regex("<$tag(?:\\s[^>]*)?>(.*?)</$tag>", RegexOption.DOT_MATCHES_ALL)
-            .findAll(spaced)
-            .map { unescapeXml(it.groupValues[1]) }
-            .toList()
-        if (extension == "docx") {
-            // keep paragraph breaks roughly where they were
-            val lines = spaced.split('\n').map { line ->
-                Regex("<$tag(?:\\s[^>]*)?>(.*?)</$tag>", RegexOption.DOT_MATCHES_ALL)
-                    .findAll(line)
-                    .joinToString("") { unescapeXml(it.groupValues[1]) }
-            }.filter { it.isNotBlank() }
-            return lines.joinToString("\n")
-        }
-        return texts.joinToString("\n").ifBlank { "" }
+        return lines.joinToString("\n")
     }
 
-    private fun unescapeXml(value: String): String = value
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
+    private fun unzipEntry(bytes: ByteArray, name: String): String? {
+        val zip = ZipInputStream(ByteArrayInputStream(bytes))
+        try {
+            while (true) {
+                val entry = zip.nextEntry ?: return null
+                if (entry.name == name) return zip.readBytes().toString(Charsets.UTF_8)
+            }
+        } finally {
+            runCatching { zip.close() }
+        }
+    }
 }

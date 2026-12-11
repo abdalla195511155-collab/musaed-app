@@ -1,0 +1,6 @@
+order_id,customer,notes,amount
+1001,"Al Awael, Trading Co.","Line one
+Line two",1200.50
+1002,"شركة ""النخيل"" للتجارة","ملاحظة
+ثانية",980
+1003,Plain customer,"Quote ""inside"" a field",0
