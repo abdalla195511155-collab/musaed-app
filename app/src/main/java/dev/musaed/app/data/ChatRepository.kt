@@ -436,7 +436,12 @@ class ChatRepository(
         val lookup = runCatching {
             kotlinx.coroutines.withTimeoutOrNull(toolLookupTimeoutMs) { mcp.tools() }
         }.getOrNull()
-        val connectorsUnavailable = lookup == null && mcp.hasServers()
+        // A lookup that comes back with nothing while connectors are configured is the same fact
+        // as a timeout: every one of them refused or failed. The reason is in the runtime, and the
+        // turn says it instead of answering as if the user had no connectors at all.
+        val failedToAnswer = lookup != null && lookup.isEmpty() &&
+            mcp.hasServers() && !mcp.lastError.isNullOrBlank()
+        val connectorsUnavailable = (lookup == null || failedToAnswer) && mcp.hasServers()
         val connectorTools = lookup.orEmpty().let { found ->
             // A tool the user blocked is not offered to the model at all: it is dropped here,
             // where the list is built, not only where the call is made.
@@ -444,11 +449,15 @@ class ChatRepository(
         }
         if (connectorsUnavailable) {
             systemPrompt += "\n\n" + TOOLS_UNAVAILABLE_RULE
+            val why = if (failedToAnswer) {
+                "الكونكتورز المفعّلة مش ردّت: ${mcp.lastError}."
+            } else {
+                "الكونكتورز المفعّلة مش ردّت في ${toolLookupTimeoutMs / 1000} ثانية."
+            }
             setMessages(
                 _messages.value + ChatMessage(
                     role = ChatMessage.Role.SYSTEM,
-                    content = "الكونكتورز المفعّلة مش ردّت في ${toolLookupTimeoutMs / 1000} ثانية، " +
-                        "فأدواتها مش متاحة في الدور ده."
+                    content = "$why فأدواتها مش متاحة في الدور ده."
                 )
             )
         }
