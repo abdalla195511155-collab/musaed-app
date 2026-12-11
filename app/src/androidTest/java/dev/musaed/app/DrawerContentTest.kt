@@ -68,7 +68,8 @@ class DrawerContentTest {
             assertEquals("nav:$route", opened.last())
         }
 
-        compose.onNodeWithText("على الجهاز").performClick()
+        // The row's text is "على الجهاز · مجاناً", so an exact match finds nothing.
+        compose.onNodeWithText("على الجهاز", substring = true).performClick()
         assertEquals("account", opened.last())
     }
 

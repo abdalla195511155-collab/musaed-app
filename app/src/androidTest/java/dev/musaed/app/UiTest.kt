@@ -266,6 +266,10 @@ abstract class AppUiTest {
      * what a person is looking at.
      */
     protected fun shoot(name: String) {
+        // A tour is a chain of screens: naming each picture in logcat is what turns "the test
+        // died" into "the test died after this screen", which is the difference between a guess
+        // and a cause.
+        android.util.Log.i("MusaedUi", "shoot: $name")
         compose.waitForIdle()
         val roots = compose.onAllNodes(isRoot())
         val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
