@@ -3,7 +3,7 @@
 The board, as it actually is. Updated in the same pull request as every merge. If something is red,
 it says so here.
 
-Last updated: 2026-12-12 01:45 UTC+3.
+Last updated: 2026-12-12 02:10 UTC+3.
 
 ## Merged, with the run that proves it
 
@@ -32,6 +32,7 @@ describes names the pull request instead of its own squash commit, which does no
 | The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
 | An audit row's verdict comes from the decision that was taken, and says `unknown` when nothing decided | PR `#40` | run `48887990836`, 522 tests, `AuditDecisionTest`, 5 cases |
 | A connector that does not answer is named; an imported component's file is read back character for character; and the path map names only tests that start where their row starts | PR `#41` | run `48891476732`, 524 tests, `ToolLookupTimeoutTest`, `PluginSkillFileTest`, `ChatDamagedBannerTest`, `ComposerAttachTest` |
+| The handover page for the morning, and the two path-map rows that were still generous marked honestly | PR `#43` | run `48894320460`, 524 tests, docs only |
 
 ## The two numbers this merge was asked for
 
