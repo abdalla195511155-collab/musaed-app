@@ -47,7 +47,9 @@ class ChatRepository(
     /** Installed components whose declared tools the model may call. Empty when none. */
     private val gateway: ExtensionGateway = ExtensionGateway(),
     /** Skills an imported Claude plugin brought; read from the installed copy on disk. */
-    private val pluginSkills: ExtensionSkills = ExtensionSkills()
+    private val pluginSkills: ExtensionSkills = ExtensionSkills(),
+    /** Where a file the model writes lands, so it shows up in the Files screen. */
+    private val artifacts: ArtifactStore = ArtifactStore(context)
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -385,7 +387,7 @@ class ChatRepository(
             // where the list is built, not only where the call is made.
             ToolBridge.offered(found, settings.settings.value.toolPolicies)
         } + ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
-            (SkillFiles.SERVER to listOf(SkillFiles.declaration))
+            (SkillFiles.SERVER to listOf(SkillFiles.declaration, ArtifactWriter.declaration))
 
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
@@ -623,6 +625,9 @@ class ChatRepository(
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
+            if (call.tool == ArtifactWriter.TOOL) {
+                return ArtifactWriter.run(artifacts, _currentId.value, call.arguments.toString())
+            }
             return skills.readSkillFileTool(call.tool, call.arguments.toString())
         }
 
