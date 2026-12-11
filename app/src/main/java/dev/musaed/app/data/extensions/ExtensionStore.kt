@@ -50,6 +50,8 @@ data class InstallRecord(
     val verified: Boolean = false,
     val endpoint: String = "",
     val tools: List<ExtensionTool> = emptyList(),
+    val skills: List<PluginSkill> = emptyList(),
+    val connectors: List<DeclaredConnector> = emptyList(),
     val permissions: List<ExtensionPermission> = emptyList(),
     val granted: List<String> = emptyList(),
     val versions: List<StoredVersion> = emptyList(),
@@ -127,6 +129,17 @@ class ExtensionStore(filesDir: File) {
 
     fun find(id: String): InstallRecord? = _records.value.firstOrNull { it.id == id }
 
+    /** One file of the active version, read back for the prompt. Null when it is gone. */
+    fun readInstalledFile(record: InstallRecord, path: String): String? {
+        val version = record.active ?: return null
+        val base = File(root, version.dir)
+        val target = File(base, path)
+        val basePath = base.canonicalPath
+        if (!target.canonicalPath.startsWith(basePath + File.separator)) return null
+        if (!target.isFile || target.length() > MAX_READ_BYTES) return null
+        return runCatching { target.readText() }.getOrNull()
+    }
+
     fun has(id: String): Boolean = find(id) != null
 
     /**
@@ -159,6 +172,8 @@ class ExtensionStore(filesDir: File) {
             verified = TrustPolicy.isVerified(plan.source.fullName),
             endpoint = plan.endpoint,
             tools = plan.tools,
+            skills = plan.skills,
+            connectors = plan.connectors,
             permissions = plan.permissions,
             granted = plan.permissions.map { it.cap },
             versions = (listOf(stored) + (existing?.versions ?: emptyList())).take(MAX_VERSIONS),
@@ -267,5 +282,6 @@ class ExtensionStore(filesDir: File) {
 
     private companion object {
         const val MAX_VERSIONS = 3
+        const val MAX_READ_BYTES = 128L * 1024
     }
 }

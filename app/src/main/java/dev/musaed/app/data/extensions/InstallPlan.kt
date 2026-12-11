@@ -57,6 +57,10 @@ data class InstallPlan(
     val permissions: List<ExtensionPermission> = emptyList(),
     val endpoint: String = "",
     val tools: List<ExtensionTool> = emptyList(),
+    /** Skills a Claude plugin brought, with the folder each one owns. */
+    val skills: List<PluginSkill> = emptyList(),
+    /** MCP servers the plugin pre-configured, configured or not. */
+    val connectors: List<DeclaredConnector> = emptyList(),
     val dependencies: List<ExtensionDependency> = emptyList(),
     val warnings: List<String> = emptyList(),
     val risks: List<String> = emptyList(),

@@ -34,12 +34,38 @@ listed at the bottom rather than implied.
 | `SKILL.md` | a skill, runtime `prompt`: the body is context, the resources are read on request |
 | `musaed.extension.json` (or `addon.json`) | whatever the manifest declares, validated field by field |
 | `mcp.json` with a remote `url` | a connector, runtime `mcp`: the app is a JSON-RPC client and the server runs at its provider |
+| `.claude-plugin/plugin.json` | a Claude plugin: every SKILL.md under it, its references, and the MCP servers `.mcp.json` pre-configures |
 | `openapi.json` | a plugin, runtime `http`: request templates executed by the app inside the declared hosts |
 | Any code file (`.py`, `.js`, `.kt`, `.sh`, `.jar`, `package.json`, `build.gradle`, …) with no manifest | refused, with the closest supported alternative |
 | A skill or manifest next to scripts | refused: the app will not install half a component and silently skip the part that needs an interpreter |
 | A local MCP server (`command` instead of `url`) | refused: it needs a process, and Android is not running one from a repository |
 | Nothing recognisable | refused, and says which files it looked for |
 | A repository root holding many components | refused as a single component, but names the folders that can be imported, with a ready link to the first |
+
+## Claude plugins
+
+A Claude plugin is a folder with `.claude-plugin/plugin.json`, skills under `skills/`, and
+optionally `.mcp.json` and `CONNECTORS.md`. It is imported as one component:
+
+- **No root `SKILL.md` or `addon.json` is required.** The plugin manifest is enough, and it can
+  sit at the repository root or in a subfolder (`.../tree/main/finance`).
+- **Every `SKILL.md` is found, at any depth.** Each skill keeps its own folder, and the files in
+  that folder (references, templates, assets) stay with it, so the structure on the device is the
+  structure in the repository and a skill's references are not pooled with another's.
+- **`.mcp.json` becomes the connector list.** A server with a `url` becomes a declared connector
+  and a `net.host:` capability; a server with an empty `url` is shown as declared but not
+  configured, and is never installed as a working connector. `CONNECTORS.md` is installed as
+  documentation. Its table describes categories, not endpoints, so nothing is guessed from it.
+- **A plugin that ships scripts is refused.** Same rule as a skill: the app will not install a
+  bundle whose scripts it cannot run, and it says which file it found.
+- **The counts on the review screen come from the tree.** Skills, files, total size and
+  connectors are counted from what was fetched, never from what `plugin.json` claims.
+- The installed skills reach the chat the same way an add-on's do: names and descriptions in the
+  catalog, a body loaded when the message names that skill, read from the installed copy on disk.
+
+A repository that holds many plugins (like `anthropics/knowledge-work-plugins`, which has 22)
+answers at its root with the list of plugin folders and a ready link to the first, instead of
+refusing the whole repository.
 
 ## The manifest
 

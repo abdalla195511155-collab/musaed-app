@@ -130,6 +130,20 @@ object ComponentClassifier {
         val mcp = MCP_FILES.map { prefix + it }.firstOrNull { candidate -> scoped.any { it.path == candidate } }
         val api = API_FILES.map { prefix + it }.firstOrNull { candidate -> scoped.any { it.path == candidate } }
 
+        // A Claude plugin is a bundle: its own manifest, skills in folders, connectors in .mcp.json.
+        val claude = prefix + ClaudePluginReader.PLUGIN_MANIFEST
+        if (scoped.any { it.path == claude }) {
+            return Detection(
+                kind = ComponentKind.PLUGIN,
+                runtime = ComponentRuntime.PROMPT,
+                root = root,
+                manifestPath = claude,
+                entryPath = claude,
+                reason = "فيه .claude-plugin/plugin.json — ده Claude plugin بمهاراته وموصّلاته.",
+                codeFiles = code
+            )
+        }
+
         if (manifest != null) {
             // The manifest is the author's own declaration of what the component is; it is read
             // and validated by the installer, never trusted for how the app labels it.
@@ -225,10 +239,18 @@ object ComponentClassifier {
         roots += ""
         for (file in files) {
             val name = file.path.substringAfterLast('/')
-            val dir = file.path.substringBeforeLast('/', "")
+            val dir = if (file.path.endsWith(ClaudePluginReader.PLUGIN_MANIFEST)) {
+                file.path.removeSuffix("/" + ClaudePluginReader.PLUGIN_MANIFEST)
+                    .removeSuffix(ClaudePluginReader.PLUGIN_MANIFEST)
+                    .trimEnd('/')
+            } else {
+                file.path.substringBeforeLast('/', "")
+            }
             val matches = name.equals("SKILL.md", true) ||
                 name in MANIFESTS.map { it.substringAfterLast('/') } ||
-                name in MCP_FILES || name in API_FILES
+                name in MCP_FILES || name in API_FILES ||
+                file.path.endsWith("/" + ClaudePluginReader.PLUGIN_MANIFEST) ||
+                file.path == ClaudePluginReader.PLUGIN_MANIFEST
             if (matches && !isIgnored(file.path)) roots += dir
         }
         return roots.take(20).map { classify(files, it) }

@@ -1,0 +1,228 @@
+package dev.musaed.app.data.extensions
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * A Claude plugin: a folder with `.claude-plugin/plugin.json`, skills under `skills/`, and
+ * optional MCP servers in `.mcp.json` plus a `CONNECTORS.md` that documents them.
+ *
+ * Everything in this file is a claim by the author. The importer reads it to know what to look
+ * for, then counts and hashes what is actually in the tree; nothing here is trusted as fact.
+ */
+data class ClaudePlugin(
+    val name: String,
+    val version: String = "",
+    val description: String = "",
+    val author: String = "",
+    val homepage: String = "",
+    val license: String = "",
+    val keywords: List<String> = emptyList()
+)
+
+/** One skill inside a plugin: its folder, its entry file, and the files that belong to it. */
+@Serializable
+data class PluginSkill(
+    val name: String,
+    val description: String,
+    val folder: String,
+    val entryPath: String,
+    val resources: List<String> = emptyList()
+)
+
+/** An MCP server a plugin pre-configures. An empty url means declared but not configured. */
+@Serializable
+data class DeclaredConnector(
+    val name: String,
+    val url: String = "",
+    val type: String = "http"
+) {
+    val configured: Boolean get() = url.isNotBlank()
+    val host: String get() = if (configured) Hashing.hostOf(url) else ""
+}
+
+/** What the importer found in a plugin folder, counted from the tree, not from the manifest. */
+data class PluginScan(
+    val plugin: ClaudePlugin,
+    val skills: List<PluginSkill>,
+    val connectors: List<DeclaredConnector>,
+    val files: List<TreeFile>,
+    val documentation: List<String> = emptyList(),
+    val codeFiles: List<String> = emptyList(),
+    val skippedForSize: Int = 0,
+    val totalBytes: Long = 0
+) {
+    val configuredConnectors: List<DeclaredConnector> get() = connectors.filter { it.configured }
+    val unconfiguredConnectors: List<DeclaredConnector> get() = connectors.filterNot { it.configured }
+    val referenceCount: Int get() = skills.sumOf { it.resources.size }
+}
+
+/**
+ * Reads `plugin.json`, `.mcp.json` and the skill folders out of a repository tree.
+ *
+ * The scan is deliberately built from the tree: the numbers the review screen shows are the
+ * numbers of files that would actually be written, so a plugin cannot look smaller than it is.
+ */
+object ClaudePluginReader {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    const val PLUGIN_MANIFEST = ".claude-plugin/plugin.json"
+    const val MCP_DESCRIPTOR = ".mcp.json"
+    const val CONNECTORS_DOC = "CONNECTORS.md"
+
+    /** Ignored when counting code, so a vendored folder cannot decide the classification. */
+    private val SKIP_DIRS = listOf("node_modules/", ".git/", "dist/", "build/")
+
+    fun parsePlugin(text: String): ClaudePlugin? {
+        val element = runCatching { json.parseToJsonElement(text) }.getOrNull()
+        val obj = element as? JsonObject ?: return null
+        val name = obj.str("name").orEmpty().trim()
+        if (name.isEmpty()) return null
+        val author = when (val value = obj["author"]) {
+            is JsonObject -> value.str("name").orEmpty()
+            else -> obj.str("author").orEmpty()
+        }
+        val keywords = (obj["keywords"] as? JsonArray)
+            ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
+            .orEmpty()
+        return ClaudePlugin(
+            name = name,
+            version = obj.str("version").orEmpty().trim(),
+            description = obj.str("description").orEmpty().trim(),
+            author = author.trim(),
+            homepage = obj.str("homepage").orEmpty().trim(),
+            license = obj.str("license").orEmpty().trim(),
+            keywords = keywords
+        )
+    }
+
+    /** Server names and urls, in file order, from a `.mcp.json`. */
+    fun parseMcpServers(text: String): List<DeclaredConnector> {
+        val element = runCatching { json.parseToJsonElement(text) }.getOrNull()
+        val root = element as? JsonObject ?: return emptyList()
+        val servers = (root["mcpServers"] as? JsonObject) ?: return emptyList()
+        return servers.entries.mapNotNull { (name, value) ->
+            val server = value as? JsonObject ?: return@mapNotNull null
+            DeclaredConnector(
+                name = name,
+                url = server.str("url").orEmpty().trim(),
+                type = server.str("type").orEmpty().ifBlank { "http" }
+            )
+        }
+    }
+
+    /**
+     * Everything the plugin holds under [root], from the tree alone. Resources are attached to
+     * the skill whose folder they sit in, so the folder structure survives the install.
+     */
+    fun scan(
+        files: List<TreeFile>,
+        root: String,
+        plugin: ClaudePlugin,
+        connectors: List<DeclaredConnector>,
+        maxFiles: Int = 60,
+        maxFileBytes: Long = 256L * 1024
+    ): PluginScan {
+        val prefix = if (root.isBlank()) "" else "$root/"
+        val scoped = files.filter { it.path.startsWith(prefix) && it.path != root }
+        val byPath = scoped.associateBy { it.path }
+        val code = scoped.filter { isCode(it.path) }.map { it.path }.take(20)
+
+        val skillEntries = scoped
+            .filter { it.path.substringAfterLast('/').equals("SKILL.md", ignoreCase = true) }
+            .sortedBy { it.path }
+        val folders = skillEntries.map { it.path.substringBeforeLast('/') }
+
+        // A file belongs to the deepest skill folder that holds it, so a skill's references stay
+        // with that skill instead of being pooled at the plugin level.
+        val skills = skillEntries.map { entry ->
+            val folder = entry.path.substringBeforeLast('/')
+            val resources = scoped.filter { file ->
+                file.path != entry.path &&
+                    file.path.startsWith("$folder/") &&
+                    folders.none { other -> other != folder && file.path.startsWith("$other/") } &&
+                    !isCode(file.path) &&
+                    file.bytes <= maxFileBytes
+            }.map { it.path }
+            PluginSkill(
+                name = folder.substringAfterLast('/').ifBlank { plugin.name },
+                description = "",
+                folder = folder,
+                entryPath = entry.path,
+                resources = resources
+            )
+        }
+
+        val documentation = scoped
+            .filter { it.path.substringAfterLast('/') in setOf("README.md", CONNECTORS_DOC, "LICENSE") }
+            .map { it.path }
+        val manifestPath = scoped.firstOrNull { it.path == prefix + PLUGIN_MANIFEST }?.path
+        val mcpPath = scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
+
+        val ordered = buildList {
+            skills.forEach { skill ->
+                add(skill.entryPath)
+                addAll(skill.resources)
+            }
+            addAll(documentation)
+            if (mcpPath != null) add(mcpPath)
+            if (manifestPath != null) add(manifestPath)
+        }.distinct().filter { (byPath[it]?.bytes ?: 0L) <= maxFileBytes }
+
+        val budgeted = ordered.take(maxFiles)
+        val totalBytes = budgeted.sumOf { byPath[it]?.bytes ?: 0L }
+
+        return PluginScan(
+            plugin = plugin,
+            skills = skills,
+            connectors = connectors,
+            files = budgeted.mapNotNull { byPath[it] },
+            documentation = documentation,
+            codeFiles = code,
+            skippedForSize = (ordered.size - budgeted.size).coerceAtLeast(0),
+            totalBytes = totalBytes
+        )
+    }
+
+    /** True when the tree holds a Claude plugin manifest at [root]. */
+    fun hasPlugin(files: List<TreeFile>, root: String): Boolean {
+        val prefix = if (root.isBlank()) "" else "$root/"
+        return files.any { it.path == prefix + PLUGIN_MANIFEST }
+    }
+
+    /** Every folder in the tree that holds a Claude plugin manifest. */
+    fun pluginRoots(files: List<TreeFile>): List<String> = files
+        .filter { it.path.endsWith("/$PLUGIN_MANIFEST") || it.path == PLUGIN_MANIFEST }
+        .map { it.path.removeSuffix("/$PLUGIN_MANIFEST").removeSuffix(PLUGIN_MANIFEST).trimEnd('/') }
+        .distinct()
+        .sorted()
+
+    fun isCode(path: String): Boolean {
+        if (SKIP_DIRS.any { path.startsWith(it) || path.contains("/$it") }) return false
+        return ComponentClassifier.isCode(path)
+    }
+
+    /** YAML front matter of a SKILL.md, for the name and description only. */
+    fun frontMatter(raw: String): Map<String, String> {
+        val normalized = raw.replace("\r\n", "\n")
+        if (!normalized.startsWith("---")) return emptyMap()
+        val end = normalized.indexOf("\n---", startIndex = 3)
+        if (end <= 0) return emptyMap()
+        return normalized.substring(3, end).lineSequence().mapNotNull { line ->
+            val index = line.indexOf(':')
+            if (index <= 0) null
+            else line.substring(0, index).trim() to line.substring(index + 1).trim().trim('"', '\'')
+        }.toMap()
+    }
+
+    private fun JsonObject.str(key: String): String? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        return runCatching { element.jsonPrimitive.content }.getOrNull()
+    }
+}

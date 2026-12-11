@@ -17,6 +17,7 @@ import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionInstaller
+import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.ExtensionStore
 import dev.musaed.app.data.extensions.HttpToolRunner
 
@@ -54,6 +55,8 @@ object Graph {
         private set
     lateinit var extensionGateway: ExtensionGateway
         private set
+    lateinit var extensionSkills: ExtensionSkills
+        private set
 
     /** The files the user brought in, their bytes, and the path that puts them there. */
     lateinit var fileRecords: FileRecordStore
@@ -82,6 +85,10 @@ object Graph {
             github = GitHubClient(tokenProvider = { settings.settings.value.githubToken })
             addOns = AddOnStore(app)
             installer = AddOnInstaller(github)
+            extensionSkills = ExtensionSkills(
+                records = { extensions.records.value },
+                readFile = { record, path -> extensions.readInstalledFile(record, path) }
+            )
             extensionGateway = ExtensionGateway(
                 records = { extensions.records.value },
                 runner = HttpToolRunner(secrets = { settings.extensionSecret(it) })
@@ -101,7 +108,8 @@ object Graph {
             )
             chat = ChatRepository(
                 app, openAi, settings, skills, addOns, mcp, projects, audit,
-                gateway = extensionGateway
+                gateway = extensionGateway,
+                pluginSkills = extensionSkills
             )
             initialized = true
         }

@@ -297,6 +297,36 @@ private fun ExtensionDetail(
             }
         }
 
+        if (record.skills.isNotEmpty()) {
+            item { Text("المهارات", style = MaterialTheme.typography.titleSmall) }
+            items(record.skills, key = { "skill-" + it.entryPath }) { skill ->
+                Column(Modifier.padding(vertical = 2.dp)) {
+                    Text(skill.name, style = MaterialTheme.typography.bodyMedium)
+                    if (skill.description.isNotBlank()) {
+                        Text(
+                            skill.description,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        if (record.connectors.isNotEmpty()) {
+            item { Text("الموصّلات المعلنة", style = MaterialTheme.typography.titleSmall) }
+            items(record.connectors, key = { "connector-" + it.name }) { connector ->
+                Text(
+                    "${connector.name} · ${if (connector.configured) connector.host else "من غير عنوان"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (connector.configured) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         if (record.permissions.isNotEmpty()) {
             item { Text("الأذونات الممنوحة", style = MaterialTheme.typography.titleSmall) }
             items(record.permissions, key = { it.cap }) { permission ->
