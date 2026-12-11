@@ -83,6 +83,8 @@ class OpenAiClient {
         val toolIds = mutableMapOf<Int, String>()
         val toolNames = mutableMapOf<Int, String>()
         val toolArgs = mutableMapOf<Int, StringBuilder>()
+        // Set when the provider says it stopped because it ran out of output tokens.
+        var cutByLimit = false
 
         response.use { resp ->
             if (!resp.isSuccessful) {
@@ -124,6 +126,12 @@ class OpenAiClient {
                         val text = runCatching { delta?.get("content")?.jsonPrimitive?.content }.getOrNull()
                         if (!text.isNullOrEmpty()) emit(StreamEvent.Delta(text))
 
+                        val finish = runCatching {
+                            chunk["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                                ?.get("finish_reason")?.jsonPrimitive?.content
+                        }.getOrNull()
+                        if (finish == "length") cutByLimit = true
+
                         val calls = runCatching { delta?.get("tool_calls")?.jsonArray }.getOrNull()
                         calls?.forEachIndexed { fallbackIndex, element ->
                             val obj = element as? JsonObject ?: return@forEachIndexed
@@ -158,6 +166,13 @@ class OpenAiClient {
                             }
                         }
 
+                        if (type == "message_delta") {
+                            val stop = runCatching {
+                                chunk["delta"]?.jsonObject?.get("stop_reason")?.jsonPrimitive?.content
+                            }.getOrNull()
+                            if (stop == "max_tokens") cutByLimit = true
+                        }
+
                         if (type == "content_block_delta") {
                             val delta = runCatching { chunk["delta"]?.jsonObject }.getOrNull()
                             when (runCatching { delta?.get("type")?.jsonPrimitive?.content }.getOrNull()) {
@@ -181,8 +196,16 @@ class OpenAiClient {
         }
         activeCall = null
 
+        // A call whose arguments were cut in half is dropped rather than run: half a JSON object
+        // becomes a half-written file or a wrong payload, and the user would see it land as if the
+        // model had meant it. The truncated event is what tells them the answer stopped short.
+        var cutTool: String? = null
         toolNames.forEach { (index, name) ->
             val arguments = toolArgs[index]?.toString()?.takeIf { it.isNotBlank() } ?: "{}"
+            if (runCatching { json.parseToJsonElement(arguments) }.isFailure) {
+                cutTool = cutTool ?: name
+                return@forEach
+            }
             emit(
                 StreamEvent.ToolUse(
                     callId = toolIds[index] ?: "call_$index",
@@ -191,6 +214,7 @@ class OpenAiClient {
                 )
             )
         }
+        if (cutByLimit) emit(StreamEvent.Truncated(cutTool))
     }.flowOn(Dispatchers.IO)
 
     private fun request(key: ApiKey, payload: String): Request {

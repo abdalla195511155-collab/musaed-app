@@ -502,6 +502,7 @@ class ChatRepository(
                             }
                         }
                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
+                        var truncated: StreamEvent.Truncated? = null
                         val history = _messages.value.filter {
                             it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
                         }
@@ -516,8 +517,24 @@ class ChatRepository(
                                 }
 
                                 is StreamEvent.ToolUse -> toolUses += event
+                                is StreamEvent.Truncated -> truncated = event
                                 else -> Unit
                             }
+                        }
+
+                        // The provider ran out of output tokens. Whatever came back stops mid-word or
+                        // mid-call, so the user is told the answer is short instead of being handed a
+                        // half-written file as if the model had finished.
+                        truncated?.let { cut ->
+                            val notice = cut.toolName?.let { name ->
+                                "الرد اتقطع في نص أمر «$name» لأن الموديل وصل لحد أقصى طول للمخرجات، فالأمر مااتنفذش. جرّب تاني أو قسّم الطلب."
+                            } ?: "الرد اتقطع لأن الموديل وصل لحد أقصى طول للمخرجات، فاللي فوق ناقص."
+                            if (toolUses.isEmpty() || closing) {
+                                updateMessage(assistantForRound) { it.copy(streaming = false, error = notice) }
+                                _status.value = ChatStatus.Failed(notice)
+                                return
+                            }
+                            updateMessage(assistantForRound) { it.copy(error = notice) }
                         }
 
                         if (toolUses.isEmpty() || closing) {

@@ -65,6 +65,40 @@ class StreamParseTest {
     }
 
     @Test
+    fun `a reply cut at max_tokens drops the half written call and says so`() {
+        server.enqueue(
+            sse(
+                """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"notes.md\\",\\"content\\":\\"line one"}}""",
+                """{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"""
+            )
+        )
+        val events = events(Provider.ANTHROPIC)
+        assertTrue(
+            "half a call must not be handed to the tool runner",
+            events.filterIsInstance<StreamEvent.ToolUse>().isEmpty()
+        )
+        val cut = events.filterIsInstance<StreamEvent.Truncated>().single()
+        assertEquals("the user is told which call was cut", "write_file", cut.toolName)
+    }
+
+    @Test
+    fun `openai length finish reason is reported as truncation`() {
+        server.enqueue(
+            sse(
+                """{"choices":[{"delta":{"content":"تمت المطا"}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"length"}]}""",
+                "[DONE]"
+            )
+        )
+        val events = events(Provider.OPENAI)
+        val cut = events.filterIsInstance<StreamEvent.Truncated>().single()
+        assertTrue("no tool call was open, so no name", cut.toolName == null)
+        val text = events.filterIsInstance<StreamEvent.Delta>().joinToString("") { it.text }
+        assertEquals("the words that did arrive are still shown", "تمت المطا", text)
+    }
+
+    @Test
     fun `openai tool call fragments are stitched into one call`() {
         server.enqueue(
             sse(

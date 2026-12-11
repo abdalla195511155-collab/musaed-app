@@ -147,7 +147,10 @@ object WireBody {
         systemPrompt: String,
         messages: List<ChatMessage>,
         tools: Map<String, List<McpTool>>,
-        maxTokens: Int = 4096
+        // A whole file written through write_file does not fit in 4096 output tokens, and the
+        // reply is cut mid-call instead of failing, so the ceiling sits at the largest output the
+        // current models accept.
+        maxTokens: Int = 8192
     ): JsonObject = buildJsonObject {
         put("model", model)
         put("max_tokens", maxTokens)
