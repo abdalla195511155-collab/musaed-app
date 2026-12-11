@@ -141,6 +141,24 @@ class ExtensionInstallerTest {
     }
 
     @Test
+    fun `a repository root that holds components says where they are`() = runBlocking {
+        respond(
+            "git/trees" to fixture("tree-nested-skills.json"),
+            "commits/" to fixture("commit.json"),
+            "repos/acme/skills" to fixture("repo.json")
+        )
+
+        val plan = installer.analyse("acme/skills")
+
+        assertFalse(plan.installable)
+        // skills/alpha is importable, skills/beta ships a script and is not offered.
+        assertEquals(listOf("skills/alpha"), plan.candidates)
+        assertNotNull(plan.refusal)
+        assertTrue(plan.refusal!!.reason.contains("skills/alpha"))
+        assertTrue(plan.refusal!!.alternative.contains("/tree/main/skills/alpha"))
+    }
+
+    @Test
     fun `a plugin manifest brings its permissions with the author's reasons`() = runBlocking {
         respond(
             "contents/musaed.extension.json" to fixture("contents-plugin-manifest.json"),

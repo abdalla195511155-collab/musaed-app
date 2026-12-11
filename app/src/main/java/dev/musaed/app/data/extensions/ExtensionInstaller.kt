@@ -57,12 +57,35 @@ class ExtensionInstaller(
         val risks = mutableListOf<String>()
 
         if (detection.refusal != null) {
-            return basePlan(source, commit, detection, files = emptyList())
+            // A repository root often holds many components rather than one. Saying "this is
+            // code" there is true and useless, so the refusal names the folders that can be
+            // imported and the user pastes the one they want.
+            val candidates = if (source.path.isBlank()) {
+                ComponentClassifier.discover(files)
+                    .filter { it.supported && it.root.isNotBlank() }
+                    .map { it.root }
+                    .take(8)
+            } else {
+                emptyList()
+            }
+            val refusal = if (candidates.isNotEmpty()) {
+                Refusal(
+                    title = "الريبو ده فيه ${candidates.size} مكوّن جوه فولدرات",
+                    reason = "مفيش مكوّن واحد في جذر الريبو. المكوّنات اللي لقيتها: " +
+                        candidates.joinToString("، ") + ".",
+                    alternative = "الصق لينك الفولدر اللي عايزه، زي " +
+                        "https://github.com/${source.fullName}/tree/${source.ref.ifBlank { info.defaultBranch }}/${candidates.first()}"
+                )
+            } else {
+                detection.refusal
+            }
+            return basePlan(source, commit, detection.copy(refusal = refusal), files = emptyList())
                 .copy(
                     name = info.fullName.substringAfter('/'),
                     description = info.description.orEmpty(),
                     warnings = warnings,
                     risks = risks,
+                    candidates = candidates,
                     existing = store?.find(source.componentId)
                 )
         }

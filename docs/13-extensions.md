@@ -38,6 +38,7 @@ Steps 1 to 7 and 9 are done. Step 8 is the next slice, and the PR says so rather
 | A skill or manifest next to scripts | refused: the app will not install half a component and silently skip the part that needs an interpreter |
 | A local MCP server (`command` instead of `url`) | refused: it needs a process, and Android is not running one from a repository |
 | Nothing recognisable | refused, and says which files it looked for |
+| A repository root holding many components | refused as a single component, but names the folders that can be imported, with a ready link to the first |
 
 ## The manifest
 

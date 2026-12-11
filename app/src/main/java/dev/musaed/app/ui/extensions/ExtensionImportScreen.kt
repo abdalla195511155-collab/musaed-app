@@ -361,6 +361,16 @@ fun ReviewContent(
             return@LazyColumn
         }
 
+        if (plan.candidates.isNotEmpty()) {
+            item { SectionTitle("مكوّنات جوه الريبو ده") }
+            items(plan.candidates, key = { "candidate-" + it }) { path ->
+                Text(
+                    path,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace)
+                )
+            }
+        }
+
         if (diff != null && diff.hasChanges) {
             item { SectionTitle("اللي هيتغير") }
             item {

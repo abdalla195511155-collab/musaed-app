@@ -60,6 +60,8 @@ data class InstallPlan(
     val risks: List<String> = emptyList(),
     val verified: Boolean = false,
     val refusal: Refusal? = null,
+    /** Components found elsewhere in the repository when the pasted link pointed at its root. */
+    val candidates: List<String> = emptyList(),
     val existing: InstallRecord? = null
 ) {
     val id: String get() = componentId.ifBlank { source.componentId }
