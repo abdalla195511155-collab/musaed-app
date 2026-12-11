@@ -1,6 +1,7 @@
 package dev.musaed.app.data
 
 import android.content.Context
+import dev.musaed.app.data.extensions.ExtensionGateway
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,9 @@ class ChatRepository(
     private val addOns: AddOnStore,
     private val mcp: McpRuntime,
     private val projects: ProjectStore,
-    private val audit: AuditStore
+    private val audit: AuditStore,
+    /** Installed components whose declared tools the model may call. Empty when none. */
+    private val gateway: ExtensionGateway = ExtensionGateway()
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -215,7 +218,7 @@ class ChatRepository(
         // Never let a slow connector delay the first token: tools are looked up with a short cap.
         val tools = runCatching {
             kotlinx.coroutines.withTimeoutOrNull(8_000) { mcp.tools() } ?: emptyMap()
-        }.getOrDefault(emptyMap()) + (SkillFiles.SERVER to listOf(SkillFiles.declaration))
+        }.getOrDefault(emptyMap()) + gateway.tools() + (SkillFiles.SERVER to listOf(SkillFiles.declaration))
 
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
@@ -456,7 +459,9 @@ class ChatRepository(
         }
 
         return try {
-            mcp.execute(call)
+            // One dispatch point, after the approval gate: a component's tool is not a second
+            // way in, it is the same way in with a different runner behind it.
+            if (gateway.canRun(call.server)) gateway.execute(call) else mcp.execute(call)
         } catch (e: McpException) {
             McpToolResult(e.message ?: "Connector failed", true)
         }

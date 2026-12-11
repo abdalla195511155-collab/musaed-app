@@ -205,6 +205,7 @@ private fun RootScreen() {
                     dev.musaed.app.ui.extensions.ExtensionLibraryScreen(
                         store = Graph.extensions,
                         installer = Graph.extensionInstaller,
+                        settings = Graph.settings,
                         onBack = { navController.popBackStack() },
                         onImport = { navController.navigate("extensions-import") }
                     )

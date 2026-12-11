@@ -13,7 +13,9 @@ import kotlinx.coroutines.sync.withLock
 class McpRuntime(
     private val addOns: AddOnStore,
     private val settings: SettingsStore,
-    private val client: McpClient = McpClient()
+    private val client: McpClient = McpClient(),
+    /** Connectors imported from GitHub: same JSON-RPC client, same gate, same audit. */
+    private val imported: () -> List<dev.musaed.app.data.extensions.InstallRecord> = { emptyList() }
 ) {
 
     data class Server(val name: String, val url: String, val token: String = "")
@@ -31,6 +33,13 @@ class McpRuntime(
             .filter { it.enabled && it.kind == AddOnKind.CONNECTOR && it.endpoint.isNotBlank() }
             .map { Server(it.name.ifBlank { it.source }, it.endpoint.trim()) }
 
+        val fromImported = imported()
+            .filter {
+                it.enabled && it.endpoint.isNotBlank() &&
+                    it.type.equals("connector", ignoreCase = true)
+            }
+            .map { Server(it.name.ifBlank { it.id }, it.endpoint.trim()) }
+
         val fromSettings = settings.settings.value.mcpServers
             .filter { it.url.isNotBlank() && it.enabled }
             .map {
@@ -40,7 +49,7 @@ class McpRuntime(
                     token = it.token
                 )
             }
-        return (fromAddOns + fromSettings).distinctBy { it.url }
+        return (fromAddOns + fromImported + fromSettings).distinctBy { it.url }
     }
 
     fun hasServers(): Boolean = servers().isNotEmpty()

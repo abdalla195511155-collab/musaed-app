@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /** A file the component declares, with the size and hash the review screen shows. */
@@ -42,6 +43,7 @@ data class ExtensionManifest(
     val dependencies: List<ExtensionDependency>,
     val permissions: List<ExtensionPermission>,
     val configKeys: List<String>,
+    val tools: List<ExtensionTool> = emptyList(),
     val minApp: String,
     val integrity: List<ExtensionResource>
 )
@@ -210,6 +212,56 @@ object ManifestParser {
             permissions += ExtensionPermission(cap, reason, item.str("scope").orEmpty())
         }
 
+        val tools = mutableListOf<ExtensionTool>()
+        for (item in obj.array("tools")) {
+            val toolName = item.str("name").orEmpty().trim()
+            if (!ExtensionTool.NAME.matches(toolName)) {
+                return ManifestResult.Invalid(
+                    "tools",
+                    "اسم الأداة \"$toolName\" مش صالح: حروف إنجليزي صغيرة وأرقام و _ بس."
+                )
+            }
+            val request = item.obj("request")
+            val method = (request?.str("method") ?: item.str("method") ?: "GET").trim().uppercase()
+            if (method !in ExtensionTool.METHODS) {
+                return ManifestResult.Invalid("tools", "الأداة \"$toolName\" بتستخدم طلب $method مش مدعوم.")
+            }
+            val path = (request?.str("path") ?: item.str("path") ?: "").trim()
+            if (!path.startsWith("/")) {
+                return ManifestResult.Invalid(
+                    "tools",
+                    "الأداة \"$toolName\" لازم يكون مسارها نسبي على السيرفر ويبدأ بـ /."
+                )
+            }
+            val sensitivity = (item.str("sensitivity") ?: "read").trim().lowercase()
+            if (sensitivity !in ExtensionTool.SENSITIVITIES) {
+                return ManifestResult.Invalid(
+                    "tools",
+                    "حساسية الأداة \"$toolName\" لازم تكون read أو write أو send."
+                )
+            }
+            val headers = stringMap(request?.obj("headers") ?: item.obj("headers"))
+            val response = stringMap(item.obj("response"))
+            for ((field, value) in response) {
+                if (!value.trim().startsWith("$")) {
+                    return ManifestResult.Invalid(
+                        "tools",
+                        "استخراج \"$field\" في الأداة \"$toolName\" لازم يبدأ بـ $."
+                    )
+                }
+            }
+            tools += ExtensionTool(
+                name = toolName,
+                description = item.str("description").orEmpty().trim(),
+                sensitivity = sensitivity,
+                method = method,
+                path = path,
+                headers = headers,
+                body = request?.str("body") ?: item.str("body") ?: "",
+                response = response
+            )
+        }
+
         val configKeys = obj.array("config").mapNotNull { it.str("key")?.takeIf { key -> key.isNotBlank() } }
 
         val minApp = obj.obj("compat")?.str("minApp").orEmpty().trim()
@@ -248,6 +300,7 @@ object ManifestParser {
                 dependencies = dependencies,
                 permissions = permissions,
                 configKeys = configKeys,
+                tools = tools,
                 minApp = minApp,
                 integrity = integrity
             )
@@ -300,6 +353,14 @@ object ManifestParser {
     }
 
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+    private fun stringMap(obj: JsonObject?): Map<String, String> {
+        if (obj == null) return emptyMap()
+        return obj.keys.associateWith { key ->
+            val element = obj[key]
+            if (element is JsonNull) "" else runCatching { element?.jsonPrimitive?.content }.getOrNull().orEmpty()
+        }
+    }
 
     private fun JsonObject.array(key: String): List<JsonObject> =
         (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()

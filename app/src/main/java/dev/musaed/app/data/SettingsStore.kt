@@ -130,6 +130,15 @@ class SettingsStore(
 
     fun setGithubToken(token: String) = update { it.copy(githubToken = token) }
 
+    /** A secret a component's tool declared. Never shown again after it is saved. */
+    fun setExtensionSecret(name: String, value: String) = update { s ->
+        if (value.isBlank()) s.copy(extensionSecrets = s.extensionSecrets - name)
+        else s.copy(extensionSecrets = s.extensionSecrets + (name to value))
+    }
+
+    fun extensionSecret(name: String): String? =
+        _settings.value.extensionSecrets[name]?.takeIf { it.isNotBlank() }
+
     fun setConfirmToolCalls(enabled: Boolean) = update { it.copy(confirmToolCalls = enabled) }
 
     fun setThemeMode(mode: String) = update { it.copy(themeMode = mode) }

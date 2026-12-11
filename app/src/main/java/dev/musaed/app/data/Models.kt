@@ -60,6 +60,11 @@ data class AppSettings(
     val confirmToolCalls: Boolean = true,
     /** Per connector+tool policy: "allow" or "block". Anything else asks. */
     val toolPolicies: Map<String, String> = emptyMap(),
+    /**
+     * Secrets an imported component's tool asked for (`secret.use:<name>`). They live in the same
+     * Keystore-encrypted blob as the API keys and are only ever sent to a granted host.
+     */
+    val extensionSecrets: Map<String, String> = emptyMap(),
     /** "system", "light" or "dark". */
     val themeMode: String = "system",
     /** What each key did last: ok, limited (retryable) or rejected (bad key / no credit). */
