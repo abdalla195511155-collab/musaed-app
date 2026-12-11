@@ -77,6 +77,9 @@ class FileRecordStore(private val index: File) {
 
     fun find(id: String): FileRecord? = _records.value.firstOrNull { it.id == id }
 
+    /** What the stored files take on disk, for the size line on the Files screen. */
+    fun totalBytes(): Long = _records.value.sumOf { it.sizeBytes }
+
     fun add(record: FileRecord): FileRecord {
         write(_records.value + record)
         return record
