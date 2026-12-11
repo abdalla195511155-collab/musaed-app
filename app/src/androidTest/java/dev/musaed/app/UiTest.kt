@@ -45,12 +45,32 @@ abstract class AppUiTest {
         resetAppState()
         onBeforeLaunch()
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        if (manualClock) {
+            compose.mainClock.autoAdvance = false
+            compose.mainClock.advanceTimeBy(1_000)
+        }
         compose.waitForIdle()
     }
 
     @After
     fun closeApp() {
         if (::scenario.isInitialized) scenario.close()
+    }
+
+    /**
+     * Screens that open a bottom sheet (settings, connectors, the account sheet) can leave
+     * Espresso waiting for an idle that never arrives. Those tests drive the Compose clock by
+     * hand for their whole run: with autoAdvance off, waiting for idle returns immediately and
+     * the test decides when time moves.
+     */
+    protected open val manualClock: Boolean get() = false
+
+    protected fun settle() {
+        if (manualClock) {
+            compose.mainClock.advanceTimeBy(500)
+        } else {
+            compose.waitForIdle()
+        }
     }
 
     /** Seed settings or stores here; it runs before the activity is created. */
@@ -152,7 +172,7 @@ abstract class AppUiTest {
             compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText(text, substring = false).onFirst().performClick()
-        compose.waitForIdle()
+        settle()
     }
 
     protected fun tapDesc(desc: String) {
@@ -160,7 +180,7 @@ abstract class AppUiTest {
         val node = compose.onAllNodesWithContentDescription(desc, substring = true).onFirst()
         runCatching { node.performScrollTo() }
         node.performClick()
-        compose.waitForIdle()
+        settle()
     }
 
     /** Text fields in visual order; index 0 is the first field on screen. */
@@ -181,7 +201,7 @@ abstract class AppUiTest {
         val node = dialogField(index)
         node.performTextClearance()
         node.performTextInput(value)
-        compose.waitForIdle()
+        settle()
     }
 
     protected fun fieldCount(): Int = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
@@ -193,7 +213,7 @@ abstract class AppUiTest {
 
     protected fun back() {
         Espresso.pressBack()
-        compose.waitForIdle()
+        settle()
     }
 
     // ---- navigation ----------------------------------------------------------------------

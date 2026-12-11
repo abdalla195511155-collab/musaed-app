@@ -10,6 +10,8 @@ import org.junit.Test
 /** Every control on the settings screen, one tap each. */
 class SettingsTest : AppUiTest() {
 
+    override val manualClock: Boolean get() = true
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey(label = "المفتاح الأساسي")

@@ -30,8 +30,15 @@ echo "animation scales: $(adb shell settings get global window_animation_scale |
 adb shell cmd package compile -m speed -f dev.musaed.app || true
 adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
+SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
+if [ -n "${TEST_CLASS:-}" ]; then
+  # A dispatched run can narrow to one class; the package selection stays the default so an
+  # ordinary run still picks up every class.
+  SELECTION=(-Pandroid.testInstrumentationRunnerArguments.class="${TEST_CLASS}")
+fi
+
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
-  -Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app
+  "${SELECTION[@]}"
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})

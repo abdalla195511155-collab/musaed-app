@@ -14,6 +14,8 @@ class ConnectorsTest : AppUiTest() {
 
     private val mcp = MockWebServer()
 
+    override val manualClock: Boolean get() = true
+
     override fun onBeforeLaunch() {
         skipOnboarding()
     }

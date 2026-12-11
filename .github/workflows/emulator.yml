@@ -7,6 +7,11 @@ on:
     branches: [ main, master ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      test_class:
+        description: 'Optional: run only this test class (e.g. dev.musaed.app.ExtensionReviewTest). Leave empty for the whole suite.'
+        required: false
+        default: '' 
 
 concurrency:
   group: emulator-${{ github.ref }}
@@ -24,6 +29,7 @@ jobs:
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       NUM_SHARDS: 3
+      TEST_CLASS: ${{ github.event.inputs.test_class }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -136,7 +142,15 @@ jobs:
           path: reports
 
       - name: Job summary and executed-vs-authored guard
+        env:
+          TEST_CLASS: ${{ github.event.inputs.test_class }}
         run: |
-          python3 .github/scripts/test-summary.py "Instrumented UI tests (all shards)" \
-            "reports/**/TEST-*.xml" \
-            --guard-sources app/src/androidTest >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "${TEST_CLASS}" ]; then
+            python3 .github/scripts/test-summary.py "Instrumented UI tests (all shards)" \
+              "reports/**/TEST-*.xml" --guard-sources app/src/androidTest >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 .github/scripts/test-summary.py "Instrumented UI tests, filtered to ${TEST_CLASS}" \
+              "reports/**/TEST-*.xml" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Filtered run: the executed-vs-authored guard does not apply." >> "$GITHUB_STEP_SUMMARY"
+          fi

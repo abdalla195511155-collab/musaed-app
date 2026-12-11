@@ -5,6 +5,8 @@ import org.junit.Test
 /** Every row in the drawer, and every row in the account sheet. */
 class DrawerNavTest : AppUiTest() {
 
+    override val manualClock: Boolean get() = true
+
     override fun onBeforeLaunch() {
         skipOnboarding()
         seedKey()
