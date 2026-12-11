@@ -512,9 +512,11 @@ class ChatRepository(
                         }
                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
                         var truncated: StreamEvent.Truncated? = null
-                        val history = _messages.value.filter {
-                            it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
-                        }
+                        val history = forWire(
+                            _messages.value.filter {
+                                it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
+                            }
+                        )
 
                         client.stream(key, systemPrompt, history, if (closing) emptyMap() else tools).collect { event ->
                             when (event) {
@@ -723,6 +725,26 @@ class ChatRepository(
             settle()
         } finally {
             persist()
+        }
+    }
+
+    /**
+     * What is sent back to the provider, which is not the same as what the user keeps.
+     *
+     * A tool result stays whole in the transcript so the user can read it later, but a
+     * reconciliation answer runs to 200,000 characters and every later turn in that conversation
+     * re-sent all of it: the same prompt, paid for on every message, and the fastest way to reach
+     * the provider's context limit. The cap is on the wire only, and the cut is said out loud so
+     * the model knows it is looking at a part of the result rather than all of it.
+     */
+    internal fun forWire(messages: List<ChatMessage>): List<ChatMessage> = messages.map { message ->
+        if (message.role == ChatMessage.Role.TOOL && message.content.length > MAX_TOOL_RESULT_CHARS) {
+            message.copy(
+                content = message.content.take(MAX_TOOL_RESULT_CHARS) +
+                    "\n\n[اقتطعت هنا: النتيجة الأصلية أطول، والباقي موجود في السجل عند المستخدم.]"
+            )
+        } else {
+            message
         }
     }
 
@@ -1088,6 +1110,9 @@ class ChatRepository(
          * the honest end of it is visible: reaching the ceiling asks the model to close out.
          */
         const val MAX_TOOL_ROUNDS = 40
+
+        /** How much of one tool result is re-sent to the provider on later turns. */
+        const val MAX_TOOL_RESULT_CHARS = 20_000
 
         /**
          * How long one turn may run. Past this the tools stop and the model is asked to wrap up.
