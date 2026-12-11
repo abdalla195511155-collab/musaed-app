@@ -25,14 +25,36 @@ class ProjectStore(context: Context) {
     private val file = File(context.applicationContext.filesDir, "projects.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /**
+     * Set when the index on disk could not be read. The screen shows this instead of an empty
+     * list, because "your data is damaged" and "you have no data" are not the same thing.
+     */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    /** The banner was read and closed. The kept copy of the damaged file is not touched. */
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     private val _projects = MutableStateFlow(read())
     val projects: StateFlow<List<Project>> = _projects.asStateFlow()
 
-    private fun read(): List<Project> = runCatching {
-        val text = JsonFile.read(file)
-        if (text == null) emptyList() else
-        json.decodeFromString(ListSerializer(Project.serializer()), text)
-    }.getOrDefault(emptyList())
+    private fun read(): List<Project> = when (val stored = JsonFile.load(file)) {
+        is StoredText.Ok -> runCatching {
+            json.decodeFromString(ListSerializer(Project.serializer()), stored.text)
+        }.getOrElse { reportDamage(); emptyList() }
+        is StoredText.Damaged -> {
+            reportDamage()
+            emptyList()
+        }
+        StoredText.Missing -> emptyList()
+    }
+
+    private fun reportDamage() {
+        _damaged.value = DamagedData.report("المشاريع", file)
+    }
 
     private fun write(list: List<Project>) {
         _projects.value = list.sortedByDescending { it.updatedAt }

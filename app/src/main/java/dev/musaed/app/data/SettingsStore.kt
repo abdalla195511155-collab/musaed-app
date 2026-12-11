@@ -68,7 +68,12 @@ class SettingsStore(
     }
 
     private fun decode(raw: String): AppSettings =
-        runCatching { json.decodeFromString(AppSettings.serializer(), raw) }.getOrDefault(AppSettings())
+        runCatching { json.decodeFromString(AppSettings.serializer(), raw) }.getOrElse {
+            // The blob decrypted but is not the settings we wrote: say so instead of quietly
+            // presenting a fresh install with no keys and no tool policies.
+            _storageError.value = CORRUPT
+            AppSettings()
+        }
 
     /**
      * Writes the settings only if the encrypted blob lands and decrypts back to what we wrote.
@@ -235,6 +240,9 @@ class SettingsStore(
         const val UNREADABLE =
             "الإعدادات المشفّرة على الجهاز مش بتتفتح على الجهاز ده، فمفيش مفاتيح ظاهرة. " +
                 "الملف المشفّر متساب زي ما هو ومفيش حاجة اتمسحت."
+        const val CORRUPT =
+            "الإعدادات اللي على الجهاز مش مقروءة، فبدأت بإعدادات جديدة. المفاتيح والسياسات " +
+                "اللي كانت متسجلة محتاجة تتضاف تاني."
         const val STILL_PLAINTEXT =
             "التشفير مش شغال على الجهاز ده، فالمفاتيح لسه متخزنة من غير تشفير. " +
                 "اقفل التطبيق وافتحه تاني."

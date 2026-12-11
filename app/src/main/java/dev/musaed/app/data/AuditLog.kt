@@ -29,14 +29,35 @@ class AuditStore(context: Context) {
     private val file = File(context.applicationContext.filesDir, "tool-audit.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /**
+     * Set when the index on disk could not be read. The screen shows this instead of an empty
+     * list, because "your data is damaged" and "you have no data" are not the same thing.
+     */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    /** The banner was read and closed. The kept copy of the damaged file is not touched. */
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     private val _entries = MutableStateFlow(read())
     val entries: StateFlow<List<ToolCallEntry>> = _entries.asStateFlow()
 
-    private fun read(): List<ToolCallEntry> = runCatching {
-        val text = JsonFile.read(file)
-        if (text == null) emptyList() else
-        json.decodeFromString(ListSerializer(ToolCallEntry.serializer()), text)
-    }.getOrDefault(emptyList())
+    private fun read(): List<ToolCallEntry> = when (val stored = JsonFile.load(file)) {
+        is StoredText.Ok -> runCatching {
+            json.decodeFromString(ListSerializer(ToolCallEntry.serializer()), stored.text)
+        }.getOrElse {
+            _damaged.value = DamagedData.report("سجل الأدوات", file)
+            emptyList()
+        }
+        is StoredText.Damaged -> {
+            _damaged.value = DamagedData.report("سجل الأدوات", file)
+            emptyList()
+        }
+        StoredText.Missing -> emptyList()
+    }
 
     private fun write(list: List<ToolCallEntry>) {
         _entries.value = list.sortedByDescending { it.at }

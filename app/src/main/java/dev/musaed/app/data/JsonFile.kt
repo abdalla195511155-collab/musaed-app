@@ -3,6 +3,24 @@ package dev.musaed.app.data
 import java.io.File
 
 /**
+ * What was on disk when a store asked for its file.
+ *
+ * The three answers have to be different, because they mean different things to the user: nothing
+ * has ever been saved (a fresh install), the text came back, or there is something there and none
+ * of it can be read. The old reader returned null for the first and the third alike, and every
+ * store turned that null into an empty list, so a damaged index looked exactly like a fresh
+ * install: the user's chats or projects appeared to have been deleted, with nothing on screen.
+ */
+sealed interface StoredText {
+    data object Missing : StoredText
+
+    data class Ok(val text: String) : StoredText
+
+    /** The file and its backup both failed: the bytes are there, the text is not. */
+    data class Damaged(val reason: String) : StoredText
+}
+
+/**
  * Small JSON stores on disk, written so a crash or a full disk cannot take the old copy with it.
  *
  * `File.writeText` truncates first: if the process dies mid-write the file is left half written,
@@ -31,17 +49,34 @@ object JsonFile {
         }
     }
 
-    /** The saved text, or null when nothing readable exists (main file, then the backup). */
-    fun read(file: File): String? {
-        if (file.exists()) {
-            val text = runCatching { file.readText() }.getOrNull()
-            if (!text.isNullOrBlank()) return text
-        }
-        val bak = File(file.parentFile, file.name + ".bak")
-        if (bak.exists()) {
-            val text = runCatching { bak.readText() }.getOrNull()
-            if (!text.isNullOrBlank()) return text
-        }
-        return null
+    /**
+     * The saved text, or why there is none: the main file first, then the backup.
+     *
+     * A blank file counts as nothing written, which is what the atomic writer leaves behind if the
+     * process died before the rename.
+     */
+    fun load(file: File): StoredText {
+        val backup = File(file.parentFile, file.name + ".bak")
+        val mainExists = file.exists()
+        val backupExists = backup.exists()
+        if (!mainExists && !backupExists) return StoredText.Missing
+
+        readText(file)?.let { return StoredText.Ok(it) }
+        readText(backup)?.let { return StoredText.Ok(it) }
+
+        return StoredText.Damaged(
+            if (mainExists && backupExists) "the file and its backup could not be read"
+            else if (mainExists) "the file could not be read"
+            else "the backup could not be read"
+        )
     }
+
+    /** For a caller that has nothing to tell the user; a damaged file reads as nothing. */
+    fun read(file: File): String? = when (val stored = load(file)) {
+        is StoredText.Ok -> stored.text
+        else -> null
+    }
+
+    private fun readText(file: File): String? =
+        runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
 }

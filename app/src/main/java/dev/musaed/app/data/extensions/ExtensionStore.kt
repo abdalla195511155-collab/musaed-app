@@ -91,16 +91,34 @@ class ExtensionStore(filesDir: File) {
     private val root = File(filesDir, "ext")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /** Set when the installed-components index could not be read. Shown instead of an empty list. */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     private val _records = MutableStateFlow(read())
     val records: StateFlow<List<InstallRecord>> = _records.asStateFlow()
 
     private val _audit = MutableStateFlow(readAudit())
     val audit: StateFlow<List<InstallAuditEntry>> = _audit.asStateFlow()
 
-    private fun read(): List<InstallRecord> = runCatching {
-        val text = JsonFile.read(file) ?: return emptyList()
-        json.decodeFromString(ListSerializer(InstallRecord.serializer()), text)
-    }.getOrDefault(emptyList())
+    private fun read(): List<InstallRecord> = (when (val stored = JsonFile.load(file)) {
+        is StoredText.Ok -> runCatching {
+            json.decodeFromString(ListSerializer(InstallRecord.serializer()), stored.text)
+        }.getOrElse {
+            _damaged.value = DamagedData.report("المكوّنات", file)
+            emptyList()
+        }
+        is StoredText.Damaged -> {
+            _damaged.value = DamagedData.report("المكوّنات", file)
+            emptyList()
+        }
+        StoredText.Missing -> emptyList()
+    })
         // Trust is derived on every read, never taken from what was stored: a record edited on
         // disk cannot grant itself the badge either.
         .map { it.copy(verified = TrustPolicy.isVerified(it.source)) }
@@ -112,10 +130,19 @@ class ExtensionStore(filesDir: File) {
         }
     }
 
-    private fun readAudit(): List<InstallAuditEntry> = runCatching {
-        val text = JsonFile.read(auditFile) ?: return emptyList()
-        json.decodeFromString(ListSerializer(InstallAuditEntry.serializer()), text)
-    }.getOrDefault(emptyList())
+    private fun readAudit(): List<InstallAuditEntry> = when (val stored = JsonFile.load(auditFile)) {
+        is StoredText.Ok -> runCatching {
+            json.decodeFromString(ListSerializer(InstallAuditEntry.serializer()), stored.text)
+        }.getOrElse {
+            _damaged.value = DamagedData.report("سجل التثبيت", auditFile)
+            emptyList()
+        }
+        is StoredText.Damaged -> {
+            _damaged.value = DamagedData.report("سجل التثبيت", auditFile)
+            emptyList()
+        }
+        StoredText.Missing -> emptyList()
+    }
 
     private fun log(entry: InstallAuditEntry) {
         _audit.value = (listOf(entry) + _audit.value).take(200)

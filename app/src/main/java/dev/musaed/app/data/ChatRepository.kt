@@ -113,6 +113,18 @@ class ChatRepository(
     private val _composerInsertion = MutableStateFlow<String?>(null)
     val composerInsertion: StateFlow<String?> = _composerInsertion.asStateFlow()
 
+    private val _damaged = MutableStateFlow<DamageReport?>(null)
+
+    /**
+     * Set when conversations.json could not be read. The chat screen says so rather than opening on
+     * an empty transcript that reads as "all your chats are gone".
+     */
+    val damaged: StateFlow<DamageReport?> = _damaged.asStateFlow()
+
+    fun dismissDamage() {
+        _damaged.value = null
+    }
+
     init {
         load()
     }
@@ -120,11 +132,19 @@ class ChatRepository(
     // ---------------------------------------------------------------- conversations
 
     private fun load() {
-        val saved = runCatching {
-            val text = JsonFile.read(storeFile)
-            if (text == null) emptyList() else
-            json.decodeFromString(ListSerializer(Conversation.serializer()), text)
-        }.getOrDefault(emptyList())
+        val saved = when (val stored = JsonFile.load(storeFile)) {
+            is StoredText.Ok -> runCatching {
+                json.decodeFromString(ListSerializer(Conversation.serializer()), stored.text)
+            }.getOrElse {
+                _damaged.value = DamagedData.report("المحادثات", storeFile)
+                emptyList()
+            }
+            is StoredText.Damaged -> {
+                _damaged.value = DamagedData.report("المحادثات", storeFile)
+                emptyList()
+            }
+            StoredText.Missing -> emptyList()
+        }
 
         if (saved.isEmpty()) {
             val fresh = Conversation()
