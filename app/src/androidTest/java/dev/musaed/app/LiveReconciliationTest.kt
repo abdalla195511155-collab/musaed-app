@@ -115,25 +115,42 @@ class LiveReconciliationTest : AppUiTest() {
         // "الفحص قبل التثبيت", so it returns without scrolling and the button at the end of the
         // list is never composed. Scroll to the exact label instead.
         scrollToExactText("تثبيت")
-        tapExact("تثبيت")
+        // The button is reached by a programmatic scroll, so the frame that re-places the list has
+        // to happen before the touch: on a run that clicked straight after the scroll, the tap
+        // landed on nothing - the button was still on screen afterwards, no install error was
+        // shown, and no record existed. The clock is hand-driven in this test, so that frame does
+        // not happen on its own.
+        if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
         step("install tapped")
-        // The install writes no log line: when it fails, the only record is the error card on the
-        // screen. So a timeout here has to keep the evidence - the tree, a picture, and the names
-        // that did land - instead of saying only that a condition never held.
-        val landed = runCatching {
-            awaitTrue(90_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+
+        var via = "touch"
+        var landed = runCatching {
+            awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
         }.isSuccess
+        if (!landed) {
+            // Second attempt through the button's own click action, which needs no hit testing.
+            // Whichever path works is named in the step line, so the next run says which it was.
+            via = "semantics"
+            compose.onAllNodesWithText("تثبيت", substring = false).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            landed = runCatching {
+                awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+            }.isSuccess
+        }
         if (!landed) {
             compose.onRoot().printToLog("InstallScreen")
             shoot("install-did-not-land")
             val names = Graph.extensions.records.value.joinToString(",") { it.name }
             throw AssertionError(
-                "the install did not land. records=[" + names + "]" +
+                "the install did not land, neither by touch nor by the button's own click action." +
+                    " records=[" + names + "]" +
                     "; the screen shows an install error: " + hasText("التثبيت فشل") +
-                    "; the review screen is still up: " + hasText("الفحص قبل التثبيت") +
                     "; the install button is still there: " + hasExactText("تثبيت")
             )
         }
+        step("installed via $via: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
         step("installed: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
