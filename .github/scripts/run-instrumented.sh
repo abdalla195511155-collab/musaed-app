@@ -32,6 +32,15 @@ fi
 echo "emulator ready: $(adb shell service check input | tr -d '\r')"
 adb devices
 
+# The soft keyboard is a separate process with its own window animations, and on this emulator it
+# is what keeps Compose from ever reporting idle after a text field takes focus: the logcat of a
+# hung test shows the IME starting input at the same second the test stopped making progress.
+# Compose injects text straight into the field, so the keyboard is not needed by any test.
+adb shell ime list -s 2>/dev/null | tr -d '\r' | while read -r ime; do
+  [ -n "$ime" ] && adb shell ime disable "$ime" >/dev/null 2>&1 || true
+done
+echo "ime disabled: $(adb shell settings get secure default_input_method | tr -d '\r')"
+
 # A ModalBottomSheet that never settles under Espresso's idle check is usually the system
 # animation scales. Set all three and prove they took: a fresh AVD sometimes resets them.
 adb shell settings put global window_animation_scale 0 || true
