@@ -61,7 +61,11 @@ fun AddOnsScreen(
     viewModel: AddOnsViewModel,
     onBack: () -> Unit,
     onOpenLocalSkills: () -> Unit,
-    onOpenAddOn: (String) -> Unit = {}
+    onOpenAddOn: (String) -> Unit = {},
+    /** Components imported from GitHub (skills, Claude plugins, connectors) live in their own
+     *  library; this row is how someone who thinks of them as add-ons finds them. */
+    importedCount: Int = 0,
+    onOpenImported: () -> Unit = {}
 ) {
     val addOns by viewModel.addOns.collectAsState()
     val state by viewModel.state.collectAsState()
@@ -136,6 +140,17 @@ fun AddOnsScreen(
             ) {
                 Text(
                     "إدارة ملفات SKILL.md المحلية",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+
+            TextButton(
+                onClick = onOpenImported,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                Text(
+                    if (importedCount > 0) "المكوّنات المستوردة من GitHub ($importedCount)"
+                    else "استيراد مكوّن من GitHub",
                     style = MaterialTheme.typography.labelSmall
                 )
             }

@@ -184,11 +184,14 @@ private fun RootScreen(startRoute: String? = null) {
                     )
                 }
                 composable("addons") {
+                    val imported by Graph.extensions.records.collectAsState()
                     AddOnsScreen(
                         viewModel = addOnsViewModel,
                         onBack = { navController.popBackStack() },
                         onOpenLocalSkills = { navController.navigate("skills") },
-                        onOpenAddOn = { id -> navController.navigate("addon/${android.net.Uri.encode(id)}") }
+                        onOpenAddOn = { id -> navController.navigate("addon/${android.net.Uri.encode(id)}") },
+                        importedCount = imported.size,
+                        onOpenImported = { navController.navigate("extensions") }
                     )
                 }
                 composable("skills") { SkillsScreen(skillsViewModel) }
