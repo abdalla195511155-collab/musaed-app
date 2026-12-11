@@ -54,6 +54,9 @@ jobs:
         run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build debug APK
+        # Also always: the APK is how the app's size is measured, and the Python runtime is the
+        # first change that adds tens of megabytes to it. A red unit test must not hide the number.
+        if: always()
         run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Job summary
