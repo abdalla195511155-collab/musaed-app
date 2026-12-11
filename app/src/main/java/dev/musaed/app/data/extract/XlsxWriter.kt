@@ -21,6 +21,41 @@ internal object XlsxWriter {
     /** One cell's worth of decision: is this text a number the sheet should hold as a number? */
     private val NUMERIC = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?")
 
+    /**
+     * Column widths, so a person opening the workbook can read it without resizing anything.
+     *
+     * A sheet with no widths gets the default column everywhere, and a cell whose neighbour is
+     * also filled is clipped to a handful of characters: a reconciliation of 600 rows then reads
+     * as fragments. The width is the longest cell in the column, floored so a header stays
+     * visible and capped so one long description cannot push the amounts off the screen.
+     */
+    private fun columns(rows: List<List<String>>, width: Int): String {
+        if (width <= 0) return ""
+        val longest = IntArray(width)
+        rows.forEach { row ->
+            row.forEachIndexed { index, value ->
+                if (index < width) {
+                    val length = value.trim().length
+                    if (length > longest[index]) longest[index] = length
+                }
+            }
+        }
+        val out = StringBuilder("<cols>")
+        for (index in 0 until width) {
+            val size = (longest[index].coerceAtLeast(MIN_COLUMN_CHARS) + 2).coerceAtMost(MAX_COLUMN_CHARS)
+            out.append("<col min=\"").append(index + 1).append("\" max=\"").append(index + 1)
+                .append("\" width=\"").append(size).append("\" customWidth=\"1\"/>")
+        }
+        out.append("</cols>")
+        return out.toString()
+    }
+
+    /** Narrow enough to keep a sheet on one screen, wide enough for a date or an amount. */
+    private const val MIN_COLUMN_CHARS = 9
+
+    /** A long Arabic description does not get to take the whole width of the screen. */
+    private const val MAX_COLUMN_CHARS = 52
+
     fun write(rows: List<List<String>>, sheetName: String = "Sheet1"): ByteArray {
         require(rows.isNotEmpty()) { "a workbook needs at least one row" }
         val width = rows.maxOf { it.size }
@@ -31,6 +66,7 @@ internal object XlsxWriter {
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
         sheet.append("""<dimension ref="A1:""").append(Cell.addressOf(rows.size - 1, (width - 1).coerceAtLeast(0)))
             .append(""""/>""")
+        sheet.append(columns(rows, width))
         sheet.append("<sheetData>")
         rows.forEachIndexed { rowIndex, row ->
             sheet.append("<row r=\"").append(rowIndex + 1).append("\">")

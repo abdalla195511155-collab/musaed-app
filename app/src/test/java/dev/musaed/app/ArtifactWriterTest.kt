@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.ArtifactWriter
+import dev.musaed.app.data.extract.CellKind
 import dev.musaed.app.data.extract.TextExtraction
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -119,5 +120,43 @@ class ArtifactWriterTest {
         assertNotNull(artifact)
         assertEquals("conv-7", artifact.conversationId)
         assertEquals("reconciliation-nov.xlsx", artifact.name)
+    }
+
+    @Test
+    fun `a body with sheet markers becomes a workbook with those sheets, styled`() {
+        val store = store()
+        val body = listOf(
+            "## الملخص",
+            "البند,المبلغ",
+            "==كشف الحساب",
+            "رصيد الإقفال,\"13,193.85\"",
+            "==دفتر الأستاذ",
+            "رصيد الإقفال,\"13,193.85\"",
+            "الفرق,\"0.00\"",
+            "## المطابقات",
+            "تاريخ البنك,البيان,المبلغ",
+            "08/09/2026,شركة مشد,\"572.00\"",
+            "10/09/2026,محطة النجاح,\"-11,040.00\"",
+            "## مستخرج الكشف",
+            "التاريخ,البيان,المبلغ,الرصيد الجاري",
+            "30/09/2026,شركة مشد,\"572.00\",\"11,905.05\"",
+            "## المطابقة اليومية",
+            "اليوم,مطابق,غير مطابق",
+            "08/09/2026,2,0"
+        ).joinToString("\n")
+        val result = ArtifactWriter.write(store, "conv-2", "reconciliation-sep.xlsx", "xlsx", body)
+        assertFalse(result.text, result.isError)
+
+        val artifact = store.artifacts.value.single()
+        assertEquals(xlsxMime, artifact.mime)
+        val read = TextExtraction.extract(File(store.pathOf(artifact)).readBytes(), xlsxMime, artifact.name)
+        assertTrue("the workbook has to be readable: ${read.reason}", read.isUsable)
+        assertEquals(
+            listOf("الملخص", "المطابقات", "مستخرج الكشف", "المطابقة اليومية"),
+            read.tables.map { it.name }
+        )
+        val pairs = read.tables.first { it.name == "المطابقات" }
+        assertEquals("a date is a date", CellKind.DATE, pairs.cells.first { it.address == "A2" }.kind)
+        assertEquals("a payment is a number with its sign", -11040.0, pairs.cells.first { it.address == "C3" }.number!!, 0.0001)
     }
 }

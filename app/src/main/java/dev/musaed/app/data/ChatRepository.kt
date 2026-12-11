@@ -8,6 +8,7 @@ import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionSkills
+import dev.musaed.app.data.reconcile.ReconcileTool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +50,9 @@ class ChatRepository(
     /** Skills an imported Claude plugin brought; read from the installed copy on disk. */
     private val pluginSkills: ExtensionSkills = ExtensionSkills(),
     /** Where a file the model writes lands, so it shows up in the Files screen. */
-    private val artifacts: ArtifactStore = ArtifactStore(context)
+    private val artifacts: ArtifactStore = ArtifactStore(context),
+    /** The files the user brought in, which is where reconcile_files reads its two sides from. */
+    private val fileRecords: FileRecordStore = FileRecordStore(context)
 ) {
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "conversations.json")
@@ -349,7 +352,10 @@ class ChatRepository(
                 resolveSkillByToken(token)?.let { selectSkill(it) }
             }
         }
-        if (prompt.isBlank() && skillToken != null) return
+        // A skill and its files are the whole instruction: the body says what to do with them, so
+        // a turn with no typed words still goes out. Only a bare token with nothing attached, and
+        // a message with nothing in it at all, are refused.
+        if (prompt.isBlank() && skillToken != null && attachments.isEmpty()) return
         if (prompt.isBlank() && attachments.isEmpty()) return
 
         val keys = orderedKeys()
@@ -360,7 +366,7 @@ class ChatRepository(
 
         val userMessage = ChatMessage(
             role = ChatMessage.Role.USER,
-            content = prompt.ifBlank { "شوف الملفات المرفقة." },
+            content = prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
             attachments = attachments
         )
         val assistantId = java.util.UUID.randomUUID().toString()
@@ -387,7 +393,13 @@ class ChatRepository(
             // where the list is built, not only where the call is made.
             ToolBridge.offered(found, settings.settings.value.toolPolicies)
         } + ToolBridge.offered(gateway.tools(), settings.settings.value.toolPolicies) +
-            (SkillFiles.SERVER to listOf(SkillFiles.declaration, ArtifactWriter.declaration))
+            (
+                SkillFiles.SERVER to listOf(
+                    SkillFiles.declaration,
+                    ArtifactWriter.declaration,
+                    ReconcileTool.declaration
+                )
+                )
 
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
@@ -589,6 +601,18 @@ class ChatRepository(
     }
 
     /**
+     * The words for a turn the user made by attaching files and picking a skill, without typing
+     * anything. The skill body already says what to do with them, so this only names what arrived
+     * and which skill it is for: the user should never have to write a prompt to get a skill to
+     * run on the files they just attached.
+     */
+    private fun attachedOnlyMessage(skill: SelectedSkill?, attachments: List<Attachment>): String {
+        val names = attachments.joinToString("، ") { it.name }
+        val files = if (names.isBlank()) "الملفات المرفقة" else "الملفات المرفقة: $names"
+        return if (skill != null) "شوف $files، ونفّذ مهارة «${skill.name}» عليهم." else "شوف $files."
+    }
+
+    /**
      * Runs one tool call. When the user asked to be asked, the coroutine parks on a gate until
      * they answer in the sheet; a decline is returned to the model as a tool error so it can
      * explain instead of silently pretending the tool worked.
@@ -643,6 +667,9 @@ class ChatRepository(
         if (call.server == SkillFiles.SERVER) {
             if (call.tool == ArtifactWriter.TOOL) {
                 return ArtifactWriter.run(artifacts, _currentId.value, call.arguments.toString())
+            }
+            if (call.tool == ReconcileTool.TOOL) {
+                return ReconcileTool.run(fileRecords, call.arguments.toString())
             }
             return skills.readSkillFileTool(call.tool, call.arguments.toString())
         }

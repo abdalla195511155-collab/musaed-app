@@ -1,0 +1,263 @@
+package dev.musaed.app.data.reconcile
+
+import dev.musaed.app.data.extract.CellKind
+import dev.musaed.app.data.extract.ExtractionResult
+import dev.musaed.app.data.extract.ExtractionTable
+
+/** One posted line of the ledger, with the two money columns kept apart as the sheet prints them. */
+data class LedgerRow(
+    /** Position among the dated rows, 1 for the first. */
+    val index: Int,
+    /** The spreadsheet row it came from, so a person can find it in the workbook. */
+    val sheetRow: Int,
+    val date: String,
+    val description: String,
+    val debit: Double,
+    val credit: Double
+) {
+    /** Signed the way the statement prints it: positive is money in, negative is money out. */
+    val signed: Double get() = Money.round2(debit - credit)
+}
+
+/**
+ * Which columns were read as what. Reported with the result, because a reconciliation is only as
+ * good as the columns it read: a person must be able to see that the date came from C, the
+ * description from K, and the amounts from T and U.
+ */
+data class LedgerLayout(
+    val dateColumn: Int,
+    val descriptionColumn: Int,
+    val debitColumn: Int,
+    val creditColumn: Int,
+    val openingSheetRow: Int?,
+    val openingAmount: Double?,
+    val notes: List<String>
+) {
+    fun letter(column: Int): String = dev.musaed.app.data.extract.Cell.columnName(column)
+}
+
+data class LedgerTable(
+    val rows: List<LedgerRow>,
+    val layout: LedgerLayout?,
+    val opening: Double?,
+    val closing: Double?,
+    val problems: List<String>
+) {
+    val inTotal: Double get() = Money.round2(rows.sumOf { it.debit })
+    val outTotal: Double get() = Money.round2(rows.sumOf { it.credit })
+    val net: Double get() = Money.round2(rows.sumOf { it.signed })
+}
+
+/**
+ * The ledger side of a reconciliation, read from the workbook the app already extracts.
+ *
+ * A GL export has no header row a parser can trust and no fixed column order, so the columns are
+ * found from what they contain rather than from where they sit: the column that holds dates is the
+ * date column, the pair of columns where each row has a value in exactly one of them is the
+ * debit/credit pair, and the column with the longest text is the description. What was found is
+ * reported, so a wrong reading is visible instead of silently producing wrong numbers.
+ */
+object LedgerTableBuilder {
+
+    fun build(result: ExtractionResult): LedgerTable {
+        val table = result.tables.firstOrNull()
+            ?: return LedgerTable(
+                emptyList(), null, null, null,
+                listOf("the workbook came back with no table: ${result.reason ?: "nothing was extracted"}")
+            )
+
+        val problems = ArrayList<String>()
+        val notes = ArrayList<String>()
+        val dateColumn = dateColumnOf(table)
+        if (dateColumn == null) {
+            return LedgerTable(
+                emptyList(), null, null, null,
+                listOf("no column holds dates, so the workbook could not be read as a ledger")
+            )
+        }
+
+        val numeric = numericColumns(table, dateColumn)
+        if (numeric.size < 2) {
+            return LedgerTable(
+                emptyList(), null, null, null,
+                listOf(
+                    "the workbook has ${numeric.size} numeric column(s) besides the date; a ledger " +
+                        "needs a debit and a credit column"
+                )
+            )
+        }
+        val pair = moneyPair(table, numeric)
+        val opening = openingRowOf(table, dateColumn, pair.first, pair.second)
+        // A bank account is an asset: its opening balance sits in the column the account is
+        // debited in, which is how the two money columns are told apart when nothing labels them.
+        val debitColumn: Int
+        val creditColumn: Int
+        if (opening != null && opening.second != null) {
+            debitColumn = opening.second!!
+            creditColumn = if (debitColumn == pair.first) pair.second else pair.first
+        } else {
+            debitColumn = pair.first
+            creditColumn = pair.second
+            notes += "no opening-balance row was found, so the first money column is read as the debit"
+        }
+
+        val descriptionColumn = descriptionColumnOf(table, setOf(dateColumn, debitColumn, creditColumn))
+
+        val rows = ArrayList<LedgerRow>()
+        for (row in 0 until table.rowCount) {
+            val date = dateAt(table, dateColumn, row) ?: continue
+            val debit = table.cell(row, debitColumn)?.number ?: 0.0
+            val credit = table.cell(row, creditColumn)?.number ?: 0.0
+            if (Money.cents(debit) == 0L && Money.cents(credit) == 0L) {
+                problems += "row ${row + 1} has a date but no amount, so it is not a posting"
+                continue
+            }
+            rows += LedgerRow(
+                index = rows.size + 1,
+                sheetRow = row + 1,
+                date = date,
+                description = descriptionColumn?.let { table.cell(row, it)?.text.orEmpty() }.orEmpty().trim(),
+                debit = Money.round2(debit),
+                credit = Money.round2(credit)
+            )
+        }
+
+        val openingAmount = opening?.let { it.first }
+        val closing = if (openingAmount != null) {
+            Money.round2(openingAmount + rows.sumOf { it.debit } - rows.sumOf { it.credit })
+        } else {
+            null
+        }
+        if (openingAmount != null && opening?.second == null) {
+            notes += "an opening-balance row was found but both money columns were empty on it"
+        }
+
+        return LedgerTable(
+            rows = rows,
+            layout = LedgerLayout(
+                dateColumn = dateColumn,
+                descriptionColumn = descriptionColumn ?: -1,
+                debitColumn = debitColumn,
+                creditColumn = creditColumn,
+                openingSheetRow = opening?.let { it.third },
+                openingAmount = openingAmount,
+                notes = notes
+            ),
+            opening = openingAmount,
+            closing = closing,
+            problems = problems
+        )
+    }
+
+    /** The column whose cells are dates most often. */
+    private fun dateColumnOf(table: ExtractionTable): Int? {
+        var best: Int? = null
+        var bestCount = 0
+        for (column in 0 until table.columnCount) {
+            var count = 0
+            for (row in 0 until table.rowCount) {
+                val cell = table.cell(row, column) ?: continue
+                if (cell.kind == CellKind.DATE || (cell.kind == CellKind.TEXT && Dates.iso(cell.text) != null)) {
+                    count++
+                }
+            }
+            if (count > bestCount) {
+                best = column
+                bestCount = count
+            }
+        }
+        return if (bestCount >= 2) best else null
+    }
+
+    /** Columns that hold numbers in most rows, which is where a debit or credit column can be. */
+    private fun numericColumns(table: ExtractionTable, dateColumn: Int): List<Int> {
+        val needed = maxOf(2, table.rowCount / 2)
+        return (0 until table.columnCount).filter { column ->
+            if (column == dateColumn) return@filter false
+            var count = 0
+            for (row in 0 until table.rowCount) {
+                if (table.cell(row, column)?.kind == CellKind.NUMBER) count++
+            }
+            count >= needed
+        }
+    }
+
+    /**
+     * The debit/credit pair: the two columns where a row has a value in exactly one of them. That
+     * is what separates money columns from reference numbers, years and sequence numbers, which
+     * carry a value in every row at once.
+     */
+    private fun moneyPair(table: ExtractionTable, columns: List<Int>): Pair<Int, Int> {
+        var best = columns[0] to columns[1]
+        var bestScore = -1L
+        var bestWeight = -1.0
+        for (left in columns) {
+            for (right in columns) {
+                if (right <= left) continue
+                var exclusive = 0L
+                var weight = 0.0
+                for (row in 0 until table.rowCount) {
+                    val a = table.cell(row, left)?.number ?: 0.0
+                    val b = table.cell(row, right)?.number ?: 0.0
+                    val aSet = Money.cents(a) != 0L
+                    val bSet = Money.cents(b) != 0L
+                    if (aSet != bSet) exclusive++
+                    weight += Math.abs(a) + Math.abs(b)
+                }
+                if (exclusive > bestScore || (exclusive == bestScore && weight > bestWeight)) {
+                    best = left to right
+                    bestScore = exclusive
+                    bestWeight = weight
+                }
+            }
+        }
+        return best
+    }
+
+    /** The first row with no date but a value in one money column: the opening balance, usually. */
+    private fun openingRowOf(
+        table: ExtractionTable,
+        dateColumn: Int,
+        left: Int,
+        right: Int
+    ): Triple<Double, Int?, Int>? {
+        for (row in 0 until table.rowCount) {
+            if (dateAt(table, dateColumn, row) != null) continue
+            val a = table.cell(row, left)?.number ?: 0.0
+            val b = table.cell(row, right)?.number ?: 0.0
+            val aSet = Money.cents(a) != 0L
+            val bSet = Money.cents(b) != 0L
+            if (aSet == bSet) continue
+            return Triple(Money.round2(if (aSet) a else b), if (aSet) left else right, row + 1)
+        }
+        return null
+    }
+
+    /** The text column with the most substance: the descriptions, not the type codes. */
+    private fun descriptionColumnOf(table: ExtractionTable, taken: Set<Int>): Int? {
+        var best: Int? = null
+        var bestScore = 0L
+        for (column in 0 until table.columnCount) {
+            if (column in taken) continue
+            var score = 0L
+            for (row in 0 until table.rowCount) {
+                val cell = table.cell(row, column) ?: continue
+                if (cell.kind != CellKind.TEXT) continue
+                val length = cell.text.trim().length
+                if (length >= 8) score += length
+            }
+            if (score > bestScore) {
+                best = column
+                bestScore = score
+            }
+        }
+        return best
+    }
+
+    private fun dateAt(table: ExtractionTable, column: Int, row: Int): String? {
+        val cell = table.cell(row, column) ?: return null
+        if (cell.kind == CellKind.DATE) return Dates.iso(cell.text)
+        if (cell.kind == CellKind.TEXT) return Dates.iso(cell.text)
+        return null
+    }
+}

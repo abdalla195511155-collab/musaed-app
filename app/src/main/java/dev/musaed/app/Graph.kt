@@ -114,7 +114,8 @@ object Graph {
                 app, openAi, settings, skills, addOns, mcp, projects, audit,
                 gateway = extensionGateway,
                 pluginSkills = extensionSkills,
-                artifacts = artifacts
+                artifacts = artifacts,
+                fileRecords = fileRecords
             )
             initialized = true
         }

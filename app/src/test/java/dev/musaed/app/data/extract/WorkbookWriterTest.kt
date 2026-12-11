@@ -1,0 +1,179 @@
+package dev.musaed.app.data.extract
+
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The workbook writer, checked the way it will be used: a four-sheet reconciliation written, then
+ * read back by the reader that ships in this app.
+ *
+ * The round trip matters more than the zip: a writer can produce XML that looks right and a reader
+ * that sees nothing. So every sheet name, every number and every date here is asserted on what
+ * [TextExtraction] returns, and the styling is asserted on the parts the reader does not expose
+ * (the style table, the frozen pane, the sheet direction).
+ */
+class WorkbookWriterTest {
+
+    private val xlsxMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    private fun workbook(): ByteArray = WorkbookWriter.write(
+        listOf(
+            WorkbookWriter.Sheet(
+                name = "الملخص",
+                title = listOf(
+                    "شركة مشد" to "كشف حساب بنكي",
+                    "الحساب" to "الراجحي 11905",
+                    "الفترة" to "01/09/2026 - 30/09/2026",
+                    "الطريقة" to "مطابقة بالمبلغ والاتجاه والتاريخ ±3 أيام"
+                ),
+                columns = listOf(
+                    WorkbookWriter.Column("البند", WorkbookWriter.Kind.TEXT),
+                    WorkbookWriter.Column("المبلغ", WorkbookWriter.Kind.MONEY)
+                ),
+                rows = listOf(
+                    WorkbookWriter.Row(listOf("كشف الحساب"), WorkbookWriter.RowKind.BAND),
+                    WorkbookWriter.Row(listOf("رصيد الافتتاح", "11,334.20")),
+                    WorkbookWriter.Row(listOf("رصيد الإقفال", "13,193.85")),
+                    WorkbookWriter.Row(listOf("دفتر الأستاذ"), WorkbookWriter.RowKind.BAND),
+                    WorkbookWriter.Row(listOf("رصيد الإقفال", "13,193.85")),
+                    WorkbookWriter.Row(listOf("الفرق", "0.00"), WorkbookWriter.RowKind.TOTAL)
+                )
+            ),
+            WorkbookWriter.Sheet(
+                name = "المطابقات",
+                columns = listOf(
+                    WorkbookWriter.Column("تاريخ البنك", WorkbookWriter.Kind.DATE),
+                    WorkbookWriter.Column("البيان", WorkbookWriter.Kind.TEXT),
+                    WorkbookWriter.Column("المبلغ", WorkbookWriter.Kind.MONEY),
+                    WorkbookWriter.Column("تاريخ الأستاذ", WorkbookWriter.Kind.DATE),
+                    WorkbookWriter.Column("أيام الفرق", WorkbookWriter.Kind.NUMBER)
+                ),
+                rows = listOf(
+                    WorkbookWriter.Row(listOf("08/09/2026", "شركة مشد", "572.00", "09/09/2026", "1")),
+                    WorkbookWriter.Row(listOf("10/09/2026", "محطة النجاح", "-11,040.00", "10/09/2026", "0"))
+                )
+            ),
+            WorkbookWriter.Sheet(
+                name = "مستخرج الكشف",
+                columns = listOf(
+                    WorkbookWriter.Column("التاريخ", WorkbookWriter.Kind.DATE),
+                    WorkbookWriter.Column("البيان", WorkbookWriter.Kind.TEXT),
+                    WorkbookWriter.Column("المبلغ", WorkbookWriter.Kind.MONEY),
+                    WorkbookWriter.Column("الرصيد الجاري", WorkbookWriter.Kind.MONEY),
+                    WorkbookWriter.Column("يتصل", WorkbookWriter.Kind.TEXT)
+                ),
+                rows = listOf(
+                    WorkbookWriter.Row(listOf("30/09/2026", "شركة مشد", "572.00", "11,905.05", "نعم")),
+                    WorkbookWriter.Row(listOf("30/09/2026", "محطة النجاح", "-11,040.00", "11,334.20", "نعم"))
+                )
+            ),
+            WorkbookWriter.Sheet(
+                name = "المطابقة اليومية",
+                columns = listOf(
+                    WorkbookWriter.Column("اليوم", WorkbookWriter.Kind.DATE),
+                    WorkbookWriter.Column("مطابق", WorkbookWriter.Kind.NUMBER),
+                    WorkbookWriter.Column("غير مطابق", WorkbookWriter.Kind.NUMBER)
+                ),
+                rows = listOf(
+                    WorkbookWriter.Row(listOf("08/09/2026", "2", "0")),
+                    WorkbookWriter.Row(listOf("10/09/2026", "1", "1"))
+                )
+            )
+        )
+    )
+
+    private fun parts(bytes: ByteArray): Map<String, String> {
+        val out = HashMap<String, String>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                out[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun `the reader finds the four sheets, in order and under their own names`() {
+        val result = TextExtraction.extract(workbook(), xlsxMime, "reconciliation.xlsx")
+        assertEquals(ExtractionStatus.OK, result.status)
+        assertEquals(
+            listOf("الملخص", "المطابقات", "مستخرج الكشف", "المطابقة اليومية"),
+            result.tables.map { it.name }
+        )
+    }
+
+    @Test
+    fun `a money cell is a number the sheet can total, not text`() {
+        val result = TextExtraction.extract(workbook(), xlsxMime, "reconciliation.xlsx")
+        val pairs = result.tables.first { it.name == "المطابقات" }
+        // Row 0 is the header, so the first data row is row 1: "572.00" in column C.
+        val amount = pairs.cell(1, 2)
+        assertEquals(CellKind.NUMBER, amount?.kind)
+        assertEquals(572.0, amount?.number ?: 0.0, 0.001)
+
+        val payment = pairs.cell(2, 2)
+        assertEquals(CellKind.NUMBER, payment?.kind)
+        assertEquals(-11040.0, payment?.number ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `a date stays a date, and reads back as one`() {
+        val result = TextExtraction.extract(workbook(), xlsxMime, "reconciliation.xlsx")
+        val pairs = result.tables.first { it.name == "المطابقات" }
+        val date = pairs.cell(1, 0)
+        assertEquals(CellKind.DATE, date?.kind)
+        assertEquals("2026-09-08", date?.text)
+    }
+
+    @Test
+    fun `the header row is styled and frozen, and the sheet runs right to left`() {
+        val xml = parts(workbook())
+        val summary = xml.getValue("xl/worksheets/sheet1.xml")
+        assertTrue("the pane above the table is frozen", summary.contains("state=\"frozen\""))
+        assertTrue("an Arabic sheet is laid out right to left", summary.contains("rightToLeft=\"1\""))
+        // The title block is four rows, then a blank line, so the header is row 6.
+        assertTrue("the header cell carries the header style", summary.contains("<c r=\"A6\" s=\"4\""))
+        assertTrue("a band spans the table", summary.contains("s=\"8\""))
+
+        val styles = xml.getValue("xl/styles.xml")
+        assertTrue("the header fill is the dark blue", styles.contains("FF1F3864"))
+        assertTrue("money carries a thousands separator and two decimals", styles.contains("#,##0.00"))
+        assertTrue("dates have their own format", styles.contains("yyyy-mm-dd"))
+        assertTrue("cells carry a thin border", styles.contains("style=\"thin\""))
+    }
+
+    @Test
+    fun `column widths fit the content and are capped so amounts stay on screen`() {
+        val xml = parts(workbook())
+        val widths = Regex("""width="([0-9.]+)"""")
+            .findAll(xml.getValue("xl/worksheets/sheet1.xml"))
+            .map { it.groupValues[1].toDouble() }
+            .toList()
+        assertTrue("every column has a width", widths.size >= 2)
+        assertTrue("no column is left at the default", widths.all { it >= 9 })
+        assertTrue("a long description does not take the screen", widths.all { it <= 54 })
+    }
+
+    @Test
+    fun `every number is a value, so nothing waits to be recalculated`() {
+        val xml = parts(workbook())
+        xml.filterKeys { it.startsWith("xl/worksheets/") }.forEach { (_, sheet) ->
+            assertFalse("no formulas: the phone has to see the number", sheet.contains("<f>"))
+        }
+    }
+
+    @Test
+    fun `a column of text that is not money keeps its own format`() {
+        assertEquals(WorkbookWriter.Kind.MONEY, WorkbookWriter.inferKind(listOf("46,481.00", "-11,040.00")))
+        assertEquals(WorkbookWriter.Kind.DATE, WorkbookWriter.inferKind(listOf("08/09/2026", "2026-09-10")))
+        assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("حوالة فورية صادرة")))
+        assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("572.00", "غير مطابق")))
+    }
+}
