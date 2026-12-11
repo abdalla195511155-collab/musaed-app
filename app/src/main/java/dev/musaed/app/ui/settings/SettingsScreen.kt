@@ -409,8 +409,9 @@ fun SettingsScreen(
 
             item {
                 Column(Modifier.padding(vertical = 20.dp)) {
+                    // The version and the build number, so a bug report can name the exact build.
                     Text(
-                        "مساعد ${dev.musaed.app.BuildConfig.VERSION_NAME}",
+                        "مساعد ${dev.musaed.app.BuildConfig.VERSION_NAME} · بناء ${dev.musaed.app.BuildConfig.VERSION_CODE}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

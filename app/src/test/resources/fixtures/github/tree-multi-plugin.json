@@ -1,0 +1,139 @@
+{
+ "sha": "ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25",
+ "truncated": false,
+ "tree": [
+  {
+   "path": "finance/.claude-plugin/plugin.json",
+   "type": "blob",
+   "size": 309,
+   "sha": "78b0cb362685293e52ae95c4174b58fce87b8907",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/.mcp.json",
+   "type": "blob",
+   "size": 573,
+   "sha": "3f31030a5078a1277f9776869b51fa75840e4938",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/CONNECTORS.md",
+   "type": "blob",
+   "size": 1159,
+   "sha": "936fd1350d8f1c969c07bd571c050e6051e43815",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/LICENSE",
+   "type": "blob",
+   "size": 11358,
+   "sha": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/README.md",
+   "type": "blob",
+   "size": 5248,
+   "sha": "b2b28dd1f06b0e3ebbc7965d539c1df9e38d2823",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/audit-support/SKILL.md",
+   "type": "blob",
+   "size": 16801,
+   "sha": "6480bcddb2d01d8c7ed1730a803f0df5065a0f23",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/close-management/SKILL.md",
+   "type": "blob",
+   "size": 10278,
+   "sha": "f302f6e3b02f31af03c0d32972174590ddad608c",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/financial-statements/SKILL.md",
+   "type": "blob",
+   "size": 14699,
+   "sha": "5a9a8fc83fa68280759541dbdf6703d1b0cac5de",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/journal-entry-prep/SKILL.md",
+   "type": "blob",
+   "size": 7841,
+   "sha": "27f443c771df2ac7bf9c8879b9c297d2ca666cb5",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/journal-entry/SKILL.md",
+   "type": "blob",
+   "size": 5144,
+   "sha": "c152f027d308be0138622f4962c1da1af2483d1e",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/reconciliation/SKILL.md",
+   "type": "blob",
+   "size": 8144,
+   "sha": "5f212646c3827aa0d2b88137ade6829cb520ec03",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/sox-testing/SKILL.md",
+   "type": "blob",
+   "size": 9306,
+   "sha": "97d7b4e8be165ae3ef7e76d4f0c05eeec47e36dd",
+   "mode": "100644"
+  },
+  {
+   "path": "finance/skills/variance-analysis/SKILL.md",
+   "type": "blob",
+   "size": 11232,
+   "sha": "4a430511eac2af771e55caf965bf713fff88d649",
+   "mode": "100644"
+  },
+  {
+   "path": "legal/.claude-plugin/plugin.json",
+   "type": "blob",
+   "size": 300,
+   "sha": "l1",
+   "mode": "100644"
+  },
+  {
+   "path": "legal/skills/review/SKILL.md",
+   "type": "blob",
+   "size": 900,
+   "sha": "l2",
+   "mode": "100644"
+  },
+  {
+   "path": "bio-research/.claude-plugin/plugin.json",
+   "type": "blob",
+   "size": 300,
+   "sha": "b1",
+   "mode": "100644"
+  },
+  {
+   "path": "bio-research/skills/atacseq/SKILL.md",
+   "type": "blob",
+   "size": 900,
+   "sha": "b2",
+   "mode": "100644"
+  },
+  {
+   "path": "bio-research/skills/atacseq/scripts/run.py",
+   "type": "blob",
+   "size": 120,
+   "sha": "b3",
+   "mode": "100644"
+  },
+  {
+   "path": "README.md",
+   "type": "blob",
+   "size": 100,
+   "sha": "r1",
+   "mode": "100644"
+  }
+ ]
+}

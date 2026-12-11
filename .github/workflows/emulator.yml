@@ -11,24 +11,47 @@ on:
       test_class:
         description: 'Optional: run only this test class (e.g. dev.musaed.app.ExtensionReviewTest). Leave empty for the whole suite.'
         required: false
-        default: '' 
+        default: ''
+      num_shards:
+        description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
+        required: false
+        default: '3'
 
 concurrency:
   group: emulator-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  # The shard list is computed here because a job cannot read matrix values in its own `if`.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.set.outputs.shards }}
+    steps:
+      - id: set
+        run: |
+          n="${NUM_SHARDS_INPUT:-3}"
+          if [ "$n" = "1" ]; then
+            echo 'shards=[0]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'shards=[0,1,2]' >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          NUM_SHARDS_INPUT: ${{ github.event.inputs.num_shards }}
+
   instrumented:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
-    name: UI tests shard ${{ matrix.shard }} of 3
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    name: UI tests shard ${{ matrix.shard }}
     env:
       SHARD_INDEX: ${{ matrix.shard }}
-      NUM_SHARDS: 3
+      NUM_SHARDS: ${{ github.event.inputs.num_shards || '3' }}
       TEST_CLASS: ${{ github.event.inputs.test_class }}
     steps:
       - name: Checkout

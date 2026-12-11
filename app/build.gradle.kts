@@ -13,8 +13,12 @@ android {
         applicationId = "dev.musaed.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "1.46.0"
+        // Every CI build gets its own version, so the phone can say which build it is running.
+        // GITHUB_RUN_NUMBER is set by Actions and only ever increases for the repo; a local build
+        // falls back to the last released number.
+        val ciBuild = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+        versionCode = ciBuild?.let { 10_000 + it } ?: 47
+        versionName = ciBuild?.let { "1.47.$it" } ?: "1.47.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

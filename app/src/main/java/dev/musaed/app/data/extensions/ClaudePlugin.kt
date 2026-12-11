@@ -45,6 +45,18 @@ data class DeclaredConnector(
     val host: String get() = if (configured) Hashing.hostOf(url) else ""
 }
 
+/** One plugin a repository holds, as the picker shows it before anything is fetched. */
+@Serializable
+data class PluginChoice(
+    val root: String,
+    val name: String,
+    val skills: Int,
+    val files: Int,
+    val hasScripts: Boolean
+) {
+    val installable: Boolean get() = skills > 0 && !hasScripts
+}
+
 /** What the importer found in a plugin folder, counted from the tree, not from the manifest. */
 data class PluginScan(
     val plugin: ClaudePlugin,
@@ -194,6 +206,30 @@ object ClaudePluginReader {
         val prefix = if (root.isBlank()) "" else "$root/"
         return files.any { it.path == prefix + PLUGIN_MANIFEST }
     }
+
+    /**
+     * The plugins in a repository, counted from the tree: folder name, skills, files, and whether
+     * the plugin ships scripts. No manifest is fetched here, so a repository with twenty plugins
+     * costs one call, and nothing is claimed that was not counted.
+     */
+    fun choices(files: List<TreeFile>): List<PluginChoice> {
+        val roots = pluginRoots(files)
+        return roots.map { root ->
+            val prefix = "$root/"
+            val scoped = files.filter { it.path.startsWith(prefix) }
+            PluginChoice(
+                root = root,
+                name = root.substringAfterLast('/'),
+                skills = scoped.count { it.path.substringAfterLast('/').equals("SKILL.md", true) },
+                files = scoped.size,
+                hasScripts = scoped.any { isCode(it.path) }
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    /** True when [root] sits inside a plugin folder, so it is part of one rather than its own. */
+    fun insideAnyPlugin(files: List<TreeFile>, root: String): Boolean =
+        pluginRoots(files).any { plugin -> plugin.isNotEmpty() && root.startsWith("$plugin/") }
 
     /** Every folder in the tree that holds a Claude plugin manifest. */
     fun pluginRoots(files: List<TreeFile>): List<String> = files
