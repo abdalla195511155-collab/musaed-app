@@ -152,6 +152,15 @@ chaquopy {
             install("cryptography==42.0.8")
             install("cffi")
             install("pycparser")
+            // --no-deps also skips Chaquopy's own native support libraries, and without them the
+            // extension modules fail at import with "library libffi.so not found" rather than at
+            // build time. These are the ones this set of packages needs.
+            install("chaquopy-libffi")
+            install("chaquopy-libcxx")
+            install("chaquopy-libjpeg")
+            install("chaquopy-freetype")
+            install("chaquopy-openblas")
+            install("chaquopy-libgfortran")
         }
     }
 }
