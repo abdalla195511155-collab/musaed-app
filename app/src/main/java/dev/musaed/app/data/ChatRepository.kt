@@ -1102,10 +1102,18 @@ class ChatRepository(
      * thread every time a message lands, and a single writer keeps the snapshots in order.
      */
     private fun persist() {
-        val text = runCatching {
-            json.encodeToString(ListSerializer(Conversation.serializer()), forDisk(_conversations.value))
-        }.getOrNull() ?: return
-        runCatching { writer.execute { JsonFile.writeAtomic(storeFile, text) } }
+        // The encoding is the expensive half on a long history, so it happens on the writer thread
+        // with the write, not on the caller's. The snapshot is taken here so the writer sees the
+        // list as it was when the change was made.
+        val snapshot = forDisk(_conversations.value)
+        runCatching {
+            writer.execute {
+                val text = runCatching {
+                    json.encodeToString(ListSerializer(Conversation.serializer()), snapshot)
+                }.getOrNull() ?: return@execute
+                runCatching { JsonFile.writeAtomic(storeFile, text) }
+            }
+        }
     }
 
     private companion object {
