@@ -1,5 +1,6 @@
 package dev.musaed.app
 
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
@@ -70,7 +71,7 @@ class SettingsTest : AppUiTest() {
         // The sibling-save-button match alone was ambiguous: the system prompt field also sits in a
         // row with a save button ("حفظ التعليمات"), so two nodes matched and the click threw.
         val tokenField = compose.onNode(
-            hasSetTextAction() and hasAnyDescendant(
+            hasSetTextAction() and androidx.compose.ui.test.hasAnyDescendant(
                 androidx.compose.ui.test.hasContentDescription("إظهار التوكن", substring = true)
             )
         )
