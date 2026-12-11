@@ -134,6 +134,10 @@ class ToolLookupTimeoutTest {
             "the user has to see why the connector was not used",
             told.any { it.content.contains("مش ردّت") }
         )
+        assertTrue(
+            "and which connector it was, or there is nothing to go and fix: $told",
+            told.any { it.content.contains("slow") }
+        )
         assertEquals(
             "and the turn still answers",
             "تم",
