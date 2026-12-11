@@ -262,6 +262,32 @@ fun ToolApprovalCard(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+            // Code execution is the one call where a summary is not enough: the card shows the
+            // script itself, so the yes is given to the code that will actually run.
+            if (approval.code.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "الكود اللي هيتشغّل",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Spacer(Modifier.height(4.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = approval.code,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    )
+                }
+            }
             val preview = remember(approval.argumentsJson) {
                 dev.musaed.app.data.ApprovalPreview.preview(approval.argumentsJson)
             }

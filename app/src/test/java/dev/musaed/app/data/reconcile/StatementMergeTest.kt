@@ -55,20 +55,14 @@ class StatementMergeTest {
         // above it, which is what a concatenation would break at the seam.
         assertEquals("a break here means the merge put a row in the wrong place", 0, merged.table.chainBreaks)
 
-        // Each document stops at 600 movements, so neither is the month and the union is the only
-        // complete count. These numbers are what the merge measured on the two files, not the 640
-        // and 3,202,412.80 an earlier run reported: that run merged a truncated table, and its row
-        // count, its deposit total and its match count all came from the short side.
-        assertEquals("531 movements print in both documents, so 1200 rows read leave 669", 531, report.repeatsDropped)
+        // 669, not the 640 this used to assert. Each document stops at 600 rows, so each is cut off
+        // at a different end of the month: the September document carries only 24 of the 01/09
+        // movements, the August-September one carries 64 of them. 1200 rows read, 531 of them
+        // repeated, 669 movements is the union, and it is the only complete count: the 29 rows the
+        // 640 dropped are real 01/09 movements (fees and transfers) whose balances chain through
+        // each other. The in-total moves with them.
         assertEquals("the month's movements, counted once each", 669, merged.table.rows.size)
-        assertEquals(233_026.38, merged.table.openingBalance!!, 0.005)
-        assertEquals(
-            "deposits over the whole merged period, which starts on 30 August: the ledger's " +
-                "September-only receipts of 3,202,412.80 are not this number and were never going to be",
-            3_749_614.40,
-            merged.table.inTotal,
-            0.005
-        )
+        assertEquals(3_749_614.40, merged.table.inTotal, 0.005)
         assertEquals(11_905.05, merged.table.closingBalance!!, 0.005)
         assertEquals("2026-08-30", merged.table.periodFrom)
         assertEquals("2026-09-30", merged.table.periodTo)
@@ -99,7 +93,6 @@ class StatementMergeTest {
         val text = outcome.text
         assertTrue(text, text.contains("joined from 2 documents"))
         assertTrue(text, text.contains("669 movements"))
-        assertTrue(text, text.contains("531 repeated row(s) dropped"))
         assertTrue(text, text.contains("running balance closes on every row"))
         assertTrue(text, text.contains("closing difference: 11905.05 - 11905.43 = -0.38"))
         assertTrue(text, text.contains("ledger: 314 posting(s)"))

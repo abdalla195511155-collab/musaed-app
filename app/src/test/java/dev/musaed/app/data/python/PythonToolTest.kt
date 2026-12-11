@@ -1,0 +1,179 @@
+package dev.musaed.app.data.python
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import dev.musaed.app.data.ApprovalPreview
+import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.FileRecord
+import dev.musaed.app.data.FileRecordStore
+import dev.musaed.app.data.McpTool
+import dev.musaed.app.data.ToolBridge
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * The run_python tool around the interpreter: what it mounts, what it keeps, what it refuses.
+ *
+ * The interpreter itself is faked here, so these run in milliseconds and say nothing about Python.
+ * They are about the app's side of the contract, which is where a mistake would be invisible: a
+ * file that is not mounted, an output that never reaches Files, a limit that is not applied.
+ * The real interpreter on a real device is proven by the instrumented test.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class PythonToolTest {
+
+    private lateinit var dir: File
+    private lateinit var records: FileRecordStore
+    private lateinit var artifacts: ArtifactStore
+
+    private class FakeRunner(
+        private val outcome: CodeOutcome = CodeOutcome(stdout = "ok"),
+        private val effect: (CodeRequest) -> Unit = {}
+    ) : CodeRunner {
+        var last: CodeRequest? = null
+        override fun run(request: CodeRequest): CodeOutcome {
+            last = request
+            effect(request)
+            return outcome
+        }
+    }
+
+    @Before
+    fun setUp() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        dir = File(app.cacheDir, "python-tool-test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        records = FileRecordStore(File(dir, "files.json"))
+        artifacts = ArtifactStore(app)
+    }
+
+    private fun record(name: String, bytes: String): FileRecord {
+        val stored = File(dir, "stored-" + name.replace('/', '_'))
+        stored.writeText(bytes)
+        return FileRecord(
+            displayName = name.substringBeforeLast('.'),
+            originalName = name,
+            mime = "application/octet-stream",
+            sizeBytes = stored.length(),
+            sha256 = "x",
+            storagePath = stored.absolutePath
+        )
+    }
+
+    private fun run(arguments: String, runner: CodeRunner): dev.musaed.app.data.McpToolResult =
+        PythonTool.run(
+            files = records,
+            artifacts = artifacts,
+            conversationId = "conv-1",
+            argumentsJson = arguments,
+            runner = runner,
+            root = File(dir, "python")
+        )
+
+    @Test
+    fun `the conversation's files are mounted by name and what the script writes becomes a file`() {
+        records.add(record("statement.pdf", "pdf bytes"))
+        records.add(record("statement.pdf", "a second file with the same name"))
+        records.add(record("gl.xlsx", "workbook bytes"))
+
+        var mounted: List<String> = emptyList()
+        val runner = FakeRunner(CodeOutcome(stdout = "rows 314\nsum 3202412.8", durationMs = 1200)) { request ->
+            mounted = File(request.workDir, "inputs").listFiles()!!.map { it.name }.sorted()
+            File(request.workDir, "outputs").mkdirs()
+            File(request.workDir, "outputs/recon.xlsx").writeBytes(ByteArray(2048) { 7 })
+        }
+
+        val result = run("""{"code":"print(1)"}""", runner)
+
+        assertFalse(result.isError)
+        assertEquals(listOf("gl.xlsx", "statement-2.pdf", "statement.pdf"), mounted)
+        assertTrue("the output is reported: ${result.text}", result.text.contains("recon.xlsx"))
+        assertTrue("the stdout is reported", result.text.contains("rows 314"))
+
+        val artifact = artifacts.artifacts.value.single { it.name == "recon.xlsx" }
+        assertEquals(2048L, artifact.sizeBytes)
+        assertEquals("conv-1", artifact.conversationId)
+        assertEquals(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            artifact.mime
+        )
+        assertFalse("the run folder does not outlive the call", File(runner.last!!.workDir).exists())
+    }
+
+    @Test
+    fun `a blank script is refused before anything is started`() {
+        val runner = FakeRunner()
+        val result = run("""{"code":"   "}""", runner)
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("needs the code"))
+        assertEquals("the interpreter is never asked to run nothing", null, runner.last)
+    }
+
+    @Test
+    fun `the limits are the app's, not the model's`() {
+        val runner = FakeRunner()
+        run("""{"code":"print(1)","timeout_ms":9999999,"allow_network":true}""", runner)
+        assertEquals(PythonTool.MAX_TIMEOUT_MS, runner.last!!.timeoutMs)
+        assertEquals(PythonTool.MAX_OUTPUT_CHARS, runner.last!!.maxOutputChars)
+        assertTrue("network is only on when the user allowed it", runner.last!!.allowNetwork)
+
+        run("""{"code":"print(1)"}""", runner)
+        assertEquals(PythonTool.DEFAULT_TIMEOUT_MS, runner.last!!.timeoutMs)
+        assertFalse(runner.last!!.allowNetwork)
+    }
+
+    @Test
+    fun `a script that failed comes back as an error with its traceback`() {
+        val runner = FakeRunner(CodeOutcome(error = "Traceback (most recent call last):\nKeyError: 'amt'"))
+        val result = run("""{"code":"raise KeyError('amt')"}""", runner)
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("KeyError: 'amt'"))
+    }
+
+    @Test
+    fun `Python that could not start is reported instead of looking like an empty answer`() {
+        val runner = FakeRunner(CodeOutcome(failure = "The Python runtime did not start on this device"))
+        val result = run("""{"code":"print(1)"}""", runner)
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("did not start"))
+    }
+
+    @Test
+    fun `a script past the size cap is refused with the reason`() {
+        val code = "x = 1\n".repeat(PythonTool.MAX_CODE_CHARS)
+        val result = run("""{"code":"$code"}""", FakeRunner())
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("characters"))
+    }
+
+    @Test
+    fun `the approval card shows the code itself`() {
+        val code = "import openpyxl\nprint('rows')"
+        val preview = ApprovalPreview.code("""{"code":"import openpyxl\nprint('rows')"}""")
+        assertEquals(code, preview)
+        assertTrue("a long script is cut, not summarised", ApprovalPreview.code(
+            """{"code":${"\"" + "x".repeat(5000) + "\""}}"""
+        ).endsWith("..."))
+    }
+
+    @Test
+    fun `a blocked tool is not offered to the model at all`() {
+        val tools: Map<String, List<McpTool>> = mapOf(
+            PythonTool.SERVER to listOf(PythonTool.declaration)
+        )
+        val blocked = ToolBridge.offered(tools, mapOf("musaed__run_python" to "block"))
+        assertTrue("a blocked tool must not reach the request", blocked.isEmpty())
+        val allowed = ToolBridge.offered(tools, emptyMap())
+        assertEquals(1, allowed[PythonTool.SERVER]!!.size)
+    }
+}

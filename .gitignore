@@ -10,3 +10,7 @@ captures/
 *.apk
 *.keystore
 .kotlin/
+
+# Python bytecode from a local run of the sandbox harness
+__pycache__/
+*.pyc

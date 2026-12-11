@@ -144,8 +144,9 @@ object TurnSteps {
         return when {
             tool == PlanSteps.TOOL -> "ترتيب خطوات الدور"
             tool == ArtifactWriter.TOOL -> "كتابة الملف" + suffix(nameIn(argumentsJson))
-            tool == SkillFiles.TOOL -> "قراءة ملف المهارة" + suffix(nameIn(argumentsJson))
+            tool == SkillFiles.TOOL -> "قراءة ملف المهارة" + suffix(pathIn(argumentsJson))
             tool == "reconcile_files" -> "مطابقة الكشف مع دفتر الأستاذ" + suffix(pairIn(argumentsJson))
+            tool == dev.musaed.app.data.python.PythonTool.TOOL -> "تشغيل كود بايثون" + suffix(codeLines(argumentsJson))
             server.isBlank() -> tool
             else -> "تشغيل $tool على $server"
         }
@@ -156,6 +157,17 @@ object TurnSteps {
         qualifiedName == PlanSteps.TOOL
 
     private fun suffix(value: String): String = if (value.isBlank()) "" else " · $value"
+
+    /** How much code a run_python call carries, in lines, so the panel says the size of the step. */
+    private fun codeLines(argumentsJson: String): String {
+        val code = argument(argumentsJson, "code")
+        if (code.isBlank()) return ""
+        val lines = code.count { it == '\n' } + 1
+        return "$lines سطر"
+    }
+
+    /** The `path` argument, which is what a skill file is called by. */
+    private fun pathIn(argumentsJson: String): String = argument(argumentsJson, "path")
 
     /** The `name` argument, if the call carries one. */
     private fun nameIn(argumentsJson: String): String = argument(argumentsJson, "name")

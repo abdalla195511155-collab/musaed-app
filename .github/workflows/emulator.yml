@@ -73,6 +73,14 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0'
 
+      # Chaquopy builds the app's Python packages at build time with a Python of the same minor
+      # version, so this step is what makes the build reproducible instead of depending on
+      # whichever python3 the runner image happens to ship.
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
