@@ -53,6 +53,9 @@ jobs:
       SHARD_INDEX: ${{ matrix.shard }}
       NUM_SHARDS: ${{ github.event.inputs.num_shards || '3' }}
       TEST_CLASS: ${{ github.event.inputs.test_class }}
+      # The live test types this key on the real add-key screen. Absent, that test skips and the
+      # gate stays green; present, it runs a real turn and leaves a screenshot behind.
+      MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -140,6 +143,8 @@ jobs:
           path: |
             app/build/reports/androidTests/connected
             app/build/outputs/androidTest-results/connected
+            screenshots
+            exports
           if-no-files-found: ignore
 
       - name: Upload screenshots
@@ -171,6 +176,9 @@ jobs:
       - name: Job summary and executed-vs-authored guard
         env:
           TEST_CLASS: ${{ github.event.inputs.test_class }}
+      # The live test types this key on the real add-key screen. Absent, that test skips and the
+      # gate stays green; present, it runs a real turn and leaves a screenshot behind.
+      MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
         run: |
           if [ -z "${TEST_CLASS}" ]; then
             python3 .github/scripts/test-summary.py "Instrumented UI tests (all shards)" \

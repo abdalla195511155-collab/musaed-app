@@ -45,7 +45,19 @@ echo "animation scales: $(adb shell settings get global window_animation_scale |
 adb shell cmd package compile -m speed -f dev.musaed.app || true
 adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
+# A workbook in the device's Downloads, so the live test can attach a real file through the
+# system picker instead of pretending one is already there.
+adb push app/src/androidTest/assets/musaed-reconcile.xlsx /sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+  -d file:///sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
+
 SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
+if [ -n "${MUSAED_API_KEY:-}" ]; then
+  echo "a live key was supplied: the reconciliation test will run, not skip"
+  SELECTION+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
+else
+  echo "no live key supplied: the reconciliation test will skip"
+fi
 if [ -n "${TEST_CLASS:-}" ]; then
   # A dispatched run can narrow to one class; the package selection stays the default so an
   # ordinary run still picks up every class.
@@ -74,5 +86,6 @@ fi
 
 # Pictures of what the tests saw, when this shard ran the tour.
 adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
+adb pull /sdcard/Android/data/dev.musaed.app/files/exports ./exports || true
 
 exit "$STATUS"
