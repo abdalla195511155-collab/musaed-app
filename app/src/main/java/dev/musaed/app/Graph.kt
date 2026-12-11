@@ -27,48 +27,73 @@ import dev.musaed.app.data.extensions.HttpToolRunner
  * ViewModel factory.
  */
 object Graph {
-    lateinit var settings: SettingsStore
-        private set
-    lateinit var skills: SkillsRepository
-        private set
-    lateinit var openAi: OpenAiClient
-        private set
-    lateinit var chat: ChatRepository
-        private set
-    lateinit var github: GitHubClient
-        private set
-    lateinit var addOns: AddOnStore
-        private set
-    lateinit var installer: AddOnInstaller
-        private set
-    lateinit var mcp: McpRuntime
-        private set
-    lateinit var projects: ProjectStore
-        private set
-    lateinit var artifacts: ArtifactStore
-        private set
-    lateinit var audit: AuditStore
-        private set
-    lateinit var extensions: ExtensionStore
-        private set
-    lateinit var extensionInstaller: ExtensionInstaller
-        private set
-    lateinit var extensionGateway: ExtensionGateway
-        private set
-    lateinit var extensionSkills: ExtensionSkills
-        private set
-
-    /** The files the user brought in, their bytes, and the path that puts them there. */
-    lateinit var fileRecords: FileRecordStore
-        private set
-    lateinit var fileContent: ContentStore
-        private set
-    lateinit var ingest: FileIngestor
-        private set
+    /**
+     * Every store below is built on first use, not at start-up.
+     *
+     * Construction is not free: each store reads and parses its JSON file, and the settings store
+     * decrypts a blob through the Keystore. Doing all of that inside `Application.onCreate` put
+     * every screen's data on the launch path whether or not the user ever opened that screen, so a
+     * cold start paid for the whole app. A lazy delegate moves each cost to the screen that asks
+     * for it, and nothing else changes: the same single instance is handed out, and tests that
+     * call `Graph.init` and then read a field behave exactly as before.
+     */
+    val settings: SettingsStore by lazy { SettingsStore(app()) }
+    val extensions: ExtensionStore by lazy { ExtensionStore(app()) }
+    val extensionSkills: ExtensionSkills by lazy {
+        ExtensionSkills(
+            records = { extensions.records.value },
+            readFile = { record, path -> extensions.readInstalledFile(record, path) }
+        )
+    }
+    val skills: SkillsRepository by lazy { SkillsRepository(app(), extensionSkills) }
+    val openAi: OpenAiClient by lazy { OpenAiClient() }
+    val github: GitHubClient by lazy { GitHubClient(tokenProvider = { settings.settings.value.githubToken }) }
+    val addOns: AddOnStore by lazy { AddOnStore(app()) }
+    val installer: AddOnInstaller by lazy { AddOnInstaller(github) }
+    val extensionGateway: ExtensionGateway by lazy {
+        ExtensionGateway(
+            records = { extensions.records.value },
+            runner = HttpToolRunner(secrets = { settings.extensionSecret(it) })
+        )
+    }
+    val mcp: McpRuntime by lazy {
+        McpRuntime(
+            settings = settings,
+            addOns = { addOns.addOns.value },
+            imported = { extensions.records.value }
+        )
+    }
+    val projects: ProjectStore by lazy { ProjectStore(app()) }
+    val artifacts: ArtifactStore by lazy { ArtifactStore(app()) }
+    val audit: AuditStore by lazy { AuditStore(app()) }
+    val fileRecords: FileRecordStore by lazy { FileRecordStore(app()) }
+    val fileContent: ContentStore by lazy { ContentStore(app()) }
+    val ingest: FileIngestor by lazy { FileIngestor(fileRecords, fileContent) }
+    val extensionInstaller: ExtensionInstaller by lazy {
+        ExtensionInstaller(
+            github = github,
+            appVersion = BuildConfig.VERSION_NAME,
+            store = extensions
+        )
+    }
+    val chat: ChatRepository by lazy {
+        ChatRepository(
+            app(), openAi, settings, skills, addOns, mcp, projects, audit,
+            gateway = extensionGateway,
+            pluginSkills = extensionSkills,
+            artifacts = artifacts,
+            fileRecords = fileRecords
+        )
+    }
 
     /** The application context, for the few screens that hand it to a picker or a resolver. */
     lateinit var appContext: Context
         private set
+
+    private fun app(): Context {
+        check(::appContext.isInitialized) { "Graph.init was not called" }
+        return appContext
+    }
 
     @Volatile
     private var initialized = false
@@ -77,46 +102,7 @@ object Graph {
         if (initialized) return
         synchronized(this) {
             if (initialized) return
-            val app = context.applicationContext
-            appContext = app
-            settings = SettingsStore(app)
-            extensions = ExtensionStore(app)
-            extensionSkills = ExtensionSkills(
-                records = { extensions.records.value },
-                readFile = { record, path -> extensions.readInstalledFile(record, path) }
-            )
-            skills = SkillsRepository(app, extensionSkills)
-            openAi = OpenAiClient()
-            github = GitHubClient(tokenProvider = { settings.settings.value.githubToken })
-            addOns = AddOnStore(app)
-            installer = AddOnInstaller(github)
-            extensionGateway = ExtensionGateway(
-                records = { extensions.records.value },
-                runner = HttpToolRunner(secrets = { settings.extensionSecret(it) })
-            )
-            mcp = McpRuntime(
-                settings = settings,
-                addOns = { addOns.addOns.value },
-                imported = { extensions.records.value }
-            )
-            projects = ProjectStore(app)
-            artifacts = ArtifactStore(app)
-            audit = AuditStore(app)
-            fileRecords = FileRecordStore(app)
-            fileContent = ContentStore(app)
-            ingest = FileIngestor(fileRecords, fileContent)
-            extensionInstaller = ExtensionInstaller(
-                github = github,
-                appVersion = BuildConfig.VERSION_NAME,
-                store = extensions
-            )
-            chat = ChatRepository(
-                app, openAi, settings, skills, addOns, mcp, projects, audit,
-                gateway = extensionGateway,
-                pluginSkills = extensionSkills,
-                artifacts = artifacts,
-                fileRecords = fileRecords
-            )
+            appContext = context.applicationContext
             initialized = true
         }
     }
