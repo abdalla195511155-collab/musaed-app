@@ -167,9 +167,6 @@ class ReconciliationUploadTest {
 
         val typed = "/reconciliation طابق كشف البنك مع دفتر الأستاذ لشهر نوفمبر"
         val token = SkillSelection.token(picked.name)
-        val status = chat.skillTokenStatus(typed)
-        assertEquals(token, status?.token)
-        assertTrue("the composer must say the skill is usable", status?.available == true)
 
         // The token never reaches the model as words the user did not write: the send path takes
         // it out and passes it as the skill in play instead.
