@@ -220,13 +220,11 @@ internal object WorkbookWriter {
 
         plan.rows.forEach { row ->
             val kind = plan.columns.map { it.kind }
-            // A band's text runs across the empty cells beside it, so it needs one line, not the
-            // height a wrapped cell of that length would take.
-            val height = if (row.kind == RowKind.BAND) {
-                16
-            } else {
-                heightFor(row.cells.mapIndexed { column, value -> value to column }, widths, base = 15)
-            }
+            val height = heightFor(
+                row.cells.mapIndexed { column, value -> value to column },
+                widths,
+                base = if (row.kind == RowKind.BAND) 16 else 15
+            )
             sheet.append("<row r=\"").append(rowIndex + 1).append("\" ht=\"").append(height)
                 .append("\" customHeight=\"1\">")
             when (row.kind) {
@@ -462,7 +460,7 @@ internal object WorkbookWriter {
         <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1"/></xf>
         <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left"/></xf>
         <xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-        <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
+        <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
         <xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
         <xf numFmtId="164" fontId="1" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left"/></xf>
         <xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf>
