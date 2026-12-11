@@ -167,7 +167,7 @@ object SkillMention {
             val (rest, token) = split(leading)
             if (token != null) return rest to token
         }
-        val later = LATER.find(input)
+        val later = LATER.findAll(input)
             .firstOrNull { it.groupValues[1].lowercase() in known } ?: return input to null
         val token = later.groupValues[1]
         val cleaned = input.removeRange(later.range.first, later.range.last + 1)
