@@ -56,9 +56,9 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
 # A workbook in the device's Downloads, so the live test can attach a real file through the
 # system picker instead of pretending one is already there.
-adb push app/src/androidTest/assets/musaed-reconcile.xlsx /sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-  -d file:///sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
+# Nothing is staged into Downloads here any more. What used to be pushed was the account holder's
+# own workbook; this repository is public, so no real document belongs in it. The live
+# reconciliation path, on generated fixtures of the same shape, lives on its own branch.
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
 # wholesale, and the first version of this silently dropped the key whenever a class was chosen.
