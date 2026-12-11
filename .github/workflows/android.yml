@@ -39,10 +39,10 @@ jobs:
           cache-read-only: false
 
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Job summary
         if: always()

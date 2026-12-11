@@ -66,6 +66,10 @@ jobs:
           disable-animations: false
           script: echo "AVD created for the cache"
 
+      # Warm the cache once, with nothing else running, so the test run itself downloads nothing.
+      - name: Warm the Gradle cache
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+
       # Selection is by package, not by a list of class names: a class added tomorrow runs
       # without anyone remembering to add it here. The per-test timeout is what survives a hang.
       - name: Instrumented UI tests (whole package)
@@ -78,7 +82,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --info -Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app -Pandroid.testInstrumentationRunnerArguments.timeout_msec=180000
+          script: bash .github/scripts/run-instrumented.sh
 
       - name: Pull screenshots from the device
         if: always()
