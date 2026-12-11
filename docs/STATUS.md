@@ -29,8 +29,8 @@ describes names the pull request instead of its own squash commit, which does no
 | The path map and the leak-and-drain map | `ce192d4` | run `48880627864`, 504 tests, docs only |
 | A tool result is capped at 20,000 characters on the wire | `1c57431` | run `48882000637`, 506 tests, `ToolResultCeilingTest` |
 | The Files screen says how much room the files take, and never deletes one to make room | `22179b3` | run `48883045289`, 509 tests, `StoragePressureTest`, 3 cases |
-| The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` |
-| An audit row's verdict comes from the decision that was taken, and says `unknown` when nothing decided | PR `#40` | run `48887990836`, 522 tests, `AuditDecisionTest`, 5 cases | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
+| The conversation file is written on the writer's thread, and a save that did not land says so | `5fd651a` | run `48883749166` on the pull request and run `48885741106` on `main`, 517 tests each, `TranscriptWriterTest`, `TranscriptSaveFailureTest`, `StreamBufferTest` |
+| An audit row's verdict comes from the decision that was taken, and says `unknown` when nothing decided | PR `#40` | run `48887990836`, 522 tests, `AuditDecisionTest`, 5 cases |
 
 ## The two numbers this merge was asked for
 
@@ -51,11 +51,9 @@ messages each):
    greater than zero. The emulator suite on `live-on-main` `9cb8850` failed tonight; that suite and
    the live three-file test belong to the device agent, and this board reports them rather than
    fixing them.
-2. **Fix 5, second half**: the audit row's `decision` is guessed from the result text instead of the
-   decision taken, so a blocked tool and a timed-out approval are recorded as `allow`. Not started.
-3. **Release shrinking**: the release build is unminified and carries the full icon set. Not
+2. **Release shrinking**: the release build is unminified and carries the full icon set. Not
    started, and it changes what is shipped, so the owner decides.
-4. **Duplicate helpers and stale strings**: nothing has been cut since the owner froze deletions.
+3. **Duplicate helpers and stale strings**: nothing has been cut since the owner froze deletions.
    Anything unreferenced stays in the tree and is recorded in `docs/PATH-MAP.md` as "not called,
    kept".
 
