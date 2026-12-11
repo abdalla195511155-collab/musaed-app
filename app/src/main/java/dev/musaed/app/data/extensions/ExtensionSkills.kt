@@ -73,6 +73,31 @@ class ExtensionSkills(
         return readFile(record, entryPath)
     }
 
+    /**
+     * A file that belongs to an installed component, addressed as `<component>/<path>`.
+     *
+     * The skill body of an imported plugin points at files next to it, and those files are in the
+     * installed copy, not in the app's own skills folder. Without this the model was told the file
+     * did not exist while it sat on disk. The installed copy's own layout is not the model's
+     * business, so each plausible base is tried and the first hit wins.
+     */
+    fun readNamedFile(path: String): String? {
+        val clean = path.trim().removePrefix("/")
+        if (clean.isEmpty() || clean.contains("..")) return null
+        val cut = clean.indexOf('/')
+        if (cut <= 0) return null
+        val component = clean.substring(0, cut).lowercase()
+        val rest = clean.substring(cut + 1).trim()
+        if (rest.isEmpty()) return null
+        val record = enabled().firstOrNull { it.name.lowercase() == component } ?: return null
+        val candidates = listOf(rest, record.sourcePath.trim('/') + "/" + rest, clean)
+        for (candidate in candidates) {
+            if (candidate.isBlank()) continue
+            readFile(record, candidate)?.let { return it }
+        }
+        return null
+    }
+
     /** Every skill name an enabled component offers, for `/token` matching. */
     fun names(): List<Pair<String, String>> = enabled().flatMap { record ->
         record.skills.map { it.name to record.name }

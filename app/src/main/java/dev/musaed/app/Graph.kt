@@ -80,15 +80,16 @@ object Graph {
             val app = context.applicationContext
             appContext = app
             settings = SettingsStore(app)
-            skills = SkillsRepository(app)
-            openAi = OpenAiClient()
-            github = GitHubClient(tokenProvider = { settings.settings.value.githubToken })
-            addOns = AddOnStore(app)
-            installer = AddOnInstaller(github)
+            extensions = ExtensionStore(app)
             extensionSkills = ExtensionSkills(
                 records = { extensions.records.value },
                 readFile = { record, path -> extensions.readInstalledFile(record, path) }
             )
+            skills = SkillsRepository(app, extensionSkills)
+            openAi = OpenAiClient()
+            github = GitHubClient(tokenProvider = { settings.settings.value.githubToken })
+            addOns = AddOnStore(app)
+            installer = AddOnInstaller(github)
             extensionGateway = ExtensionGateway(
                 records = { extensions.records.value },
                 runner = HttpToolRunner(secrets = { settings.extensionSecret(it) })
@@ -104,7 +105,6 @@ object Graph {
             fileRecords = FileRecordStore(app)
             fileContent = ContentStore(app)
             ingest = FileIngestor(fileRecords, fileContent)
-            extensions = ExtensionStore(app)
             extensionInstaller = ExtensionInstaller(
                 github = github,
                 appVersion = BuildConfig.VERSION_NAME,
