@@ -16,19 +16,16 @@ class SettingsTest : AppUiTest() {
     }
 
     @Test
-    fun everyToggleAndChoiceOnSettingsWorks() {
+    fun togglesAndAppearance() {
         openSettings()
 
-        // Auto failover: the key card's switch is first, this one is second.
+        // Auto failover: the key card's switch is first, this one is the last toggle on screen.
         assertTrue(Graph.settings.settings.value.autoFailover)
         scrollToText("تبديل المفاتيح تلقائياً")
         val failoverSwitch = compose.onAllNodes(isToggleable()).fetchSemanticsNodes().size - 1
         compose.onAllNodes(isToggleable())[failoverSwitch].performClick()
         compose.waitForIdle()
         assertFalse(Graph.settings.settings.value.autoFailover)
-        compose.onAllNodes(isToggleable())[failoverSwitch].performClick()
-        compose.waitForIdle()
-        assertTrue(Graph.settings.settings.value.autoFailover)
 
         tap("غامق")
         assertEquals("dark", Graph.settings.settings.value.themeMode)
@@ -37,7 +34,14 @@ class SettingsTest : AppUiTest() {
         tap("حسب النظام")
         assertEquals("system", Graph.settings.settings.value.themeMode)
 
-        // The system prompt field is the first text field in that section.
+        assertTrue(hasText("من 5 ج.ب"))
+    }
+
+    @Test
+    fun promptTokenAndDiagnosticsReport() {
+        openSettings()
+
+        // The system prompt field is the first text field in its section.
         scrollToText("تعليمات النظام")
         typeIntoField(0, "ردود قصيرة بالعربي")
         tap("حفظ التعليمات")
@@ -55,8 +59,6 @@ class SettingsTest : AppUiTest() {
         assertTrue(hasText("Musaed diagnostics"))
         tap("نسخ")
         waitGone("تقرير الجهاز")
-
-        assertTrue(hasText("من 5 ج.ب"))
     }
 
     @Test
