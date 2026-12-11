@@ -9,13 +9,37 @@ SHARD_INDEX=${SHARD_INDEX:-0}
 NUM_SHARDS=${NUM_SHARDS:-1}
 
 adb wait-for-device
-for _ in $(seq 1 90); do
-  if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-    break
-  fi
+# boot_completed is not readiness: on a restored snapshot it says 1 while the framework services
+# are still coming up, and the next adb call dies on "No service published for: input". Wait for
+# the services the suite actually uses, and say plainly if they never arrive.
+READY=0
+for _ in $(seq 1 120); do
+  BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+  INPUT="$(adb shell service check input 2>/dev/null | tr -d '\r')"
+  PKG="$(adb shell service check package 2>/dev/null | tr -d '\r')"
+  case "$INPUT$PKG" in
+    *"not found"*) ;;
+    *)
+      if [ "$BOOTED" = "1" ]; then READY=1; break; fi
+      ;;
+  esac
   sleep 2
 done
+if [ "$READY" != "1" ]; then
+  echo "::error::The emulator never became ready (boot_completed=$BOOTED, input=$INPUT, package=$PKG)"
+  exit 1
+fi
+echo "emulator ready: $(adb shell service check input | tr -d '\r')"
 adb devices
+
+# The soft keyboard is a separate process with its own window animations, and on this emulator it
+# is what keeps Compose from ever reporting idle after a text field takes focus: the logcat of a
+# hung test shows the IME starting input at the same second the test stopped making progress.
+# Compose injects text straight into the field, so the keyboard is not needed by any test.
+adb shell ime list -s 2>/dev/null | tr -d '\r' | while read -r ime; do
+  [ -n "$ime" ] && adb shell ime disable "$ime" >/dev/null 2>&1 || true
+done
+echo "ime disabled: $(adb shell settings get secure default_input_method | tr -d '\r')"
 
 # A ModalBottomSheet that never settles under Espresso's idle check is usually the system
 # animation scales. Set all three and prove they took: a fresh AVD sometimes resets them.
@@ -30,6 +54,28 @@ echo "animation scales: $(adb shell settings get global window_animation_scale |
 adb shell cmd package compile -m speed -f dev.musaed.app || true
 adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
+# A workbook in the device's Downloads, so the live test can attach a real file through the
+# system picker instead of pretending one is already there.
+adb push app/src/androidTest/assets/musaed-reconcile.xlsx /sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+  -d file:///sdcard/Download/musaed-reconcile.xlsx >/dev/null 2>&1 || true
+
+# The live test's arguments live in their own array: the class filter below replaces SELECTION
+# wholesale, and the first version of this silently dropped the key whenever a class was chosen.
+LIVE_ARGS=()
+if [ -n "${MUSAED_API_KEY:-}" ]; then
+  echo "a live key was supplied: the reconciliation test will run, not skip"
+  LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
+  if [ -n "${MUSAED_BASE_URL:-}" ]; then
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
+  fi
+  if [ -n "${MUSAED_MODEL:-}" ]; then
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
+  fi
+else
+  echo "no live key supplied: the reconciliation test will skip"
+fi
+
 SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
 if [ -n "${TEST_CLASS:-}" ]; then
   # A dispatched run can narrow to one class; the package selection stays the default so an
@@ -39,6 +85,7 @@ fi
 
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   "${SELECTION[@]}"
+  "${LIVE_ARGS[@]}"
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
@@ -59,5 +106,6 @@ fi
 
 # Pictures of what the tests saw, when this shard ran the tour.
 adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
+adb pull /sdcard/Android/data/dev.musaed.app/files/exports ./exports || true
 
 exit "$STATUS"

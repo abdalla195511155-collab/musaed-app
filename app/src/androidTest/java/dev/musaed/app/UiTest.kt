@@ -1,10 +1,16 @@
 package dev.musaed.app
 
 import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -18,9 +24,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
+import androidx.test.espresso.IdlingPolicies
 import dev.musaed.app.data.ApiKey
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.Provider
+import java.io.File
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -41,6 +50,10 @@ abstract class AppUiTest {
 
     @Before
     fun launchApp() {
+        // A screen that never settles should fail in half a minute with Espresso's own words,
+        // not sit until the five minute per-test ceiling and take the next tests down with it.
+        IdlingPolicies.setMasterPolicyTimeout(30, TimeUnit.SECONDS)
+        IdlingPolicies.setIdlingResourceTimeout(30, TimeUnit.SECONDS)
         Graph.init(app)
         resetAppState()
         onBeforeLaunch()
@@ -149,12 +162,14 @@ abstract class AppUiTest {
         val quick = minOf(timeoutMs, 6_000L)
         val quickDeadline = System.currentTimeMillis() + quick
         while (System.currentTimeMillis() < quickDeadline) {
+            if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (hasText(text)) return
             Thread.sleep(100)
         }
         if (scrollToText(text)) return
         val deadline = System.currentTimeMillis() + (timeoutMs - quick)
         while (System.currentTimeMillis() < deadline) {
+            if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (hasText(text)) return
             Thread.sleep(150)
         }
@@ -162,11 +177,26 @@ abstract class AppUiTest {
     }
 
     protected fun waitForDesc(desc: String, timeoutMs: Long = 15_000) {
-        compose.waitUntil(timeoutMs) { hasDesc(desc) }
+        awaitTrue(timeoutMs) { hasDesc(desc) }
     }
 
     protected fun waitGone(text: String, timeoutMs: Long = 15_000) {
-        compose.waitUntil(timeoutMs) { !hasText(text) }
+        awaitTrue(timeoutMs) { !hasText(text) }
+    }
+
+    /**
+     * Waits for a condition on the semantics tree. When the test drives the clock itself, the
+     * frames only happen if the wait moves time forward, so it does; compose.waitUntil would sit
+     * on a screen that never composes again.
+     */
+    protected fun awaitTrue(timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (manualClock) compose.mainClock.advanceTimeBy(100)
+            if (condition()) return
+            Thread.sleep(100)
+        }
+        throw AssertionError("condition never held within ${timeoutMs}ms")
     }
 
     /** Tap the first node showing this text, scrolling to it first when it is off screen. */
@@ -175,12 +205,12 @@ abstract class AppUiTest {
         val node = compose.onAllNodesWithText(text, substring = true).onFirst()
         runCatching { node.performScrollTo() }
         node.performClick()
-        compose.waitForIdle()
+        settle()
     }
 
     /** Tap a node whose whole text equals this, not a longer label that contains it. */
     protected fun tapExact(text: String) {
-        compose.waitUntil(15_000) {
+        awaitTrue(15_000) {
             compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText(text, substring = false).onFirst().performClick()
@@ -226,6 +256,22 @@ abstract class AppUiTest {
     protected fun back() {
         Espresso.pressBack()
         settle()
+    }
+
+    // ---- pictures ------------------------------------------------------------------------
+
+    /**
+     * Saves a PNG of what is on screen to the device. A sheet or a dialog is a window of its own,
+     * so "the root" is ambiguous while one is open: the picture is of the topmost root, which is
+     * what a person is looking at.
+     */
+    protected fun shoot(name: String) {
+        compose.waitForIdle()
+        val roots = compose.onAllNodes(isRoot())
+        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
+        val bitmap = target.captureToImage().asAndroidBitmap()
+        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     // ---- navigation ----------------------------------------------------------------------

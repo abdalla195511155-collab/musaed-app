@@ -53,6 +53,11 @@ jobs:
       SHARD_INDEX: ${{ matrix.shard }}
       NUM_SHARDS: ${{ github.event.inputs.num_shards || '3' }}
       TEST_CLASS: ${{ github.event.inputs.test_class }}
+      # The live test types this key on the real add-key screen. Absent, that test skips and the
+      # gate stays green; present, it runs a real turn and leaves a screenshot behind.
+      MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
+      MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
+      MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -111,14 +116,20 @@ jobs:
       # device first: the dex2oat stall on a cold AVD is what made unrelated tests sit until the
       # per-test ceiling.
       - name: UI tests (shard ${{ matrix.shard }})
-        timeout-minutes: 40
+        # A hang should report itself in the time a person would wait, not the time a runner
+        # will tolerate. Boot plus install is about four minutes of this.
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           target: default
           arch: x86_64
           force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Boot cold. Restoring the cached snapshot makes sys.boot_completed answer "1" before
+          # the framework services exist, and the runner's own unlock (adb shell input keyevent)
+          # then dies on "No service published for: input" -- which fails the step before a single
+          # test runs. That is the emulator startup failure that kept this suite red.
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash .github/scripts/run-instrumented.sh
 
@@ -136,6 +147,8 @@ jobs:
           path: |
             app/build/reports/androidTests/connected
             app/build/outputs/androidTest-results/connected
+            screenshots
+            exports
           if-no-files-found: ignore
 
       - name: Upload screenshots
