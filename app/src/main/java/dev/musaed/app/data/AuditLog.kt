@@ -10,6 +10,39 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
 
+/**
+ * What the app decided about one tool call.
+ *
+ * It travels from the code that made the decision, and it is never read back out of what a tool
+ * printed. A blocked call, a declined one and an approval nobody answered all produce text that
+ * reads like an ordinary answer, so a verdict inferred from the result says "allow" for calls that
+ * never ran - the one thing an audit log must not do. When nothing decided, the row says so.
+ */
+enum class ToolDecision(val wire: String) {
+    /** Offered, needed no prompt, and ran. */
+    ALLOWED("allow"),
+
+    /** The user said yes at the approval card, and it ran. */
+    APPROVED("approved"),
+
+    /** The user said no at the approval card. Nothing ran. */
+    DECLINED("deny"),
+
+    /** The policy for this tool is block. It was never offered and never ran. */
+    BLOCKED("blocked"),
+
+    /** The approval card expired with no answer. Nothing ran, and nobody decided. */
+    NO_ANSWER("no_answer"),
+
+    /** Nothing in the app decided: an unknown tool name, or a call that never reached a decision. */
+    UNKNOWN("unknown");
+
+    companion object {
+        /** A decision as it was stored. A value this build does not know reads as [UNKNOWN]. */
+        fun of(wire: String): ToolDecision = entries.firstOrNull { it.wire == wire } ?: UNKNOWN
+    }
+}
+
 /** One tool the model ran, kept so "what did it actually do on my account" has an answer. */
 @Serializable
 data class ToolCallEntry(

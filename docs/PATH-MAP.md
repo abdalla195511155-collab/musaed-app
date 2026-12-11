@@ -59,6 +59,7 @@ is the honest state of the tree, not a wish for it.
 | Add a connector | Connectors screen | saved, tested, and its state comes from the server | `ConnectorScreenTest` |
 | Test a connector | Connectors screen | connected with a tool count, or the reason it refused | `ConnectorScreenTest` |
 | Block a tool | tool policy | the tool is not offered to the model at all | `AgentLoopTest` |
+| The verdict on a tool call | every tool call | a log row whose decision is the one that was taken: allowed, approved, deny, blocked, no answer, or unknown | `AuditDecisionTest` |
 | Read a skill's reference file | `read_skill_file` | the file's text | `SkillFilesTest` |
 | Read a file inside an imported component | `read_skill_file` with `component/path` | the file's text, or a message naming the form | `PluginSkillFileTest` |
 | A connector audit that cannot be read | Connectors screen | the banner | `BannerOnEveryScreenTest` |
