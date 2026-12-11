@@ -77,11 +77,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -o pipefail
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace \
-              -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.OnboardingTest,dev.musaed.app.KeysTest,dev.musaed.app.SettingsTest,dev.musaed.app.DrawerNavTest \
-              -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.OnboardingTest,dev.musaed.app.KeysTest,dev.musaed.app.SettingsTest,dev.musaed.app.DrawerNavTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
 
       - name: UI tests - projects, artifacts, skills, add-ons, connectors
         if: always()
@@ -93,11 +89,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -o pipefail
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace \
-              -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ProjectsTest,dev.musaed.app.ArtifactsTest,dev.musaed.app.SkillsTest,dev.musaed.app.AddOnsTest,dev.musaed.app.ConnectorsTest \
-              -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ProjectsTest,dev.musaed.app.ArtifactsTest,dev.musaed.app.SkillsTest,dev.musaed.app.AddOnsTest,dev.musaed.app.ConnectorsTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
 
       - name: UI tests - chat, approval card, storage errors, dark mode, screenshots
         if: always()
@@ -109,12 +101,11 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -o pipefail
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace \
-              -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ChatSendTest,dev.musaed.app.ApprovalCardTest,dev.musaed.app.StorageErrorTest,dev.musaed.app.DarkModeTest,dev.musaed.app.ScreenshotTourTest \
-              -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
-            adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
+          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=dev.musaed.app.ChatSendTest,dev.musaed.app.ApprovalCardTest,dev.musaed.app.StorageErrorTest,dev.musaed.app.DarkModeTest,dev.musaed.app.ScreenshotTourTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000
+
+      - name: Pull screenshots from the device
+        if: always()
+        run: adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
 
       - name: Job summary
         if: always()
