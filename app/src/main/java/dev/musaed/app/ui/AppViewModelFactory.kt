@@ -26,7 +26,7 @@ object AppViewModels {
         ChatViewModel::class.java to {
             ChatViewModel(
                 Graph.chat, Graph.settings, Graph.skills, Graph.addOns, Graph.projects,
-                Graph.artifacts, Graph.extensionSkills
+                Graph.artifacts, Graph.ingest, Graph.extensionSkills
             )
         },
         ComposerAddOnsViewModel::class.java to {

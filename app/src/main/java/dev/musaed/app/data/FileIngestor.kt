@@ -24,14 +24,25 @@ class FileIngestor(
      * Ingests bytes that are already reachable. [open] is called once and may return null; a
      * stream that dies halfway is caught here rather than in the screen.
      */
-    fun ingest(originalName: String, open: () -> InputStream?): FileRecord {
+    fun ingest(originalName: String, maxBytes: Long = 0L, open: () -> InputStream?): FileRecord {
         val name = originalName.trim().ifBlank { "ملف بدون اسم" }
 
         val stream = runCatching { open() }.getOrNull()
             ?: return failed(name, "مقدرتش أفتح الملف. يمكن الصلاحية خلصت أو الملف اتحرك من مكانه.")
 
-        val stored = runCatching { content.put(stream) }.getOrNull()
-            ?: return failed(name, "مقدرتش أقرا الملف كامل. يمكن النقل اتقطع في النص.")
+        // A caller that has a ceiling on what it will read passes it here, so the copy stops at the
+        // limit instead of filling the phone with a file that could never be used anyway.
+        val stored = try {
+            content.put(stream, maxBytes)
+        } catch (tooLarge: FileTooLarge) {
+            return failed(
+                name,
+                "الملف أكبر من ${humanSize(tooLarge.limit)}، فمش هيتخزن هنا. صغّره أو ابعت الجزء " +
+                    "اللي محتاجه."
+            )
+        } catch (error: Throwable) {
+            return failed(name, "مقدرتش أقرا الملف كامل. يمكن النقل اتقطع في النص.")
+        }
 
         return when (val kind = FileTypeDetect.detect(content.file(stored.sha256))) {
             is FileKind.Corrupt -> {
@@ -55,7 +66,7 @@ class FileIngestor(
     }
 
     /** The same path for a content URI the picker handed over. */
-    fun ingest(context: Context, uri: Uri): FileRecord {
+    fun ingest(context: Context, uri: Uri, maxBytes: Long = 0L): FileRecord {
         val resolver = context.contentResolver
         var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
         runCatching {
@@ -68,12 +79,12 @@ class FileIngestor(
                 }
             }
         }
-        return ingest(name) { resolver.openInputStream(uri) }
+        return ingest(name, maxBytes) { resolver.openInputStream(uri) }
     }
 
     /** Many files at once, in the order they were picked, each one independent of the rest. */
-    suspend fun ingestAll(context: Context, uris: List<Uri>): List<FileRecord> =
-        withContext(Dispatchers.IO) { uris.map { uri -> ingest(context, uri) } }
+    suspend fun ingestAll(context: Context, uris: List<Uri>, maxBytes: Long = 0L): List<FileRecord> =
+        withContext(Dispatchers.IO) { uris.map { uri -> ingest(context, uri, maxBytes) } }
 
     private fun failed(
         name: String,
