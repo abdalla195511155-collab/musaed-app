@@ -133,6 +133,10 @@ class PluginSkillEndToEndTest {
             addOns = addOns,
             projectStore = projects,
             artifactStore = ArtifactStore(context),
+            ingestor = dev.musaed.app.data.FileIngestor(
+                dev.musaed.app.data.FileRecordStore(context),
+                dev.musaed.app.data.ContentStore(context)
+            ),
             pluginSkills = pluginSkills
         )
 
