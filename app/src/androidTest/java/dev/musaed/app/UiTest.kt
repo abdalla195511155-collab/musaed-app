@@ -302,6 +302,11 @@ abstract class AppUiTest {
 
     protected fun drawer(label: String) = withManualClock {
         tapDesc("القائمة")
+        // The drawer's rows are composed while it is still sliding in, so a click straight after
+        // the hamburger lands on a row that is not where the semantics tree says it is: the click
+        // is swallowed, the drawer closes on its own, and the test carries on believing it
+        // navigated. Let the open animation finish first.
+        compose.mainClock.advanceTimeBy(600)
         tap(label)
     }
 
