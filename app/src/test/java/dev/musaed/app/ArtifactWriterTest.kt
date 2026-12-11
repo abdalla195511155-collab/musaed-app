@@ -1,0 +1,123 @@
+package dev.musaed.app
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.ArtifactWriter
+import dev.musaed.app.data.extract.TextExtraction
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The write tool a skill uses to hand back a real file.
+ *
+ * The workbook test is deliberately a round trip through the reader that ships in this app: the
+ * writer is only useful if what it produces is what XlsxExtractor reads, and a test that inspected
+ * the zip's own XML would pass while the reader still saw nothing.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class ArtifactWriterTest {
+
+    private val statement =
+        "date,description,amount\n" +
+            "2026-11-01,Opening balance,12500.00\n" +
+            "2026-11-09,Supplier payment,-1450.75\n" +
+            "2026-11-30,Bank charges,-35.00"
+
+    private fun store(): ArtifactStore =
+        ArtifactStore(ApplicationProvider.getApplicationContext<Application>())
+
+    private val xlsxMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    @Test
+    fun `a csv lands in the artifacts folder as the rows were sent`() {
+        val store = store()
+        val result = ArtifactWriter.write(store, "conv-1", "reconciliation-nov.csv", "csv", statement)
+        assertFalse(result.isError)
+
+        val artifact = store.artifacts.value.single()
+        assertEquals("reconciliation-nov.csv", artifact.name)
+        assertEquals("text/csv", artifact.mime)
+        assertEquals("conv-1", artifact.conversationId)
+        assertEquals(statement + "\n", store.content(artifact))
+        assertTrue(File(store.pathOf(artifact)).isFile)
+        assertTrue("the answer should name the file", result.text.contains("reconciliation-nov.csv"))
+        assertTrue("and say how many rows", result.text.contains("4 rows"))
+    }
+
+    @Test
+    fun `an xlsx is a workbook the app's own reader reads back cell for cell`() {
+        val store = store()
+        val result = ArtifactWriter.write(store, "conv-1", "reconciliation-nov.xlsx", "xlsx", statement)
+        assertFalse(result.isError)
+
+        val artifact = store.artifacts.value.single()
+        assertEquals("reconciliation-nov.xlsx", artifact.name)
+        assertEquals(xlsxMime, artifact.mime)
+        val bytes = File(store.pathOf(artifact)).readBytes()
+        assertEquals(artifact.sizeBytes, bytes.size.toLong())
+
+        val read = TextExtraction.extract(bytes, xlsxMime, artifact.name)
+        assertTrue("the workbook has to be readable: ${read.reason}", read.isUsable)
+        val table = read.tables.single()
+        assertEquals("header plus three rows", 4, table.rowCount)
+        assertEquals("date", table.cells.first { it.address == "A1" }.text)
+        assertEquals("Supplier payment", table.cells.first { it.address == "B3" }.text)
+        // A number stays a number, so Excel can total the column instead of treating it as text.
+        assertEquals(-1450.75, table.cells.first { it.address == "C3" }.number!!, 0.0001)
+        assertEquals(12500.0, table.cells.first { it.address == "C2" }.number!!, 0.0001)
+    }
+
+    @Test
+    fun `the name cannot point outside the artifacts folder`() {
+        val store = store()
+        val result = ArtifactWriter.write(store, null, "../../etc/passwd", "csv", statement)
+        assertFalse(result.isError)
+        val artifact = store.artifacts.value.single()
+        assertEquals("passwd.csv", artifact.name)
+        val path = File(store.pathOf(artifact)).canonicalPath
+        val folder = File(ApplicationProvider.getApplicationContext<Application>().filesDir, "artifacts")
+            .canonicalPath
+        assertTrue("the file has to stay inside the artifacts folder: $path", path.startsWith(folder + File.separator))
+    }
+
+    @Test
+    fun `content over the cap is refused and says the limit`() {
+        val store = store()
+        val huge = "a,b\n" + "x".repeat(ArtifactWriter.MAX_CHARS)
+        val result = ArtifactWriter.write(store, null, "big.csv", "csv", huge)
+        assertTrue(result.isError)
+        assertTrue(result.text.contains(ArtifactWriter.MAX_CHARS.toString()))
+        assertTrue("nothing may be written", store.artifacts.value.isEmpty())
+    }
+
+    @Test
+    fun `an unknown format is refused rather than guessed`() {
+        val store = store()
+        val result = ArtifactWriter.write(store, null, "x.pdf", "pdf", statement)
+        assertTrue(result.isError)
+        assertTrue(store.artifacts.value.isEmpty())
+    }
+
+    @Test
+    fun `the tool call shape the model sends is understood`() {
+        val store = store()
+        val arguments = """{"name":"reconciliation-nov.xlsx","format":"xlsx","content":${
+            org.json.JSONObject.quote(statement)
+        }}"""
+        val result = ArtifactWriter.run(store, "conv-7", arguments)
+        assertFalse(result.text, result.isError)
+        val artifact = store.artifacts.value.single()
+        assertNotNull(artifact)
+        assertEquals("conv-7", artifact.conversationId)
+        assertEquals("reconciliation-nov.xlsx", artifact.name)
+    }
+}

@@ -113,7 +113,8 @@ object Graph {
             chat = ChatRepository(
                 app, openAi, settings, skills, addOns, mcp, projects, audit,
                 gateway = extensionGateway,
-                pluginSkills = extensionSkills
+                pluginSkills = extensionSkills,
+                artifacts = artifacts
             )
             initialized = true
         }

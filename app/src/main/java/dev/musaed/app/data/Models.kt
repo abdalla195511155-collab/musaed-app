@@ -141,6 +141,7 @@ data class KeyHealth(
         get() = when (status) {
             "ok" -> "شغال"
             "limited" -> "محدود"
+            "exhausted" -> "خلص رصيده"
             "rejected" -> "مرفوض"
             else -> "لسه متجربش"
         }
