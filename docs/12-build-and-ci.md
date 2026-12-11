@@ -36,13 +36,13 @@ Versions live in `gradle/libs.versions.toml` (version catalog), not in build fil
 
 ## GitHub Actions
 
-`.github/workflows/android.yml`:
+`.github/workflows/build-apk.yml`:
 
 ```yaml
-name: Android build and tests
+name: android
 on:
   push:
-    branches: [ main, master ]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -55,27 +55,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
-      - name: Upload test report
+        run: ./gradlew testDebugUnitTest
+      - name: Test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-report
+          name: test-report
           path: app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+      - name: Debug APK
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
         with:
-          name: musaed-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          name: app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Order matters: **tests run before the APK step**, so a failing test fails the job and no artifact is produced. The test report uploads even on failure, so a red run still says which test broke.

@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Turn JUnit XML into a readable GitHub job summary: suites, cases, counts, slowest tests."""
+import glob
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+LIMIT = 400  # rows printed per report before it says "and N more"
+
+
+def collect(patterns):
+    suites = []
+    for pattern in patterns:
+        for path in sorted(glob.glob(pattern, recursive=True)):
+            try:
+                root = ET.parse(path).getroot()
+            except Exception:
+                continue
+            for suite in ([root] if root.tag == "testsuite" else root.findall("testsuite")):
+                suites.append((path, suite))
+    return suites
+
+
+def main():
+    label = sys.argv[1] if len(sys.argv) > 1 else "tests"
+    patterns = sys.argv[2:] or ["**/TEST-*.xml"]
+    suites = collect(patterns)
+
+    out = sys.stdout
+    out.write(f"## {label}\n\n")
+    if not suites:
+        out.write("_No test results were produced._\n")
+        return
+
+    total = failures = errors = skipped = 0
+    rows = []
+    cases = []
+    for path, suite in suites:
+        name = suite.get("name") or os.path.basename(path)
+        t = int(suite.get("tests", 0) or 0)
+        f = int(suite.get("failures", 0) or 0)
+        e = int(suite.get("errors", 0) or 0)
+        s = int(suite.get("skipped", 0) or 0)
+        total += t
+        failures += f
+        errors += e
+        skipped += s
+        short = name.split(".")[-1]
+        rows.append((short, t, f, e, s, suite.get("time", "")))
+        for case in suite.findall("testcase"):
+            cases.append(case)
+
+    status = "✅ all green" if failures + errors == 0 else "❌ failing"
+    out.write(f"**{status}** — {total} tests, {failures} failures, {errors} errors, {skipped} skipped "
+              f"across {len(rows)} suites.\n\n")
+
+    out.write("| Suite | Tests | Failed | Errors | Skipped | Time (s) |\n")
+    out.write("| --- | ---: | ---: | ---: | ---: | ---: |\n")
+    for name, t, f, e, s, tm in rows:
+        mark = "" if f + e == 0 else " ⚠️"
+        out.write(f"| {name}{mark} | {t} | {f} | {e} | {s} | {tm} |\n")
+
+    slow = []
+    for case in cases:
+        try:
+            slow.append((float(case.get("time", 0) or 0), case.get("classname", ""), case.get("name", "")))
+        except ValueError:
+            continue
+    slow.sort(reverse=True)
+    if slow:
+        out.write("\n**Slowest tests**\n\n| Test | Time (s) |\n| --- | ---: |\n")
+        for tm, cls, nm in slow[:10]:
+            out.write(f"| {cls.split('.')[-1]}.{nm} | {tm:.1f} |\n")
+
+    bad = [c for c in cases if c.find("failure") is not None or c.find("error") is not None]
+    if bad:
+        out.write("\n**Failures**\n\n")
+        for case in bad[:LIMIT]:
+            node = case.find("failure") if case.find("failure") is not None else case.find("error")
+            message = (node.get("message") or "").strip().splitlines()
+            first = message[0] if message else "no message"
+            out.write(f"- `{case.get('classname','').split('.')[-1]}.{case.get('name','')}` — {first[:300]}\n")
+        if len(bad) > LIMIT:
+            out.write(f"- and {len(bad) - LIMIT} more\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,79 @@
+package dev.musaed.app
+
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Adding, editing, reordering, enabling and deleting API keys through the settings screen. */
+class KeysTest : AppUiTest() {
+
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+    }
+
+    @Test
+    fun addAKeyThroughTheDialog() {
+        openSettings()
+        tapDesc("ضيف مفتاح")
+        waitForText("ضيف مفتاح API")
+
+        typeIntoDialogField(0, "مفتاحي الأول")
+        typeIntoDialogField(1, "https://api.openai.com/v1")
+        typeIntoDialogField(2, "gpt-4o-mini")
+        typeIntoDialogField(3, "sk-instrumented-test")
+        tap("حفظ")
+
+        val keys = Graph.settings.settings.value.keys
+        assertEquals(1, keys.size)
+        assertEquals("مفتاحي الأول", keys[0].label)
+        assertEquals("sk-instrumented-test", keys[0].apiKey)
+        waitForText("مفتاحي الأول")
+    }
+
+    @Test
+    fun editAKeyChangesTheModel() {
+        seedKey(label = "الأساسي", model = "gpt-4o-mini")
+        openSettings()
+        tapDesc("تعديل")
+        waitForText("تعديل المفتاح")
+
+        typeIntoDialogField(2, "gpt-4o")
+        tap("حفظ")
+
+        assertEquals("gpt-4o", Graph.settings.settings.value.keys[0].model)
+    }
+
+    @Test
+    fun reorderKeysWithTheArrows() {
+        seedKey(label = "الأول", model = "gpt-4o-mini")
+        seedKey(label = "التاني", model = "gpt-4o")
+        openSettings()
+        waitForText("التاني")
+        assertEquals(listOf("الأول", "التاني"), Graph.settings.settings.value.keys.map { it.label })
+
+        // The first card's up arrow is disabled; the second card's is the live one.
+        compose.onAllNodesWithContentDescription("طلّع فوق")[1].performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("التاني", "الأول"), Graph.settings.settings.value.keys.map { it.label })
+    }
+
+    @Test
+    fun disableThenDeleteAKey() {
+        val key = seedKey(label = "مؤقت")
+        openSettings()
+        waitForText("مؤقت")
+
+        // The first toggle on the screen belongs to the first key card.
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable())[0].performClick()
+        compose.waitForIdle()
+        assertFalse(Graph.settings.settings.value.keys.first { it.id == key.id }.enabled)
+
+        tapDesc("حذف")
+        assertTrue(Graph.settings.settings.value.keys.isEmpty())
+        waitForText("مفيش مفاتيح")
+    }
+}

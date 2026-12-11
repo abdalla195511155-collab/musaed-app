@@ -234,7 +234,7 @@ private fun SkillDetailDialog(skill: Skill, onDismiss: () -> Unit, onDelete: () 
             if (!skill.builtIn) {
                 TextButton(onClick = onDelete) {
                     Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(" Delete")
+                    Text("حذف")
                 }
             }
         }

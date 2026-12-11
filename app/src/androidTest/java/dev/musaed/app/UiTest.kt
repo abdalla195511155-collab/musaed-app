@@ -1,0 +1,184 @@
+package dev.musaed.app
+
+import android.app.Application
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
+import dev.musaed.app.data.ApiKey
+import dev.musaed.app.data.AppSettings
+import dev.musaed.app.data.Provider
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+
+/**
+ * Base for the instrumented UI tests: every test starts from an empty app, launches the real
+ * MainActivity, and drives it through Compose semantics only, the same way a finger does.
+ */
+abstract class AppUiTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    protected lateinit var scenario: ActivityScenario<MainActivity>
+
+    protected val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun launchApp() {
+        Graph.init(app)
+        resetAppState()
+        onBeforeLaunch()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForIdle()
+    }
+
+    @After
+    fun closeApp() {
+        if (::scenario.isInitialized) scenario.close()
+    }
+
+    /** Seed settings or stores here; it runs before the activity is created. */
+    protected open fun onBeforeLaunch() {}
+
+    /** Whatever the previous test wrote to disk is gone before this one starts. */
+    private fun resetAppState() {
+        Graph.settings.update { AppSettings() }
+        Graph.projects.projects.value.map { it.id }.forEach { Graph.projects.remove(it) }
+        Graph.addOns.addOns.value.map { it.id }.forEach { Graph.addOns.remove(it) }
+        Graph.artifacts.artifacts.value.map { it.id }.forEach { Graph.artifacts.delete(it) }
+        Graph.chat.conversations.value.map { it.id }.forEach { Graph.chat.deleteChat(it) }
+        Graph.skills.all().forEach { Graph.skills.setEnabled(it, true) }
+    }
+
+    protected fun skipOnboarding() {
+        Graph.settings.update { it.copy(onboardingDone = true) }
+    }
+
+    protected fun seedKey(
+        label: String = "مفتاح تجريبي",
+        baseUrl: String = "https://api.openai.com/v1",
+        model: String = "gpt-4o-mini",
+        apiKey: String = "sk-test-key",
+        provider: Provider = Provider.OPENAI
+    ): ApiKey {
+        val key = ApiKey(label = label, baseUrl = baseUrl, model = model, apiKey = apiKey, provider = provider)
+        Graph.settings.upsertKey(key)
+        return key
+    }
+
+    // ---- finders -------------------------------------------------------------------------
+
+    protected fun hasText(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    protected fun hasDesc(desc: String): Boolean =
+        compose.onAllNodesWithContentDescription(desc, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    protected fun waitForText(text: String, timeoutMs: Long = 15_000) {
+        compose.waitUntil(timeoutMs) { hasText(text) }
+    }
+
+    protected fun waitForDesc(desc: String, timeoutMs: Long = 15_000) {
+        compose.waitUntil(timeoutMs) { hasDesc(desc) }
+    }
+
+    protected fun waitGone(text: String, timeoutMs: Long = 15_000) {
+        compose.waitUntil(timeoutMs) { !hasText(text) }
+    }
+
+    /** Tap the first node showing this text, scrolling to it first when it is off screen. */
+    protected fun tap(text: String) {
+        waitForText(text)
+        val node = compose.onAllNodesWithText(text, substring = true).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        compose.waitForIdle()
+    }
+
+    /** Tap a node whose whole text equals this, not a longer label that contains it. */
+    protected fun tapExact(text: String) {
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText(text, substring = false).onFirst().performClick()
+        compose.waitForIdle()
+    }
+
+    protected fun tapDesc(desc: String) {
+        waitForDesc(desc)
+        val node = compose.onAllNodesWithContentDescription(desc, substring = true).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        compose.waitForIdle()
+    }
+
+    /** Text fields in visual order; index 0 is the first field on screen. */
+    protected fun typeIntoField(index: Int, value: String) {
+        val fields = compose.onAllNodes(hasSetTextAction())
+        val node = fields[index]
+        runCatching { node.performScrollTo() }
+        node.performTextClearance()
+        node.performTextInput(value)
+        compose.waitForIdle()
+    }
+
+    /** A field inside the dialog that is currently open, in visual order. */
+    protected fun dialogField(index: Int) =
+        compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))[index]
+
+    protected fun typeIntoDialogField(index: Int, value: String) {
+        val node = dialogField(index)
+        node.performTextClearance()
+        node.performTextInput(value)
+        compose.waitForIdle()
+    }
+
+    protected fun fieldCount(): Int = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
+
+    protected fun tapField(index: Int) {
+        compose.onAllNodes(hasSetTextAction())[index].performClick()
+        compose.waitForIdle()
+    }
+
+    protected fun back() {
+        Espresso.pressBack()
+        compose.waitForIdle()
+    }
+
+    // ---- navigation ----------------------------------------------------------------------
+
+    protected fun openDrawer() = tapDesc("القائمة")
+
+    protected fun drawer(label: String) {
+        openDrawer()
+        tap(label)
+    }
+
+    /** Settings is reached the way a person reaches it: drawer, account row, then الإعدادات. */
+    protected fun openSettings() {
+        openDrawer()
+        tap("على الجهاز")
+        tap("الإعدادات")
+        waitForText("المفاتيح والموديل")
+    }
+
+    protected fun openConnectorsFromSettings() {
+        openSettings()
+        tap("الكونكتورز")
+        waitForText("ضيف كونكتور")
+    }
+}
