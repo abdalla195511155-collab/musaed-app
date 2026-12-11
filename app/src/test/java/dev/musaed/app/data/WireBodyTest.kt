@@ -136,4 +136,87 @@ class WireBodyTest {
         assertTrue(text.contains("contents not read"))
         assertFalse(text.contains("null"))
     }
+
+    @Test
+    fun `an image attachment is sent as an image part with its real type and size`() {
+        val message = ChatMessage(
+            role = ChatMessage.Role.USER,
+            content = "look at this",
+            attachments = listOf(
+                Attachment(
+                    name = "photo.png",
+                    mime = "image/png",
+                    sizeBytes = 667,
+                    kind = AttachmentKind.IMAGE,
+                    imageBase64 = "iVBORw0KGgo=",
+                    width = 320,
+                    height = 200
+                )
+            )
+        )
+
+        val body = WireBody.openAi("gpt-4o-mini", "sys", listOf(message), emptyMap())
+        val content = body["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonArray
+
+        assertEquals("text", content[0].jsonObject["type"]!!.jsonPrimitive.content)
+        val text = content[0].jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue("the label should carry the pixel size: $text", text.contains("320x200 px"))
+        assertEquals("image_url", content[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals(
+            "data:image/png;base64,iVBORw0KGgo=",
+            content[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
+        )
+    }
+
+    @Test
+    fun `an image attachment reaches anthropic with its validated media type`() {
+        val message = ChatMessage(
+            role = ChatMessage.Role.USER,
+            content = "look at this",
+            attachments = listOf(
+                Attachment(
+                    name = "photo.jpg",
+                    mime = "image/jpeg",
+                    sizeBytes = 5429,
+                    kind = AttachmentKind.IMAGE,
+                    imageBase64 = "/9j/4AAQ",
+                    width = 640,
+                    height = 480
+                )
+            )
+        )
+
+        val body = WireBody.anthropic("claude", "sys", listOf(message), emptyMap())
+        val content = body["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        val image = content.first { it.jsonObject["type"]!!.jsonPrimitive.content == "image" }.jsonObject
+
+        assertEquals("base64", image["source"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("image/jpeg", image["source"]!!.jsonObject["media_type"]!!.jsonPrimitive.content)
+        assertEquals("/9j/4AAQ", image["source"]!!.jsonObject["data"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `an image with no stored bytes does not become an empty image part`() {
+        val message = ChatMessage(
+            role = ChatMessage.Role.USER,
+            content = "from an older session",
+            attachments = listOf(
+                Attachment(
+                    name = "photo.png",
+                    mime = "image/png",
+                    sizeBytes = 667,
+                    kind = AttachmentKind.IMAGE,
+                    width = 320,
+                    height = 200
+                )
+            )
+        )
+
+        val body = WireBody.openAi("gpt-4o-mini", "sys", listOf(message), emptyMap())
+        val content = body["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content
+
+        // Text only: a "data:;base64," part would be rejected by the provider.
+        assertTrue(content.contains("no longer stored"))
+        assertFalse(content.contains("image_url"))
+    }
 }
