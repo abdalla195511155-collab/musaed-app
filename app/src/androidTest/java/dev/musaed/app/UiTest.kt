@@ -248,6 +248,19 @@ abstract class AppUiTest {
         }
     }
 
+    /**
+     * "+" then الإضافات, with the clock under our control. A sheet is a second window with its
+     * own animations: opened and closed under auto-advance, Espresso waits for an idle that
+     * never arrives and the test dies on a timeout instead of on its assertion.
+     */
+    protected fun openAddOnsFromComposer() = withManualClock {
+        tapDesc("قائمة الإضافة")
+        waitForText("الإضافات")
+        tap("الإضافات")
+        // Let the sheet finish its exit animation before auto-advance comes back on.
+        compose.mainClock.advanceTimeBy(1_500)
+    }
+
     protected fun openDrawer() = withManualClock { tapDesc("القائمة") }
 
     protected fun drawer(label: String) = withManualClock {

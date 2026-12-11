@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import dev.musaed.app.data.AddOn
 import dev.musaed.app.data.AddOnKind
@@ -117,7 +119,11 @@ class ComposerFlowTest : AppUiTest() {
 
     private fun shoot(name: String) {
         compose.waitForIdle()
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        // A sheet is its own window, so "the root" is ambiguous while one is open: the picture
+        // has to be of the topmost root, which is what a person is looking at.
+        val roots = compose.onAllNodes(isRoot())
+        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
+        val bitmap = target.captureToImage().asAndroidBitmap()
         val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
@@ -137,7 +143,7 @@ class ComposerFlowTest : AppUiTest() {
         shoot("21-plus-sheet")
 
         // 2. The add-ons list, with the installed add-ons and their status.
-        tap("الإضافات")
+        openAddOnsFromComposer()
         waitForText("أدوات المحاسبة")
         assertTrue(hasText("مفعّل · مهارتين"))
         shoot("22-installed-add-ons")
@@ -173,9 +179,7 @@ class ComposerFlowTest : AppUiTest() {
     fun theOtherAddOnsSkillOfTheSameNameIsTheOneThatRuns() {
         waitForText("إيه اللي في دماغك")
 
-        withManualClock { tapDesc("قائمة الإضافة") }
-        waitForText("الإضافات")
-        tap("الإضافات")
+        openAddOnsFromComposer()
         waitForText("أدوات المراجعة")
         tapExact("أدوات المراجعة")
 
@@ -197,9 +201,7 @@ class ComposerFlowTest : AppUiTest() {
     fun anImportedPluginsSkillsAreListedAndReachTheModel() {
         waitForText("إيه اللي في دماغك")
 
-        withManualClock { tapDesc("قائمة الإضافة") }
-        waitForText("الإضافات")
-        tap("الإضافات")
+        openAddOnsFromComposer()
         waitForText("finance")
         assertTrue(hasText("مفعّل · مهارة واحدة"))
         shoot("26-plugin-in-the-list")
