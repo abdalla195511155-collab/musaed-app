@@ -21,6 +21,7 @@ import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.Skill
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.ToolApproval
+import dev.musaed.app.data.TurnProgress
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionSkills
@@ -47,6 +48,8 @@ class ChatViewModel(
     val settings: StateFlow<AppSettings> = store.settings
     val addOnsFlow = addOns.addOns
     val approval: StateFlow<ToolApproval?> = chat.approval
+    /** The steps of the turn in flight, drawn above the composer. */
+    val progress: StateFlow<TurnProgress> = chat.progress
     val projects: StateFlow<List<Project>> = projectStore.projects
     val selectedSkill: StateFlow<SelectedSkill?> = chat.selectedSkill
     val composerInsertion: StateFlow<String?> = chat.composerInsertion
