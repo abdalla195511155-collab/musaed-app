@@ -90,5 +90,11 @@ class StatementMergeTest {
         assertTrue(text, text.contains("running balance closes on every row"))
         assertTrue(text, text.contains("closing difference: 11905.05 - 11905.43 = -0.38"))
         assertTrue(text, text.contains("ledger: 314 posting(s)"))
+
+        // The one number Claude's run and this one are expected to agree on is how many rows pair
+        // one to one. It is asserted, not printed, so a difference fails here with the whole report
+        // in the message rather than being read past.
+        val matched = Regex("matched: (\\d+) pair").find(text)?.groupValues?.get(1)?.toIntOrNull()
+        assertEquals(text, 273, matched)
     }
 }
