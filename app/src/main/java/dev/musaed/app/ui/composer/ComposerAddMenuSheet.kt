@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
+import dev.musaed.app.ui.forText
 
 /**
  * What the "+" in the composer opens, in this order: files, design system, add-ons, memory.
@@ -346,7 +347,7 @@ private fun PluginSkills(
                 if (skill.description.isNotBlank()) {
                     Text(
                         skill.description,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.forText(skill.description),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

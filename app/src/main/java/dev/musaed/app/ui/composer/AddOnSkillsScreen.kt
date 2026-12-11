@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
+import dev.musaed.app.ui.forText
 
 /**
  * One add-on's skills: one row per skill it declares, with its name and one line about it.
@@ -157,7 +158,7 @@ private fun SkillRow(skill: ComponentSkill, selected: Boolean, onClick: () -> Un
                 if (skill.description.isNotBlank()) {
                     Text(
                         skill.description,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.forText(skill.description),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis

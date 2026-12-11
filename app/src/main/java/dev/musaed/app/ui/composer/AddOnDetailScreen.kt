@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.ui.forText
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.AddOnComponents
 import dev.musaed.app.data.composer.ComponentFile
@@ -234,7 +235,7 @@ private fun Overview(
             item {
                 Text(
                     component.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.forText(component.description),
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -523,7 +524,7 @@ private fun SkillAccordion(
             if (skill.description.isNotBlank()) {
                 Text(
                     skill.description,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.forText(skill.description),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = if (expanded) 12 else 1,
                     overflow = TextOverflow.Ellipsis,
