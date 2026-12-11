@@ -6,6 +6,9 @@ import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.AuditStore
 import dev.musaed.app.data.ChatRepository
+import dev.musaed.app.data.ContentStore
+import dev.musaed.app.data.FileIngestor
+import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.GitHubClient
 import dev.musaed.app.data.McpRuntime
 import dev.musaed.app.data.ProjectStore
@@ -42,6 +45,18 @@ object Graph {
     lateinit var audit: AuditStore
         private set
 
+    /** The files the user brought in, their bytes, and the path that puts them there. */
+    lateinit var fileRecords: FileRecordStore
+        private set
+    lateinit var fileContent: ContentStore
+        private set
+    lateinit var ingest: FileIngestor
+        private set
+
+    /** The application context, for the few screens that hand it to a picker or a resolver. */
+    lateinit var appContext: Context
+        private set
+
     @Volatile
     private var initialized = false
 
@@ -50,6 +65,7 @@ object Graph {
         synchronized(this) {
             if (initialized) return
             val app = context.applicationContext
+            appContext = app
             settings = SettingsStore(app)
             skills = SkillsRepository(app)
             openAi = OpenAiClient()
@@ -60,6 +76,9 @@ object Graph {
             projects = ProjectStore(app)
             artifacts = ArtifactStore(app)
             audit = AuditStore(app)
+            fileRecords = FileRecordStore(app)
+            fileContent = ContentStore(app)
+            ingest = FileIngestor(fileRecords, fileContent)
             chat = ChatRepository(app, openAi, settings, skills, addOns, mcp, projects, audit)
             initialized = true
         }

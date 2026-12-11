@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -124,6 +125,8 @@ private fun RootScreen() {
     val connectorViewModel: dev.musaed.app.ui.connectors.ConnectorViewModel =
         viewModel(factory = AppViewModelFactory)
     val githubViewModel: dev.musaed.app.ui.github.GitHubViewModel =
+        viewModel(factory = AppViewModelFactory)
+    val filesViewModel: dev.musaed.app.ui.files.FilesViewModel =
         viewModel(factory = AppViewModelFactory)
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -235,6 +238,12 @@ private fun RootScreen() {
                         onBack = { navController.popBackStack() }
                     )
                 }
+                composable("files") {
+                    dev.musaed.app.ui.files.FilesScreen(
+                        viewModel = filesViewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
                 composable("explore") {
                     dev.musaed.app.ui.explore.ExploreScreen(
                         onBack = { navController.popBackStack() },
@@ -300,6 +309,7 @@ private fun DrawerContent(
 
             DrawerRow("محادثة جديدة", Icons.Outlined.Add, onClick = onNewChat)
             DrawerRow("المشاريع", Icons.Outlined.Folder) { onNavigate("projects") }
+            DrawerRow("الملفات", Icons.AutoMirrored.Outlined.InsertDriveFile) { onNavigate("files") }
             DrawerRow("المخرجات", Icons.Outlined.Layers) { onNavigate("artifacts") }
             DrawerRow("استكشف (بيتا)", Icons.Outlined.Explore) { onNavigate("explore") }
             DrawerRow("الإضافات", Icons.Outlined.Extension) { onNavigate("addons") }

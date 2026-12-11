@@ -1,0 +1,101 @@
+package dev.musaed.app.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+
+/**
+ * Brings a file the user picked into the app: copy the bytes into the content store, hash them,
+ * work out what they really are, and write one record with its status.
+ *
+ * One file failing is never allowed to stop the others, and never throws at the caller: the
+ * failure becomes a record the user can see, with a reason in Arabic. That is the whole contract,
+ * and it is why the screen can list a hundred files and show exactly which one did not make it.
+ */
+class FileIngestor(
+    private val records: FileRecordStore,
+    private val content: ContentStore
+) {
+
+    /**
+     * Ingests bytes that are already reachable. [open] is called once and may return null; a
+     * stream that dies halfway is caught here rather than in the screen.
+     */
+    fun ingest(originalName: String, open: () -> InputStream?): FileRecord {
+        val name = originalName.trim().ifBlank { "ملف بدون اسم" }
+
+        val stream = runCatching { open() }.getOrNull()
+            ?: return failed(name, "مقدرتش أفتح الملف. يمكن الصلاحية خلصت أو الملف اتحرك من مكانه.")
+
+        val stored = runCatching { content.put(stream) }.getOrNull()
+            ?: return failed(name, "مقدرتش أقرا الملف كامل. يمكن النقل اتقطع في النص.")
+
+        return when (val kind = FileTypeDetect.detect(content.file(stored.sha256))) {
+            is FileKind.Corrupt -> {
+                // Nothing points at these bytes, so they are not kept: a refused file must not
+                // leave a blob behind that the next copy of the same broken file would reuse.
+                if (records.all().none { it.sha256 == stored.sha256 }) content.discard(stored.sha256)
+                failed(name, kind.reason, sha256 = stored.sha256, sizeBytes = stored.sizeBytes)
+            }
+
+            is FileKind.Ok -> records.add(
+                FileRecord(
+                    displayName = displayNameFor(name),
+                    originalName = name,
+                    mime = kind.mime,
+                    sizeBytes = stored.sizeBytes,
+                    sha256 = stored.sha256,
+                    storagePath = content.file(stored.sha256).absolutePath
+                )
+            )
+        }
+    }
+
+    /** The same path for a content URI the picker handed over. */
+    fun ingest(context: Context, uri: Uri): FileRecord {
+        val resolver = context.contentResolver
+        var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        runCatching {
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0) {
+                        cursor.getString(nameIndex)?.let { if (it.isNotBlank()) name = it }
+                    }
+                }
+            }
+        }
+        return ingest(name) { resolver.openInputStream(uri) }
+    }
+
+    /** Many files at once, in the order they were picked, each one independent of the rest. */
+    suspend fun ingestAll(context: Context, uris: List<Uri>): List<FileRecord> =
+        withContext(Dispatchers.IO) { uris.map { uri -> ingest(context, uri) } }
+
+    private fun failed(
+        name: String,
+        reason: String,
+        sha256: String = "",
+        sizeBytes: Long = 0
+    ): FileRecord = records.add(
+        FileRecord(
+            displayName = displayNameFor(name),
+            originalName = name,
+            mime = "",
+            sizeBytes = sizeBytes,
+            sha256 = sha256,
+            storagePath = "",
+            status = FileStatus.FAILED,
+            failureReason = reason
+        )
+    )
+
+    /** "كشف الحساب.pdf" is listed as "كشف الحساب"; the type is shown as its own column. */
+    private fun displayNameFor(name: String): String {
+        val base = name.substringBeforeLast('.', name).trim()
+        return base.ifBlank { name }
+    }
+}
