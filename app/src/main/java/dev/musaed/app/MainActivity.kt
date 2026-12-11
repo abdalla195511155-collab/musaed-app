@@ -176,7 +176,9 @@ private fun RootScreen(startRoute: String? = null) {
             // A debug-only entry that goes one step past the chat, so a test can start on a
             // screen the "+" sheet leads to and still pop back to the composer the way a pick
             // does. The release build passes null here and nothing about it changes.
-            val deepEntry = startRoute?.takeIf { it.startsWith("composer-addons/") }
+            val deepEntry = startRoute?.takeIf {
+                it == "composer-addons" || it.startsWith("composer-addons/")
+            }
             LaunchedEffect(deepEntry) {
                 if (deepEntry != null) navController.navigate(deepEntry)
             }
