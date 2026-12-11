@@ -222,7 +222,8 @@ class AddOnDetailScreensTest {
 
     /** The composer after the upload: the file's chip with its kind, and the skill in the text. */
     @Test
-    fun theComposerShowsTheUploadedStatementAndTheSkillToken() = runBlocking {
+    fun theComposerShowsTheUploadedStatementAndTheSkillToken() {
+        runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val csv = File(context.cacheDir, "bank-statement-nov.csv")
         csv.writeText(
@@ -268,6 +269,7 @@ class AddOnDetailScreensTest {
         compose.onNodeWithText("bank-statement-nov.csv").assertIsDisplayed()
         compose.onNodeWithText("CSV").assertIsDisplayed()
         compose.onNodeWithText("المهارة في المحادثة: reconciliation · Finance").assertExists()
+        }
     }
 
     /** Pictures of the three states, so the work can be seen and not only asserted. */

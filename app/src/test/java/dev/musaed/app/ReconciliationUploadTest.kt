@@ -1,13 +1,12 @@
 package dev.musaed.app
 
 import android.app.Application
-import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.ApiKey
 import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentKind
-import dev.musaed.app.data.AttachmentReader
 import dev.musaed.app.data.AuditStore
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.GitHubClient
@@ -18,6 +17,7 @@ import dev.musaed.app.data.Provider
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
 import dev.musaed.app.data.composer.SelectedSkill
+import dev.musaed.app.data.extract.TextExtraction
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
@@ -132,8 +132,17 @@ class ReconciliationUploadTest {
                 "2026-11-15,Card settlement,-820.40\n" +
                 "2026-11-30,Bank charges,-35.00\n"
         )
-        val attachment = AttachmentReader.read(context, Uri.fromFile(csv))
-        assertEquals(AttachmentKind.TEXT, attachment.kind)
+        // The reader's own text path, the one a picked CSV goes through. (The URI half of
+        // AttachmentReader needs a content provider, which this JVM test does not have.)
+        val extracted = TextExtraction.extract(csv.readBytes(), "text/csv", csv.name)
+        assertTrue("a CSV has to be readable", extracted.isUsable)
+        val attachment = Attachment(
+            name = csv.name,
+            mime = "text/csv",
+            sizeBytes = csv.length(),
+            kind = AttachmentKind.TEXT,
+            text = extracted.text
+        )
         assertTrue(attachment.text.contains("Supplier payment"))
 
         // 3. The app wired to the installed copy, with a key that points at this test's server.

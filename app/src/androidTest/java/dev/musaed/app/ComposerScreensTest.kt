@@ -97,7 +97,11 @@ class ComposerScreensTest {
 
         compose.onNode(hasText("إرفاق أو إضافة ملفات") and hasClickAction()).performClick()
         assertEquals("attach", last)
+
+        // Add-ons opens in place now; managing and adding is the row at the bottom of it.
         compose.onNode(hasText("الإضافات") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("إدارة الإضافات وإضافة جديدة") and hasClickAction()).performClick()
         assertEquals("addons", last)
     }
 
