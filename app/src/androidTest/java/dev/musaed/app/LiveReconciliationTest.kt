@@ -43,7 +43,10 @@ class LiveReconciliationTest : AppUiTest() {
     private val baseUrl: String get() = arg("musaedBaseUrl", "https://integrate.api.nvidia.com/v1")
     private val model: String get() = arg("musaedModel", "nvidia/nemotron-3.5-lightning-30b-a3b")
 
-    override val startRoute: String get() = "settings"
+    // The chat is the real start; settings is reached the way a person reaches it, through the
+    // drawer and the account row, so back from settings returns to the chat instead of closing
+    // the app (starting on settings made back() kill the activity).
+    override val startRoute: String? get() = null
 
     // The composer, the import screen and the picker all keep animations that Espresso's idle
     // check never sees settle on this emulator, so the clock is the test's.
@@ -59,8 +62,8 @@ class LiveReconciliationTest : AppUiTest() {
         val key = apiKey!!
 
         // 1. The real add-key screen, typed into like a person would.
-        step("add-key screen")
-        waitForText("المفاتيح والموديل")
+        step("open settings")
+        openSettings()
         tapDesc("ضيف مفتاح")
         waitForText("مفتاح API")
         typeIntoDialogField(0, "مفتاح التجربة")
