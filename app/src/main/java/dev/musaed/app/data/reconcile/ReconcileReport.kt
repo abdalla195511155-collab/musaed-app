@@ -117,17 +117,28 @@ object ReconcileReport {
 
         val blocks = ArrayList<String>()
 
-        // 1. The summary: what each side says, and the difference. Bands group the sections.
+        // 1. The summary: what each side says, and the difference. Bands group the sections, and
+        //    the count of each group sits in its band so the money column stays money all the way
+        //    down: a column with "267 زوج" in it is a text column, and then nothing on the sheet
+        //    can be totalled.
         val summary = StringBuilder()
         summary.append("## الملخص\n")
+        summary.append("@ الحساب: ").append(statement.account ?: "غير مذكور").append('\n')
+        if (statement.periodFrom != null && statement.periodTo != null) {
+            summary.append("@ الفترة: ").append(Dates.printed(statement.periodFrom))
+                .append(" - ").append(Dates.printed(statement.periodTo)).append('\n')
+        }
+        summary.append("@ الملفان: ").append(bankName).append(" مقابل ").append(ledgerName).append('\n')
+        summary.append("@ الطريقة: مطابقة في الكود على المبلغ بالهللة والاتجاه نفسه داخل ±")
+            .append(result.windowDays).append(" أيام، والوصف يرجّح بين المرشحين فقط\n")
         summary.append("البند,المبلغ\n")
-        summary.append("==كشف الحساب,${statement.rows.size} حركة\n")
+        summary.append("==كشف الحساب: ${statement.rows.size} حركة\n")
         summary.append(row("رصيد الافتتاح", show(statement.openingBalance)) + "\n")
         summary.append(row("رصيد الإقفال", show(statement.closingBalance)) + "\n")
         summary.append(row("إجمالي الداخل", Money.format(statement.inTotal)) + "\n")
         summary.append(row("إجمالي الخارج", Money.format(statement.outTotal)) + "\n")
         summary.append(row("الصافي", Money.format(statement.net)) + "\n")
-        summary.append("==دفتر الأستاذ,${ledger.rows.size} قيد\n")
+        summary.append("==دفتر الأستاذ: ${ledger.rows.size} قيد\n")
         summary.append(row("رصيد الافتتاح", show(ledger.opening)) + "\n")
         summary.append(row("رصيد الإقفال", show(ledger.closing)) + "\n")
         summary.append(row("إجمالي المدين", Money.format(ledger.inTotal)) + "\n")
@@ -138,10 +149,10 @@ object ReconcileReport {
         summary.append(row("فرق رصيد الإقفال", show(result.closingDifference)) + "\n")
         summary.append(row("فرق الداخل", Money.format(ledger.inTotal - statement.inTotal)) + "\n")
         summary.append(row("فرق الخارج", Money.format(ledger.outTotal - statement.outTotal)) + "\n")
-        summary.append("==المطابقة\n")
-        summary.append(row("مطابق", "${result.pairs.size} زوج") + "\n")
-        summary.append(row("على الكشف فقط", "${result.bankOnly.size} حركة") + "\n")
-        summary.append(row("على الأستاذ فقط", "${result.ledgerOnly.size} قيد") + "\n")
+        summary.append(
+            "==المطابقة: ${result.pairs.size} زوج مطابق، ${result.bankOnly.size} حركة على الكشف " +
+                "فقط، ${result.ledgerOnly.size} قيد على الأستاذ فقط\n"
+        )
         // The postings the statement has no answer for, so nothing the tool found is dropped from
         // the workbook a person reads: the tool's own text has them, and so does this sheet.
         result.ledgerOnly.forEach { item ->

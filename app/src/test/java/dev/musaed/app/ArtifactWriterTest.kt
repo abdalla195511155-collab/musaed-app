@@ -127,6 +127,8 @@ class ArtifactWriterTest {
         val store = store()
         val body = listOf(
             "## الملخص",
+            "@ الحساب: 1201020001",
+            "@ الفترة: 01/09/2026 - 30/09/2026",
             "البند,المبلغ",
             "==كشف الحساب",
             "رصيد الإقفال,\"13,193.85\"",
@@ -158,5 +160,15 @@ class ArtifactWriterTest {
         val pairs = read.tables.first { it.name == "المطابقات" }
         assertEquals("a date is a date", CellKind.DATE, pairs.cells.first { it.address == "A2" }.kind)
         assertEquals("a payment is a number with its sign", -11040.0, pairs.cells.first { it.address == "C3" }.number!!, 0.0001)
+
+        // The title block sits above the table, and the table still starts where it should.
+        val summary = read.tables.first { it.name == "الملخص" }
+        assertEquals("الحساب", summary.cells.first { it.address == "A1" }.text)
+        assertEquals("1201020001", summary.cells.first { it.address == "B1" }.text)
+        assertEquals("the header row follows the title block and a blank line", "البند", summary.cells.first { it.address == "A4" }.text)
+        // A column of amounts stays a column of amounts: text in it would make the sheet untotallable.
+        val balance = summary.cells.first { it.address == "B6" }
+        assertEquals(CellKind.NUMBER, balance.kind)
+        assertEquals(13193.85, balance.number!!, 0.0001)
     }
 }
