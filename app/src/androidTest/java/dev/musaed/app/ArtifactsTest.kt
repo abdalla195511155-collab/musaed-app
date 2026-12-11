@@ -35,6 +35,9 @@ class ArtifactsTest : AppUiTest() {
         waitForText("نص التقرير")
         tap("نسخ")
         tap("حذف")
+        // Deleting asks first: the dialog has been there since the first commit, and the test
+        // has to follow the screen. Without the confirmation nothing is removed.
+        tap("احذف")
         waitGone("نص التقرير")
 
         // Deleting from the list itself.
