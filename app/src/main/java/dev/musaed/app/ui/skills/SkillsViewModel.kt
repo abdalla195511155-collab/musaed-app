@@ -39,5 +39,4 @@ class SkillsViewModel(private val skills: SkillsRepository) : ViewModel() {
         refresh()
     }
 
-    fun enabledPromptPreview(): String = skills.enabledPrompt()
 }

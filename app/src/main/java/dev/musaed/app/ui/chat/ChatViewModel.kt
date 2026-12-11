@@ -251,9 +251,6 @@ class ChatViewModel(
 
     fun deleteProject(id: String) = projectStore.remove(id)
 
-    fun chatsInProject(projectId: String): List<Conversation> =
-        conversations.value.filter { it.projectId == projectId }
-
     fun openChat(id: String) = chat.openChat(id)
 
     fun deleteChat(id: String) = chat.deleteChat(id)

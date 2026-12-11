@@ -130,21 +130,4 @@ internal object TinyXml {
         flushText()
     }
 
-    /** Every text node under the elements named [elementName], concatenated. */
-    fun textOf(xml: String, elementName: String): String {
-        val out = StringBuilder()
-        var depth = 0
-        walk(xml) { event ->
-            when (event) {
-                is Event.Start -> {
-                    if (localName(event.name) == elementName) depth++
-                }
-                is Event.End -> {
-                    if (localName(event.name) == elementName && depth > 0) depth--
-                }
-                is Event.Text -> if (depth > 0) out.append(event.text)
-            }
-        }
-        return out.toString()
-    }
 }

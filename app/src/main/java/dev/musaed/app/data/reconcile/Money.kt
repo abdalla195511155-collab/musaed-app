@@ -120,12 +120,6 @@ internal object Dates {
     private val slashShape = Regex("""^\d{1,2}/\d{1,2}/\d{4}$""")
     private val dashShape = Regex("""^\d{1,2}-\d{1,2}-\d{4}$""")
 
-    /** True for text that is a calendar date in one of the shapes above. */
-    fun looksLikeDate(text: String): Boolean {
-        val clean = Money.asciiDigits(text).trim()
-        return isoShape.matches(clean) || slashShape.matches(clean) || dashShape.matches(clean)
-    }
-
     /** The date as `yyyy-MM-dd`, or null when it is not a date or not a real one (31/02/2026). */
     fun iso(text: String?): String? {
         if (text == null) return null

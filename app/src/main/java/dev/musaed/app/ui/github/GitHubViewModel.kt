@@ -113,10 +113,6 @@ class GitHubViewModel(private val github: GitHubClient) : ViewModel() {
         openDir(segments.dropLast(1).joinToString("/"))
     }
 
-    fun closeFile() {
-        _state.update { it.copy(file = null) }
-    }
-
     fun refresh() {
         val state = _state.value
         if (state.ref == null) return

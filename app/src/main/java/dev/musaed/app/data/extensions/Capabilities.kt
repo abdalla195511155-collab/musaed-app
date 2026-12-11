@@ -73,5 +73,4 @@ object Capabilities {
 
     fun hostCap(host: String): String = NET_PREFIX + host.trim().lowercase()
 
-    fun secretCap(name: String): String = SECRET_PREFIX + name.trim()
 }
