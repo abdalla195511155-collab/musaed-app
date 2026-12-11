@@ -102,7 +102,7 @@ class PluginSkillFileTest {
         // Pinned to the file the component actually shipped, not to "some text came back": any
         // fifty characters used to pass, which would also pass for the wrong file.
         val record = store.records.value.first()
-        val onDisk = store.readInstalledFile(record, "CONNECTORS.md")
+        val onDisk = store.readInstalledFile(record, "finance/CONNECTORS.md")
         assertNotNull("the component ships the file this path names", onDisk)
         assertEquals(
             "the tool hands back that file, character for character",
@@ -119,7 +119,7 @@ class PluginSkillFileTest {
         )
 
         assertTrue("the tool must not fail on a file that exists: ${result.text}", !result.isError)
-        val onDisk = store.readInstalledFile(store.records.value.first(), "CONNECTORS.md")
+        val onDisk = store.readInstalledFile(store.records.value.first(), "finance/CONNECTORS.md")
         assertEquals("and answers with that file, not a summary of it", onDisk, result.text)
     }
 
