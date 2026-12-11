@@ -254,6 +254,12 @@ sealed interface StreamEvent {
     data class Switching(val from: String, val to: String, val reason: String) : StreamEvent
     data class Done(val servedBy: String) : StreamEvent
     data class Failed(val message: String) : StreamEvent
+    /**
+     * The provider stopped the reply at its own output limit (`max_tokens`), so what came back is
+     * incomplete. [toolName] names the call the cut landed inside, whose arguments are half a JSON
+     * object and must not be run.
+     */
+    data class Truncated(val toolName: String? = null) : StreamEvent
     /** The model wants a connector tool run; the loop in [ChatRepository] decides whether to. */
     data class ToolUse(
         val callId: String,
