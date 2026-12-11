@@ -68,7 +68,7 @@ fun FilesScreen(
     var pendingFile by remember { mutableStateOf<File?>(null) }
     // Copies the app kept when a store could not be read: listed here so the recovery is still
     // reachable after the banner is gone, not only while it is on screen.
-    val keptCopies = remember { DamagedData.copies(File(context.filesDir)) }
+    val keptCopies = remember { DamagedData.copies(context.filesDir) }
     var note by remember { mutableStateOf<String?>(null) }
 
     // The picker's grant is the permission: the app writes to the one place the user chose.

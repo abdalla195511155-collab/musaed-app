@@ -1,7 +1,10 @@
 package dev.musaed.app.data.extensions
 
 import android.content.Context
+import dev.musaed.app.data.DamageReport
+import dev.musaed.app.data.DamagedData
 import dev.musaed.app.data.JsonFile
+import dev.musaed.app.data.StoredText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
