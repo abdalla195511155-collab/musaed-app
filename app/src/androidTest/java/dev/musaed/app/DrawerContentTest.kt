@@ -4,6 +4,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
@@ -79,8 +81,12 @@ class DrawerContentTest {
         assertEquals(1, compose.onAllNodesWithText("محادثة تانية").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("محادثة أولى").fetchSemanticsNodes().size)
 
+        // The semantics tree goes to logcat before the click: this test has failed since it was
+        // written with an empty `opened`, and the tree is what says whether the row carries the
+        // click action, whether the label is its own node, and where the bounds are.
+        compose.onRoot().printToLog("DrawerTree")
         compose.onNodeWithText("محادثة تانية").performClick()
-        assertEquals("open:c2", opened.last())
+        assertEquals("open:c2 after clicking the row; opened=$opened", "open:c2", opened.last())
 
         compose.onNodeWithContentDescription("حذف المحادثة", substring = true).performClick()
         compose.onNodeWithText("تحذف المحادثة؟").assertExists()
