@@ -55,7 +55,7 @@ internal object WorkbookWriter {
     private const val XF_SECTION = 11
 
     private const val MIN_COLUMN_CHARS = 9
-    private const val MAX_COLUMN_CHARS = 52
+    private const val MAX_COLUMN_CHARS = 34
 
     private val MONEY_TEXT = Regex("""^-?\d{1,3}(,\d{3})*(\.\d{1,2})?$|^-?\d+(\.\d{1,2})?$""")
     private val DATE_TEXT = Regex("""^\d{2}/\d{2}/\d{4}$|^\d{4}-\d{2}-\d{2}$""")
@@ -162,9 +162,13 @@ internal object WorkbookWriter {
     /** Renders one sheet part. */
     private fun sheetXml(plan: Sheet, shared: LinkedHashMap<String, Int>): String {
         val width = maxOf(plan.columns.size, plan.rows.maxOfOrNull { it.cells.size } ?: 0, 1)
+        val widths = widthsOf(plan, width)
         val sheet = StringBuilder()
         sheet.append(XML_DECL)
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+        // Fit to one page wide: a reconciliation whose amounts land on another page is not a
+        // document. Landscape, because the tables are wider than they are tall.
+        sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
 
         val titleRows = plan.title.size
         val headerRow = titleRows + 2 // one blank line between the title block and the header
@@ -183,13 +187,15 @@ internal object WorkbookWriter {
         sheet.append("</sheetView></sheetViews>")
 
         sheet.append("<sheetFormatPr defaultRowHeight=\"15\"/>")
-        sheet.append(columnWidths(plan, width))
+        sheet.append(columns(widths))
         sheet.append("<sheetData>")
 
         var rowIndex = 0
-        // The title block: company, account, period, method.
+        // The title block: account, period, each file, and the method in one line.
         plan.title.forEachIndexed { index, pair ->
-            sheet.append("<row r=\"").append(rowIndex + 1).append("\" ht=\"18\" customHeight=\"1\">")
+            val height = heightFor(listOf(pair.first to 0, pair.second to 1), widths, base = 16)
+            sheet.append("<row r=\"").append(rowIndex + 1).append("\" ht=\"").append(height)
+                .append("\" customHeight=\"1\">")
             val labelStyle = if (index == 0) XF_TITLE else XF_LABEL
             appendText(sheet, rowIndex, 0, pair.first, labelStyle, shared)
             if (pair.second.isNotBlank()) appendText(sheet, rowIndex, 1, pair.second, XF_VALUE, shared)
@@ -202,7 +208,9 @@ internal object WorkbookWriter {
         }
 
         // The header row: bold, filled, bordered, and held in place by the frozen pane above.
-        sheet.append("<row r=\"").append(rowIndex + 1).append("\" ht=\"22\" customHeight=\"1\">")
+        val headerHeight = heightFor(plan.columns.map { it.header to 0 }, widths, base = 22)
+        sheet.append("<row r=\"").append(rowIndex + 1).append("\" ht=\"").append(headerHeight)
+            .append("\" customHeight=\"1\">")
         for (column in 0 until width) {
             val text = plan.columns.getOrNull(column)?.header.orEmpty()
             appendText(sheet, rowIndex, column, text, XF_HEADER, shared)
@@ -211,8 +219,16 @@ internal object WorkbookWriter {
         rowIndex++
 
         plan.rows.forEach { row ->
-            sheet.append("<row r=\"").append(rowIndex + 1).append("\">")
             val kind = plan.columns.map { it.kind }
+            // A band's text runs across the empty cells beside it, so it needs one line, not the
+            // height a wrapped cell of that length would take.
+            val height = if (row.kind == RowKind.BAND) {
+                16
+            } else {
+                heightFor(row.cells.mapIndexed { column, value -> value to column }, widths, base = 15)
+            }
+            sheet.append("<row r=\"").append(rowIndex + 1).append("\" ht=\"").append(height)
+                .append("\" customHeight=\"1\">")
             when (row.kind) {
                 RowKind.BAND -> {
                     // A coloured band spans the table: the text in the first cell, the fill in all.
@@ -240,8 +256,31 @@ internal object WorkbookWriter {
             rowIndex++
         }
 
-        sheet.append("</sheetData></worksheet>")
+        sheet.append("</sheetData>")
+        // Printing: one page wide, every page the same, so labels and amounts never separate.
+        sheet.append("""<pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>""")
+        sheet.append(
+            """<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0" """ +
+                """horizontalDpi="300" verticalDpi="300"/>"""
+        )
+        sheet.append("</worksheet>")
         return sheet.toString()
+    }
+
+    /**
+     * How tall a row has to be for its text to fit: the longest cell, wrapped at its column's
+     * width. Written into the file rather than left to the reader, so the row is the same height
+     * in Excel, in LibreOffice and on a phone.
+     */
+    private fun heightFor(cells: List<Pair<String, Int>>, widths: IntArray, base: Int): Int {
+        var lines = 1
+        cells.forEach { (value, column) ->
+            if (value.isBlank()) return@forEach
+            val available = (widths.getOrNull(column) ?: MIN_COLUMN_CHARS).coerceAtLeast(4)
+            val needed = (value.length + available - 1) / available
+            if (needed > lines) lines = needed
+        }
+        return base * lines + if (lines > 1) 4 else 0
     }
 
     /** Writes one cell holding text, in the given style. */
@@ -303,14 +342,15 @@ internal object WorkbookWriter {
         }
     }
 
-    /** Column widths: as wide as the longest cell, floored so a header reads, capped so amounts stay. */
-    private fun columnWidths(sheet: Sheet, width: Int): String {
+    /**
+     * Column widths in characters: as wide as the longest cell, floored so a header reads, and
+     * capped so a long Arabic description wraps instead of pushing the amounts off the page.
+     */
+    private fun widthsOf(sheet: Sheet, width: Int): IntArray {
         val longest = IntArray(width)
         sheet.columns.forEachIndexed { index, column ->
             if (index < width) longest[index] = column.header.length
         }
-        // The title block is read before anything else, so its values count towards the width:
-        // an account number clipped to its first few digits is worse than no account number.
         // A title line is a label in the first column and its value in the second, whatever line
         // it is on, so both go to those two columns and not to the line's own number.
         sheet.title.forEach { pair ->
@@ -325,9 +365,14 @@ internal object WorkbookWriter {
                 }
             }
         }
+        return IntArray(width) { index ->
+            (longest[index].coerceAtLeast(MIN_COLUMN_CHARS) + 2).coerceAtMost(MAX_COLUMN_CHARS)
+        }
+    }
+
+    private fun columns(widths: IntArray): String {
         val out = StringBuilder("<cols>")
-        for (index in 0 until width) {
-            val size = (longest[index].coerceAtLeast(MIN_COLUMN_CHARS) + 2).coerceAtMost(MAX_COLUMN_CHARS)
+        widths.forEachIndexed { index, size ->
             out.append("<col min=\"").append(index + 1).append("\" max=\"").append(index + 1)
                 .append("\" width=\"").append(size).append("\" customWidth=\"1\"/>")
         }
@@ -414,7 +459,7 @@ internal object WorkbookWriter {
         <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf>
         <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left"/></xf>
         <xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-        <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
+        <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1"/></xf>
         <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left"/></xf>
         <xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
         <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
