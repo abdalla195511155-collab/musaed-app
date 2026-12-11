@@ -130,7 +130,10 @@ jobs:
       - name: UI tests (shard ${{ matrix.shard }})
         # A hang should report itself in the time a person would wait, not the time a runner
         # will tolerate. Boot plus install is about four minutes of this.
-        timeout-minutes: 12
+        # Boot plus install is about four minutes of this, and a suite that reaches a real
+        # network operation then needs the time that operation takes. A 12 minute ceiling
+        # reported a timeout where the app was still working.
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30

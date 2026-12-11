@@ -32,6 +32,24 @@ fi
 echo "emulator ready: $(adb shell service check input | tr -d '\r')"
 adb devices
 
+# A cold-booted AVD sometimes comes up with its network service down ("qemud:network: Invalid
+# argument" in logcat), so bring the radios up and prove connectivity before the suite runs. ICMP
+# is blocked for a non-rooted shell on this image, so ping is only half the answer: a TCP connect
+# is what a test that reaches a real host actually needs.
+adb shell svc wifi enable >/dev/null 2>&1 || true
+adb shell svc data enable >/dev/null 2>&1 || true
+PING=down; TCP=down
+for _ in $(seq 1 15); do
+  adb shell ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1 && PING=up
+  adb shell 'toybox nc -w 3 github.com 443 </dev/null >/dev/null 2>&1' && TCP=up
+  [ "$PING$TCP" = "upup" ] && break
+  sleep 2
+done
+echo "network: ping=$PING tcp443=$TCP"
+if [ "${TCP:-down}" != "up" ]; then
+  echo "::warning::The emulator has no network; any test that reaches a real host will fail."
+fi
+
 # The soft keyboard is a separate process with its own window animations, and on this emulator it
 # is what keeps Compose from ever reporting idle after a text field takes focus: the logcat of a
 # hung test shows the IME starting input at the same second the test stopped making progress.
@@ -94,7 +112,7 @@ LOG=$(mktemp)
 ./gradlew "${ARGS[@]}" --offline 2>&1 | tee "$LOG"
 STATUS=${PIPESTATUS[0]}
 
-if [ "$STATUS" -ne 0 ] && grep -qE "offline mode|No cached version|Could not resolve" "$LOG"; then
+if [ "$STATUS" -ne 0 ] && grep -qiE "offline mode|No cached version|could not resolve|was not found in any of the following sources" "$LOG"; then
   echo "::warning::The offline run needed something that was not cached; running online once"
   bash .github/scripts/gradle-retry.sh ./gradlew "${ARGS[@]}"
   STATUS=$?
