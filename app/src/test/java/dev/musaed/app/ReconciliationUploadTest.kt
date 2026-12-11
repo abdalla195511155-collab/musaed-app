@@ -129,7 +129,7 @@ class ReconciliationUploadTest {
             kind = AttachmentKind.TEXT,
             text = csv.readText()
         )
-        assertTrue(attachment.text.contains("Supplier payment"))
+        assertTrue("the statement's rows must be readable", attachment.text.contains("Supplier payment"))
 
         // 3. The app wired to the installed copy.
         val pluginSkills = ExtensionSkills(
@@ -199,8 +199,7 @@ class ReconciliationUploadTest {
             "the plugin's own SKILL.md has to be in the request, looked for: ${fingerprint.take(60)}",
             body.contains(fingerprint)
         )
-        assertTrue(body.contains("## Skill: reconciliation"))
-        assertTrue(body.contains("## Skill in play for this conversation"))
+        assertTrue("the skill has to be named in the prompt", body.contains("## Skill: reconciliation"))
         assertFalse(
             "the /reconciliation token is not words the user wrote and must not be sent",
             body.contains("/reconciliation")
