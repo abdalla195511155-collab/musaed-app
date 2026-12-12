@@ -175,7 +175,7 @@ jobs:
         # Boot plus install is about four minutes of this, and a suite that reaches a real
         # network operation then needs the time that operation takes. A 12 minute ceiling
         # reported a timeout where the app was still working.
-        timeout-minutes: 25
+        timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -348,36 +348,58 @@ jobs:
 
       # Each skill's own output, held to the contract that skill states for itself: the sections and
       # tables it says it produces, and the figures, against expectations computed here from the
-      # fixture documents rather than taken from the app.
-      - name: Check the skill's output against the contract it states
+      # fixture documents rather than taken from the app. A run may carry more than one skill class,
+      # so every class in TEST_CLASS is checked against its own answer (exports/turn-<skill>.txt) and
+      # its own tool log, and one skill's failure cannot be hidden by another skill passing.
+      - name: Check each skill's output against the contract it states
         if: always()
         run: |
           set -uo pipefail
-          case "${TEST_CLASS:-}" in
-            *LiveJournalEntryPrepTest) skill=journal-entry-prep ;;
-            *LivePettyCashTest) skill=journal-entry-pettycash ;;
-            *LiveJournalEntryTest) skill=journal-entry ;;
-            *LiveCloseManagementTest) skill=close-management ;;
-            *LiveFinancialStatementsTest) skill=financial-statements ;;
-            *LiveVarianceAnalysisTest) skill=variance-analysis ;;
-            *LiveAuditSupportTest) skill=audit-support ;;
-            *LiveSoxTestingTest) skill=sox-testing ;;
-            *) echo "not a skill run: nothing to check here"; exit 0 ;;
-          esac
-          if [ ! -f exports/turn.txt ]; then
-            echo "::error::the $skill run captured no answer at exports/turn.txt, so there is nothing to check"
-            exit 1
-          fi
           python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl
           python3 .github/scripts/expected-skill-figures.py > /tmp/expected-skill-figures.json
-          python3 .github/scripts/check-skill-output.py \
-            --skill "$skill" --exports exports --expect /tmp/expected-skill-figures.json \
-            > /tmp/skill-check.txt 2>&1
-          status=$?
-          cat /tmp/skill-check.txt | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "tool calls in the turn: $(wc -l < exports/live-steps-$skill.jsonl 2>/dev/null || echo 0)" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+          failed=0
+          checked=0
+          for entry in $(echo "${TEST_CLASS:-}" | tr ',' ' '); do
+            case "$entry" in
+              *LiveJournalEntryPrepTest) skill=journal-entry-prep ;;
+              *LivePettyCashTest) skill=journal-entry-pettycash ;;
+              *LiveJournalEntryTest) skill=journal-entry ;;
+              *LiveCloseManagementTest) skill=close-management ;;
+              *LiveFinancialStatementsTest) skill=financial-statements ;;
+              *LiveVarianceAnalysisTest) skill=variance-analysis ;;
+              *LiveAuditSupportTest) skill=audit-support ;;
+              *LiveAuditSupportExplicitTest) skill=audit-support ;;
+              *LiveSoxTestingTest) skill=sox-testing ;;
+              *) echo "not a skill run: nothing to check for $entry"; continue ;;
+            esac
+            checked=$((checked+1))
+            work="/tmp/check-$skill"
+            rm -rf "$work"
+            mkdir -p "$work"
+            if [ -d exports ]; then cp -r exports/. "$work"/ 2>/dev/null || true; fi
+            if [ -f "exports/turn-$skill.txt" ]; then
+              cp "exports/turn-$skill.txt" "$work/turn.txt"
+            elif [ ! -f "$work/turn.txt" ]; then
+              echo "::error::the $skill run captured no answer at exports/turn-$skill.txt, so there is nothing to check" | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+            echo "### $skill" >> "$GITHUB_STEP_SUMMARY"
+            grep -m1 '^# skill loaded:' "$work/turn.txt" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "skill loaded: not recorded" >> "$GITHUB_STEP_SUMMARY"
+            python3 .github/scripts/check-skill-output.py \
+              --skill "$skill" --exports "$work" --expect /tmp/expected-skill-figures.json \
+              > "/tmp/skill-check-$skill.txt" 2>&1
+            status=$?
+            cat "/tmp/skill-check-$skill.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "tool calls in the $skill turn: $(wc -l < "$work/live-steps-$skill.jsonl" 2>/dev/null || echo 0)" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          if [ "$checked" -eq 0 ]; then
+            echo "not a skill run: nothing to check here"
+            exit 0
+          fi
+          exit "$failed"
 
       - name: No document outside the fixture generator
         if: always()
