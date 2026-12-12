@@ -1,6 +1,7 @@
 package dev.musaed.app.data.extensions
 
 import dev.musaed.app.data.McpTool
+import dev.musaed.app.data.SkillFiles
 import dev.musaed.app.data.ToolBridge
 
 /**
