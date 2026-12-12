@@ -31,6 +31,13 @@ class AddOnInstallShotsTest : AppUiTest() {
     @Test
     fun the_finance_add_on_is_installed_and_photographed() {
         val started = System.currentTimeMillis()
+        // Start from nothing installed. The emulator's AVD is cached between runs, so a copy left
+        // by an earlier run makes the install finish in zero seconds and hides whether the button
+        // works at all: the record is already there before anyone taps.
+        Graph.extensions.records.value
+            .filter { it.name == "finance" }
+            .forEach { Graph.extensions.uninstall(it.id) }
+        step("removed any earlier copy: " + Graph.extensions.records.value.joinToString(",") { it.name })
         step("open the library")
         drawer("مكتبة المكوّنات")
         waitForText("استيراد من GitHub")
