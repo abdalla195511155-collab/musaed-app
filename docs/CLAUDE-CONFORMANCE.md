@@ -24,7 +24,7 @@ row.
 | `name`, `version`, `description`, `author` | Read and shown | Read and shown | `ClaudePlugin.kt:93-115`, `ExtensionInstaller.kt:382` | `finance/.claude-plugin/plugin.json` | matching |
 | `homepage`, `keywords` | Shown in the plugin's details | Parsed and then not shown anywhere | `ClaudePlugin.kt:22-24` | `finance/.claude-plugin/plugin.json` | different - parsed but unused |
 | `license` | Shown | Read, and a missing one is a warning on the review screen | `ExtensionInstaller.kt:226`, `:382` | `finance/LICENSE` | matching |
-| `displayName` | Shown instead of the name | Ignored | - | Docs, plugin manifest reference | missing |
+| `displayName` | Shown instead of the name | Read from the manifest and shown in the library and on the review screen; the folder name stays the identity, because every installed path starts with it | `ClaudePlugin.kt:17-26, 122-131`, `ExtensionStore.kt:42-52`, `ExtensionLibraryScreen.kt:267` | Docs, plugin manifest reference | matching - `DisplayNameTest` |
 | Component paths declared in the manifest (`skills`, `commands`, `agents`, `hooks`, `mcpServers`, `lspServers`, `outputStyles`) | A component can live outside its default folder | Only the default folders are scanned | `ClaudePlugin.kt:137-200` | Docs, plugin manifest reference | missing |
 | Inline component definitions in the manifest | A command or agent can be defined in `plugin.json` | Ignored | - | Docs, plugin manifest reference | missing |
 | `userConfig` (values the user is prompted for) | Prompted at install, substituted into `${user_config.KEY}` | No config surface for an imported plugin | - | Docs, plugin manifest reference | missing |
@@ -52,7 +52,7 @@ row.
 | --- | --- | --- | --- | --- | --- |
 | `skills/<name>/SKILL.md` is a skill | Discovered in the folder | Discovered in the folder | `ClaudePlugin.kt:137-200` | `finance/skills/reconciliation/SKILL.md` | matching |
 | Frontmatter `name` and `description` | Shown, and used to decide when to load | Read and shown | `ClaudePlugin.kt:252-262` | `finance/skills/reconciliation/SKILL.md:1-4` | matching |
-| A missing description falls back to the first line of the body | Yes | For the app's own skills; for a plugin's it falls back to the plugin's description | `SkillsRepository.kt:206-208` vs `ExtensionSkills.kt:22-30` | `finance/skills/reconciliation/SKILL.md` | different |
+| A missing description falls back to the first line of the body | Yes | Both: the app's own skills and a plugin's, whose front matter is read and whose body's first real line is used when no description is declared | `SkillsRepository.kt:206-208`, `FrontMatter.kt:60-75`, `ClaudePlugin.kt:255-275` | `finance/skills/reconciliation/SKILL.md` | matching - `FrontMatterTest` |
 | `when_to_use` | Appended to the description in the listing | Appended to the skill's line in the model's catalog | `ClaudePlugin.kt:270-280`, `ExtensionSkills.kt:52-75` | Docs, skills frontmatter | matching - `FrontMatterKeysTest` |
 | `argument-hint` | Shown during autocomplete | Carried on the skill and shown with it in the `/` menu | `ClaudePlugin.kt:270-280`, `ChatViewModel.kt:290-310` | `finance/skills/reconciliation/SKILL.md:4` | matching - `FrontMatterKeysTest` |
 | `user-invocable: false` | Hidden from `/`, still available to the model | Hidden from the `/` menu and from typed tokens, still named in the model's catalog | `ChatViewModel.kt:276-291`, `ClaudePlugin.kt:264-273`, `ChatRepository.kt:276-303` | `partner-built/zoom-plugin/skills/rtms/SKILL.md:4` | matching - `UserInvocableTest`, and the flag is proved on zoom-plugin (`false`), apollo (`true`) and finance (absent) |
@@ -71,7 +71,7 @@ row.
 
 | Behaviour | Claude | Musaed | Our code | Reference | Status |
 | --- | --- | --- | --- | --- | --- |
-| `commands/*.md` become slash commands | Yes | Not imported at all, and the review screen does not say so | `ExtensionInstaller.kt:340-350` | `product-management/commands/brainstorm.md` | missing |
+| `commands/*.md` become slash commands | Yes | Not imported at all, and the review screen says so before the install: how many commands, agents and hooks the plugin ships | `ExtensionInstaller.kt:375-400`, `ExtensionImportScreen.kt:430-440` | `product-management/commands/brainstorm.md` | different - the review is honest; making a command run is still open |
 | Commands merged into skills | A command file is a skill with a body | Not imported at all: the review says, before the install, how many commands, agents and hooks the plugin ships and that they are not imported | `ExtensionInstaller.kt:375-400`, `InstallPlan.kt:66-105`, `ExtensionImportScreen.kt:430-440` | `product-management/commands/brainstorm.md` | different - the review is honest about it; making a command run is still open |
 | `agents/*.md` are subagents | Yes | Not imported | `ExtensionInstaller.kt:340-350` | `partner-built/brand-voice/agents/` | missing |
 | `hooks/hooks.json` runs at lifecycle points | Yes | Not imported, and not supported on purpose: there are no hook points, and a hook is code execution | - | Docs, plugins overview | missing - deliberate |

@@ -48,6 +48,8 @@ data class InstallPlan(
     val kind: ComponentKind,
     val runtime: ComponentRuntime,
     val name: String,
+    /** What the plugin calls itself, when its manifest says. Empty means use [name]. */
+    val displayName: String = "",
     val description: String = "",
     val version: String = "",
     val componentId: String = "",
@@ -163,6 +165,9 @@ data class NotImported(
         const val HOOKS = "hooks"
     }
 }
+
+/** The name a person sees: the plugin's own display name when it has one, its folder name otherwise. */
+fun InstallPlan.shownName(): String = displayName.ifBlank { name }
 
 /** The lines for every kind the plugin brings and the app does not run. */
 fun InstallPlan.notImportedLines(): List<String> = notImported.map { it.line() }

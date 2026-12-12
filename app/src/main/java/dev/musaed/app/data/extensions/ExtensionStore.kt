@@ -42,6 +42,8 @@ data class StoredVersion(
 data class InstallRecord(
     val id: String,
     val name: String,
+    /** What the plugin calls itself, when its manifest says. Empty means use [name]. */
+    val displayName: String = "",
     val description: String = "",
     val type: String,
     val runtime: String,
@@ -191,6 +193,7 @@ class ExtensionStore(filesDir: File) {
         val record = InstallRecord(
             id = plan.id,
             name = plan.name,
+            displayName = plan.displayName,
             description = plan.description,
             type = plan.kind.name.lowercase(),
             runtime = plan.runtime.name.lowercase(),
@@ -315,3 +318,6 @@ class ExtensionStore(filesDir: File) {
         const val MAX_READ_BYTES = 128L * 1024
     }
 }
+
+/** The name a person sees for an installed component: its own, or the folder it came from. */
+fun InstallRecord.shownName(): String = displayName.ifBlank { name }
