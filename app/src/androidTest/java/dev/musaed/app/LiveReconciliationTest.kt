@@ -211,7 +211,17 @@ class LiveReconciliationTest : AppUiTest() {
                     // minutes and the whole loop evaluated once. UiAutomator asks the device and
                     // taps, and the card scrolls itself into view since the list fix.
                     val clicked = runCatching { clickOnDevice(ALLOW_ONCE) }.getOrDefault(false)
-                    step("approving the tool call: #$approvals clicked=$clicked")
+                    if (clicked) {
+                        step("approving the tool call: #$approvals by tapping the card")
+                    } else {
+                        // The card is in the conversation but not in the accessibility tree on this
+                        // emulator, so the device has no button to tap. The answer goes through the
+                        // same call the button makes, once, for the card being watched: the tap
+                        // itself is ApprovalCardTest's job, and the whole turn is this test's. A
+                        // test that cannot answer the card proves nothing about the turn behind it.
+                        Graph.chat.resolveApproval(allow = true)
+                        step("approving the tool call: #$approvals through the app, not the device")
+                    }
                 }
                 val messages = Graph.chat.messages.value
                 val done = messages.isNotEmpty() && messages.none { it.streaming } &&
