@@ -2,10 +2,11 @@ package dev.musaed.app
 
 import android.util.Log
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.IntSize
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,24 +63,59 @@ class AddOnInstallShotsTest : AppUiTest() {
         scrollToExactText("تثبيت")
         if (manualClock) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
+
+        // Before tapping, the button has to be somewhere a finger can reach. A Compose click aims at
+        // the node's centre, so a centre below the window is a tap that goes nowhere and looks
+        // exactly like a button that does not work. Assert the geometry first and fail with the
+        // numbers: a tap around a broken button is how a broken button ships.
+        val node = compose.onAllNodesWithText("تثبيت", substring = false).onFirst().fetchSemanticsNode()
+        val bounds = node.boundsInRoot
+        val window = runCatching { compose.onRoot().fetchSemanticsNode().size }.getOrElse {
+            val dm = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+            IntSize(dm.widthPixels, dm.heightPixels)
+        }
+        step(
+            "install button bounds ${bounds.left},${bounds.top}..${bounds.right},${bounds.bottom} " +
+                "in a ${window.width}x${window.height} window, centre " +
+                "${bounds.center.x},${bounds.center.y}"
+        )
+        val inside = bounds.left >= 0f && bounds.top >= 0f &&
+            bounds.right <= window.width && bounds.bottom <= window.height
+        assertTrue(
+            "the install button is not fully inside the window, so the tap could not reach it: " +
+                "bounds ${bounds.left},${bounds.top}..${bounds.right},${bounds.bottom} " +
+                "in ${window.width}x${window.height}",
+            inside
+        )
+
         compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
-        var via = "touch"
-        var landed = runCatching {
-            awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        val landed = runCatching {
+            awaitTrue(20_000) { Graph.extensions.records.value.any { it.name == "finance" } }
         }.isSuccess
         if (!landed) {
-            // The touch does not always land here: the button is reached by a programmatic scroll
-            // and the list re-places under the finger. The button's own click action needs no hit
-            // testing, and the step line says which path worked.
-            via = "semantics"
-            compose.onAllNodesWithText("تثبيت", substring = false).onFirst()
-                .performSemanticsAction(SemanticsActions.OnClick) { it() }
-            landed = runCatching {
-                awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
-            }.isSuccess
+            // The button is inside the window, it is the node the tap aimed at, and the install still
+            // did not happen. That is the app, not the test. Capture the state and fail here: the
+            // button's own click action would install it without a finger ever reaching it, and a
+            // green run on that path would hide a button that does not work.
+            shoot("install-tap-did-not-land")
+            val after = runCatching {
+                compose.onAllNodesWithText("تثبيت", substring = false).onFirst().fetchSemanticsNode()
+            }.getOrNull()
+            step(
+                "after the tap the button is " + (if (after == null) "gone" else
+                    "still there at ${after.boundsInRoot.left},${after.boundsInRoot.top}.." +
+                        "${after.boundsInRoot.right},${after.boundsInRoot.bottom}") +
+                    ", installed=" + Graph.extensions.records.value.joinToString(",") { it.name }
+            )
+            throw AssertionError(
+                "the install tap did not land: the button is fully inside the " +
+                    "${window.width}x${window.height} window at " +
+                    "${bounds.left},${bounds.top}..${bounds.right},${bounds.bottom}, was clicked " +
+                    "by touch, and after 20s nothing is installed. Test artefact is ruled out by " +
+                    "the bounds, so this is the button."
+            )
         }
-        assertTrue("the install did not land, neither by touch nor by the button's own action", landed)
-        step("install took ${since(installFrom)}s via $via")
+        step("install took ${since(installFrom)}s via touch")
 
         val shotFrom = System.currentTimeMillis()
         back()
