@@ -87,16 +87,19 @@ class AddOnImportInputTest {
                     """"size":${text.toByteArray().size},"encoding":"base64","content":"$encoded"}"""
             )
         }
+        // The root listing has no prefix, so the children of "" are the first segment of every path.
+        val prefix = if (path.isBlank()) "" else "$path/"
         val children = files.keys
-            .filter { it.startsWith("$path/") }
-            .map { it.removePrefix("$path/").substringBefore('/') }
+            .filter { it.startsWith(prefix) }
+            .map { it.removePrefix(prefix).substringBefore('/') }
             .distinct()
         if (children.isEmpty()) return notFound()
         val entries = children.joinToString(",") { name ->
-            val isDir = files.keys.any { it.startsWith("$path/$name/") }
+            val isDir = files.keys.any { it.startsWith("$prefix$name/") }
             val type = if (isDir) "dir" else "file"
-            val size = if (isDir) 0 else (files["$path/$name"] ?: "").toByteArray().size
-            """{"name":"$name","path":"$path/$name","type":"$type","size":$size}"""
+            val size = if (isDir) 0 else (files["$prefix$name"] ?: "").toByteArray().size
+            val full = "$prefix$name"
+            """{"name":"$name","path":"$full","type":"$type","size":$size}"""
         }
         return json("[$entries]")
     }
