@@ -214,7 +214,12 @@ class LiveReconciliationTest : AppUiTest() {
         // hands it? The turn's reconcile_files said "no page objects and no text streams" while the
         // JVM test reads the identical bytes as 63 pages, so the difference is the device, not the
         // file. Asking here makes that a fact in the log instead of a suspicion.
-        step("app reader on the statement: " + kotlinReadCheck())
+        val readerProbe = kotlinReadCheck()
+        step("app reader on the statement: " + readerProbe)
+        // Fail here, with the numbers in the message, rather than letting the turn discover it:
+        // the assertion message is printed from the JUnit XML into the job log, so this is the one
+        // place a device-only fact is guaranteed to be readable afterwards.
+        assertTrue("the app's own reader could not read the staged statement: $readerProbe", readerProbe.contains("pages=63") && readerProbe.contains("usable=true"))
 
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
@@ -518,7 +523,7 @@ class LiveReconciliationTest : AppUiTest() {
         // that died at a step named only there left nothing to read. This file is pulled with the
         // workbook and the pictures.
         runCatching {
-            File(app.filesDir, "live-steps.log").appendText(
+            File(File(app.filesDir, "exports").apply { mkdirs() }, "live-steps.log").appendText(
                 java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
                     .format(java.util.Date()) + " " + name + "\n"
             )

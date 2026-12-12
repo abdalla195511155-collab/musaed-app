@@ -197,12 +197,12 @@ jobs:
           set -uo pipefail
           mkdir -p screenshots exports
           base=/data/data/dev.musaed.app/files
-          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports live-steps.log 2>/dev/null \
+          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
             | tar -xf - -C . || true
           echo "--- pulled ---"
           ls -l screenshots exports 2>/dev/null || true
           echo "--- the test's own steps ---"
-          cat live-steps.log 2>/dev/null || echo "no step log was written"
+          cat exports/live-steps.log 2>/dev/null || echo "no step log was written"
           shopt -s nullglob
           for f in exports/*; do
             [ -f "$f" ] || continue
