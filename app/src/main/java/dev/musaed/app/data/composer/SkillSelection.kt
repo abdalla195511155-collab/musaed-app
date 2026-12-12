@@ -37,6 +37,21 @@ object SkillSelection {
     fun token(name: String): String =
         name.trim().lowercase().replace(Regex("\\s+"), "-").trim('-')
 
+    /**
+     * The token that names a skill inside its component: `/finance:reconciliation`.
+     *
+     * Claude namespaces every component under its plugin, so two plugins can both ship a skill
+     * called `reconciliation` and both stay reachable. The bare name still works while it is
+     * unambiguous; this is what settles it when it is not.
+     */
+    fun qualified(component: String, name: String): String = token("$component:$name")
+
+    /** True when a token names this skill through its component. */
+    fun matchesQualified(component: String, name: String, token: String): Boolean {
+        if (component.isBlank()) return false
+        return matches(qualified(component, name), token)
+    }
+
     /** True when a token the user typed names this skill, by name or by slug. */
     fun matches(name: String, token: String): Boolean {
         val needle = token.trim().removePrefix("/").lowercase()

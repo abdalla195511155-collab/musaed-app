@@ -252,6 +252,8 @@ class ChatRepository(
         for (skill in pluginSkills.names()) {
             add(SkillSelection.token(skill.first))
             add(skill.first.trim().lowercase())
+            // The component-qualified form, so a name two plugins share is still reachable.
+            add(SkillSelection.qualified(skill.second, skill.first))
         }
     }
 
@@ -276,7 +278,8 @@ class ChatRepository(
         pluginSkills.enabled().forEach { record ->
             record.skills.filter { it.userInvocable }.filter {
                 SkillSelection.matches(it.name, token) ||
-                    SkillSelection.matches(it.folder.substringAfterLast('/'), token)
+                    SkillSelection.matches(it.folder.substringAfterLast('/'), token) ||
+                    SkillSelection.matchesQualified(record.name, it.name, token)
             }.forEach { skill ->
                 found += SelectedSkill(
                     SkillSelection.pluginSkillId(record.id, skill.entryPath), skill.name, record.name

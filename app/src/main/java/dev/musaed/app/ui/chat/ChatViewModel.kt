@@ -273,18 +273,30 @@ class ChatViewModel(
                     )
                 }
             }
-        val fromPlugins = pluginSkills.enabled().flatMap { record ->
-            // `user-invocable: false` keeps a skill out of this list and leaves it in the model's
-            // catalog: it is chosen by the model, not typed by the person.
-            record.skills.filter { it.userInvocable }.map { skill ->
-                Skill(
-                    id = SkillSelection.pluginSkillId(record.id, skill.entryPath),
-                    name = skill.name,
-                    description = skill.description.ifBlank { record.description },
-                    body = "",
-                    builtIn = false
-                )
-            }
+        val records = pluginSkills.enabled()
+        val offered = records.flatMap { record ->
+            record.skills.filter { it.userInvocable }.map { record to it }
+        }
+        // Two components may ship the same skill name, and a name is how the user asks for one.
+        // Where the bare name would be ambiguous it is qualified with its component, the way
+        // Claude namespaces every component under its plugin; a name only one component has stays
+        // as it is, because that is what the user expects to type.
+        val counts = (local.map { it.name } + fromAddOns.map { it.name } + offered.map { it.second.name })
+            .groupingBy { it.trim().lowercase() }
+            .eachCount()
+        val fromPlugins = offered.map { (record, skill) ->
+            val collides = (counts[skill.name.trim().lowercase()] ?: 0) > 1
+            Skill(
+                id = SkillSelection.pluginSkillId(record.id, skill.entryPath),
+                name = if (collides) {
+                    SkillSelection.qualified(record.name, skill.name)
+                } else {
+                    skill.name
+                },
+                description = skill.description.ifBlank { record.description },
+                body = "",
+                builtIn = false
+            )
         }
         return (local + fromAddOns + fromPlugins).distinctBy { it.name }
     }
