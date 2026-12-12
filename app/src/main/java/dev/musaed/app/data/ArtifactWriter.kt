@@ -113,6 +113,7 @@ object ArtifactWriter {
         val rowCount = rows(content).size
         if (cleanFormat == FORMAT_CSV) {
             val body = if (content.endsWith("\n")) content else content + "\n"
+            ensureWriteNotInterrupted()
             val artifact = store.save(
                 name = fileName,
                 kind = ArtifactKind.DOCUMENT,
@@ -138,6 +139,7 @@ object ArtifactWriter {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
         }
         val bytes = WorkbookWriter.write(sheets)
+        ensureWriteNotInterrupted()
         val artifact = store.saveBytes(
             name = fileName,
             kind = ArtifactKind.DOCUMENT,
@@ -240,14 +242,26 @@ object ArtifactWriter {
         raw.replace(Regex("""\s*\(\d+\)\s*$"""), "").trim()
 
     /** Reads the three arguments out of a tool call and writes; anything missing is refused. */
-    fun run(store: ArtifactStore, conversationId: String?, argumentsJson: String): McpToolResult {
+    fun run(
+        store: ArtifactStore,
+        conversationId: String?,
+        argumentsJson: String,
+        callId: String = ""
+    ): McpToolResult {
         val name = argument(argumentsJson, "name")
         val format = argument(argumentsJson, "format")
         val content = argument(argumentsJson, "content")
         if (name.isNullOrBlank() || format.isNullOrBlank() || content == null) {
             return McpToolResult("write_file needs name, format and content.", true)
         }
-        return write(store, conversationId, name, format, content)
+        return write(store, conversationId, name, format, content, callId)
+    }
+
+    // A cancelled generation may finish computing, but should not start saving a new file.
+    private fun ensureWriteNotInterrupted() {
+        if (Thread.currentThread().isInterrupted) {
+            throw kotlinx.coroutines.CancellationException("Workbook generation stopped")
+        }
     }
 
     private fun argument(argumentsJson: String, key: String): String? = runCatching {
