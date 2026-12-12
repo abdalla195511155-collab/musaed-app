@@ -192,11 +192,19 @@ class LiveReconciliationTest : AppUiTest() {
                 val now = System.currentTimeMillis()
                 if (!done && now - lastNote > 15_000) {
                     lastNote = now
+                    // The running step is the tool the turn is inside, by name: "still working"
+                    // and "inside run_python for four minutes" are different facts, and only the
+                    // second one says where to look.
+                    val progress = Graph.chat.progress.value
                     step(
                         "waiting for the answer: ${(now - waitingFrom) / 1000}s" +
                             ", messages=${messages.size}" +
                             ", streaming=${messages.count { it.streaming }}" +
-                            ", status=${Graph.chat.status.value::class.simpleName}"
+                            ", status=${Graph.chat.status.value::class.simpleName}" +
+                            ", rounds=${progress.rounds}, tools=${progress.toolCalls}" +
+                            ", running=" + (progress.runningStep?.let {
+                                it.title + " (" + ((now - it.startedAt) / 1000) + "s)"
+                            } ?: "none")
                     )
                 }
                 done
