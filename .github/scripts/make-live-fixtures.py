@@ -33,6 +33,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 ASSETS = Path("app/src/androidTest/assets")
+TESTS = Path("app/src/test/resources/reconciliation")
 SEED = 20261212
 
 MOVEMENTS = 669          # the month as a whole
@@ -226,6 +227,16 @@ def main():
         ASSETS / "statement-august-september-2026.pdf", august_pages, "0000000000000000", "STATEMENT"
     )
     write_ledger(ASSETS / "gl-september-2026.xlsx", opening, postings)
+
+    # The unit tests used to read the account holder's real statements and ledger from here. They
+    # were purged from every commit for good reason, so the same synthetic documents are written
+    # for them too: one generator, one shape, no real data anywhere in the tree.
+    TESTS.mkdir(parents=True, exist_ok=True)
+    write_statement(TESTS / "statement-september-2026.pdf", september_pages, "0000000000000000", "STATEMENT")
+    write_statement(
+        TESTS / "statement-august-september-2026.pdf", august_pages, "0000000000000000", "STATEMENT"
+    )
+    write_ledger(TESTS / "gl-september-2026.xlsx", opening, postings)
 
     print(f"movements={MOVEMENTS} overlap={OVERLAP} statement_rows={len(september)}/{len(august_september)}")
     print(f"ledger postings={len(postings)} matched={GL_MATCHED} ledger_only={GL_POSTINGS - GL_MATCHED}")
