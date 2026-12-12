@@ -193,6 +193,7 @@ jobs:
             app/build/outputs/androidTest-results/connected
             screenshots
             exports
+            additional_test_output
           if-no-files-found: ignore
 
       - name: Upload screenshots

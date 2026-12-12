@@ -116,6 +116,11 @@ fi
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   "${SELECTION[@]}"
   "${LIVE_ARGS[@]}"
+  # Leave the app installed after the run. Gradle uninstalls it when the tests finish, and
+  # uninstalling deletes the app's external files: the tour's pictures and the live turn's
+  # workbook were written to the device, then wiped a second later, so the pull below found an
+  # empty directory every time and no failed run ever came with a picture.
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=${TEST_TIMEOUT_MSEC:-300000}
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
@@ -141,5 +146,8 @@ for dir in screenshots exports; do
   adb pull "/sdcard/Android/data/dev.musaed.app/files/$dir" "./$dir" 2>&1 | tail -2 || true
   echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
 done
+# Whatever the test framework itself photographed, on a failed test.
+adb pull /sdcard/Android/media/dev.musaed.app/additional_test_output ./additional_test_output 2>&1 | tail -2 || true
+echo "additional_test_output: $(find ./additional_test_output -type f 2>/dev/null | wc -l) file(s)"
 
 exit "$STATUS"
