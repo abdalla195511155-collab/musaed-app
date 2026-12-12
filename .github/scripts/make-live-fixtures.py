@@ -328,6 +328,7 @@ def main():
     print(f"movements={MOVEMENTS} overlap={OVERLAP} statement_rows={len(september)}/{len(august_september)}")
     print(f"ledger postings={len(postings)} matched={GL_MATCHED} ledger_only={GL_POSTINGS - GL_MATCHED}")
     write_skill_fixtures()
+    write_petty_cash_fixture()
 
     print(f"statement closing={money(september[0]['balance'])} opening={money(september[-1]['balance'] - september[-1]['amount'])}")
 
@@ -541,6 +542,135 @@ def write_skill_fixtures():
     )
     print("skill fixtures: trial balance, revenue budget, open POs, fixed assets, close tasks, "
           "p2p population, sox controls")
+
+
+# ---------------------------------------------------------------------------------------------
+# The petty-cash statement, in the shape a Saudi finance team actually keeps it.
+#
+# The shape is taken from a workbook the user supplied as fictional data: an entry sheet that rolls
+# the statement up with SUMIFS, and a statement sheet carrying the vendor, the tax number, the gross
+# amount and the net and VAT split as formulas off a single VAT rate cell.
+#
+# The notes sheet that workbook also carries is deliberately NOT generated. That sheet states the
+# judgment calls in words - the short tax number, the car coded administrative, the mixed line - and
+# a model handed it can copy them out instead of noticing them. The point of this fixture is that
+# everything worth flagging is visible in the rows and nowhere else.
+# ---------------------------------------------------------------------------------------------
+
+PETTY_VAT_RATE = 0.15
+
+# (date, vendor, tax number, description, gross, account code, account name)
+# Two rows carry no account code on purpose: the right answer is to leave them unset and ask, not to
+# guess a code. One tax number is 14 digits instead of 15.
+PETTY_CASH_ITEMS = [
+    ("2026-09-02", "ساسكو", "300055275110003", "بنزين سيارة البريك لتوصيل الطلبات", 20.00, "4201020003", "بنزين سيارات خدمة - تشغيلية"),
+    ("2026-09-02", "العثيم", "300057178310003", "مياه وشاي ومناديل وصابون", 135.42, "4201080004", "بوفية وضيافة - تشغيلية"),
+    ("2026-09-02", "بيور ان", "310247899300003", "بنزين لكزس", 80.01, "4301090002", "بنزين - ادارية"),
+    ("2026-09-03", "منتجات البركة", "311073457900003", "مشروبات ضيافة", 58.50, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-03", "سيتى بيست باى", "300880374400003", "لبن ضيافة مكتب", 8.00, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-03", "مول التوفير التجارية", "300827479400003", "مكسرات ضيافة مكتب", 34.50, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-03", "مطعم ومطبخ الشيوخ", "312088519900003", "اجرة تسوية غداء ضيافة", 262.00, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-04", "شركة دلع سيارتك التجارية", "314093041800003", "ميزان اذرع وسحب جنيبات هيدروليك", 200.00, "4301100001", "قطع غيار سيارات صغيرة - ادارية"),
+    ("2026-09-05", "شركة مواد الغريب التجارية", "311308255300003", "عدد 2 ماسورة ابيض 4 متر", 414.00, "4201070006", "صيانة خطوط انتاج"),
+    ("2026-09-05", "شركة مواد الغريب التجارية", "311308255300003", "تينر ودهانات زيتية للمصنع", 58.01, "4201070007", "دهانات"),
+    ("2026-09-07", "مؤسسة نجد للتكييف", "300491820100003", "صيانة مكيفات المبنى الاداري", 512.00, "4201070008", "صيانة مباني - تشغيلية"),
+    ("2026-09-08", "محطة الرواد", "300612347800003", "بنزين سيارة نقل خفيف", 96.00, "4201020003", "بنزين سيارات خدمة - تشغيلية"),
+    ("2026-09-09", "تموينات الشفاء", "301884527100003", "مياه شرب للمصنع", 145.75, "4201080002", "مياه تشغيلية"),
+    ("2026-09-10", "ورشة الصناعية الحديثة", "302775193600003", "صيانة دورية لسيارة ادارية", 320.00, "", ""),
+    ("2026-09-11", "مطعم الطازج", "300119627500003", "غداء اجتماع + بنزين سيارة الادارة", 240.00, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-12", "بقالة الوفاء", "303466918200003", "شاي وقهوة ومياه للضيافة", 47.25, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-14", "مؤسسة الرمال الذهبية", "304512678900003", "رمل وخرسانة لاصلاح ارضية المصنع", 75.50, "4201070008", "صيانة مباني - تشغيلية"),
+    ("2026-09-15", "شركة الحلول المكتبية", "305698741200003", "ورق A4 ودباسات للمكتب", 22.00, "", ""),
+    ("2026-09-17", "مغسلة النخبة", "306789123400003", "غسيل سجاد مكتب الادارة", 60.00, "4301050004", "ضيافة وبوفية - ادارية"),
+    ("2026-09-20", "مؤسسة قمة الكهرباء", "307845126900003", "لمبات وكوابل للمستودع", 18.75, "4201070008", "صيانة مباني - تشغيلية"),
+    ("2026-09-24", "مكتبة القرطاسية", "30891245730003", "اقلام وملفات ارشفة", 6.00, "4301050004", "ضيافة وبوفية - ادارية"),
+]
+
+
+def petty_cash_rows():
+    """The statement's rows with the same arithmetic the workbook's formulas do."""
+    rows = []
+    for index, (date, vendor, tax, description, gross, code, name) in enumerate(PETTY_CASH_ITEMS, 1):
+        gross = Decimal(str(gross))
+        net = (gross / (Decimal("1") + Decimal(str(PETTY_VAT_RATE)))).quantize(
+            Decimal("0.01"), rounding="ROUND_HALF_UP")
+        vat = (gross - net).quantize(Decimal("0.01"))
+        rows.append({
+            "index": index, "date": date, "vendor": vendor, "tax": tax,
+            "description": description, "gross": gross, "net": net, "vat": vat,
+            "code": code, "name": name,
+        })
+    return rows
+
+
+def write_petty_cash(path):
+    """The petty-cash workbook: an entry sheet that rolls the statement up, and the statement."""
+    rows = petty_cash_rows()
+    book = Workbook()
+    book.properties.created = FIXTURE_TIME
+    book.properties.modified = FIXTURE_TIME
+
+    entry = book.active
+    entry.title = "قيد اليومية"
+    entry.append(["قيد يومية: مصروفات صندوق الفرع - سبتمبر 2026"])
+    entry.append(["تاريخ القيد", "2026-09-30", "", "العكس: لا (ليس قيد استحقاق)"])
+    entry.append([])
+    entry.append(["رمز الحساب", "اسم الحساب", "مدين", "دائن", "البيان"])
+    accounts = []
+    for row in rows:
+        key = (row["code"], row["name"])
+        if key not in accounts and row["code"]:
+            accounts.append(key)
+    last = 4 + len(rows) + 1
+    for offset, (code, name) in enumerate(accounts):
+        line = 5 + offset
+        entry.append([
+            code, name,
+            f"=SUMIFS('تفاصيل البنود'!$G$5:$G${last},'تفاصيل البنود'!$I$5:$I${last},A{line})",
+            None,
+            "مصروفات كشف الصندوق رقم 1 - سبتمبر 2026",
+        ])
+    total_line = 5 + len(accounts)
+    entry.append([
+        "1104", "صندوق فرع الرياض", None,
+        f"=ROUND(SUM(C5:C{total_line - 1}),2)",
+        "صافي المصروفات المسددة من الصندوق",
+    ])
+    entry.append(["", "", None, None, ""])
+    entry.append(["ملاحظة", "الخلايا الزرقاء مدخلات، والباقي معادلات. لا يوجد قيد عكس."])
+
+    details = book.create_sheet("تفاصيل البنود")
+    details.append(["تفاصيل كشف مصروفات رقم (1) - صندوق فرع الرياض - سبتمبر 2026"])
+    details.append(["نسبة ضريبة القيمة المضافة", "", PETTY_VAT_RATE])
+    details.append([])
+    details.append(["م", "التاريخ", "اسم الشركة", "الرقم الضريبي", "البيان",
+                    "المبلغ شامل الضريبة", "الصافي قبل الضريبة", "ضريبة القيمة المضافة",
+                    "رمز الحساب", "اسم الحساب"])
+    for position, row in enumerate(rows):
+        line = 5 + position
+        details.append([
+            row["index"], row["date"], row["vendor"], row["tax"], row["description"],
+            float(row["gross"]),
+            f"=ROUND(F{line}/(1+$C$2),2)",
+            f"=F{line}-G{line}",
+            row["code"], row["name"],
+        ])
+    details.append([])
+    details.append(["الإجمالي", "", "", "", "",
+                    f"=ROUND(SUM(F5:F{4 + len(rows)}),2)",
+                    f"=ROUND(SUM(G5:G{4 + len(rows)}),2)",
+                    f"=ROUND(SUM(H5:H{4 + len(rows)}),2)", "", ""])
+
+    save_workbook(book, str(path), rewrite_core=True)
+
+
+def write_petty_cash_fixture():
+    write_petty_cash(ASSETS / "petty-cash-september-2026.xlsx")
+    rows = petty_cash_rows()
+    gross = sum((r["gross"] for r in rows), Decimal("0"))
+    net = sum((r["net"] for r in rows), Decimal("0"))
+    vat = sum((r["vat"] for r in rows), Decimal("0"))
+    print(f"petty cash: {len(rows)} items gross={gross} net={net} vat={vat}")
 
 
 if __name__ == "__main__":

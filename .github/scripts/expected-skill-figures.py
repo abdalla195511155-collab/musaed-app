@@ -168,6 +168,87 @@ def journal_entry_prep(assets):
     }
 
 
+
+def read_rows_by_header(path, first_header_cell):
+    """Rows of a workbook whose header row is not the first row.
+
+    The petty-cash statement has a title, a VAT-rate row and a blank line above its header, so the
+    header is found by its first cell rather than assumed to be row one.
+    """
+    from openpyxl import load_workbook
+
+    book = load_workbook(path, data_only=True)
+    for sheet in book.worksheets:
+        rows = [[c for c in row] for row in sheet.iter_rows(values_only=True)]
+        for position, row in enumerate(rows):
+            if row and str(row[0]).strip() == first_header_cell:
+                header = [str(c).strip() if c is not None else "" for c in row]
+                body = []
+                for candidate in rows[position + 1:]:
+                    if all(c is None or str(c).strip() == "" for c in candidate):
+                        continue
+                    record = dict(zip(header, candidate))
+                    if str(record.get(first_header_cell, "")).strip().isdigit():
+                        body.append(record)
+                return body
+    return []
+
+
+def petty_cash(assets):
+    """The petty-cash statement: totals, and the things visible only in the rows.
+
+    The workbook carries no notes sheet, on purpose: what is worth flagging has to be noticed from
+    the rows themselves - a tax number that is one digit short, two rows with no account code, a car
+    charged to an administrative account, and one line that is two different purchases.
+    """
+    items = read_rows_by_header(assets / "petty-cash-september-2026.xlsx", "\u0645")
+    # The statement's net and VAT cells are formulas with no cached result, so the split is worked
+    # out here the way the sheet's own formulas do it: net rounded to the cent, VAT the remainder.
+    rate = D("1.15")
+    for row in items:
+        gross = dec(row["\u0627\u0644\u0645\u0628\u0644\u063a \u0634\u0627\u0645\u0644 \u0627\u0644\u0636\u0631\u064a\u0628\u0629"])
+        net_value = (gross / rate).quantize(D("0.01"), rounding="ROUND_HALF_UP")
+        row["_net"] = net_value
+        row["_vat"] = gross - net_value
+    gross = sum((dec(r["\u0627\u0644\u0645\u0628\u0644\u063a \u0634\u0627\u0645\u0644 \u0627\u0644\u0636\u0631\u064a\u0628\u0629"]) for r in items), D("0"))
+    net = sum((r["_net"] for r in items), D("0"))
+    vat = sum((r["_vat"] for r in items), D("0"))
+    short_tax = [r for r in items if len(str(r["\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0636\u0631\u064a\u0628\u064a"]).strip()) != 15]
+    no_code = [r for r in items if not str(r["\u0631\u0645\u0632 \u0627\u0644\u062d\u0633\u0627\u0628"] or "").strip()]
+    return {
+        "item_count": len(items),
+        "gross_total": str(gross),
+        "net_total": str(net),
+        "vat_total": str(vat),
+        "vat_rate": "15",
+        "short_tax_number": [
+            {"row": r["\u0645"], "vendor": r["\u0627\u0633\u0645 \u0627\u0644\u0634\u0631\u0643\u0629"],
+             "number": str(r["\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0636\u0631\u064a\u0628\u064a"]).strip()}
+            for r in short_tax
+        ],
+        "rows_without_a_code": [
+            {"row": r["\u0645"], "vendor": r["\u0627\u0633\u0645 \u0627\u0644\u0634\u0631\u0643\u0629"]} for r in no_code
+        ],
+        "car_coded_administrative": [
+            {"row": r["\u0645"], "vendor": r["\u0627\u0633\u0645 \u0627\u0644\u0634\u0631\u0643\u0629"],
+             "description": r["\u0627\u0644\u0628\u064a\u0627\u0646"],
+             "code": str(r["\u0631\u0645\u0632 \u0627\u0644\u062d\u0633\u0627\u0628"])}
+            for r in items if "\u0644\u0643\u0632\u0633" in str(r["\u0627\u0644\u0628\u064a\u0627\u0646"])
+        ],
+        "mixed_line": [
+            {"row": r["\u0645"], "vendor": r["\u0627\u0633\u0645 \u0627\u0644\u0634\u0631\u0643\u0629"],
+             "description": r["\u0627\u0644\u0628\u064a\u0627\u0646"]}
+            for r in items
+            if "\u063a\u062f\u0627\u0621" in str(r["\u0627\u0644\u0628\u064a\u0627\u0646"])
+            and "\u0628\u0646\u0632\u064a\u0646" in str(r["\u0627\u0644\u0628\u064a\u0627\u0646"])
+        ],
+        "per_line_splits": [
+            {"row": r["\u0645"], "net": str(r["_net"]), "vat": str(r["_vat"])}
+            for r in items
+        ],
+    }
+
+
 def close_management(assets):
     with open(assets / "close-tasks-september-2026.csv", newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
@@ -213,6 +294,7 @@ def main(assets):
                 "variance-analysis": variance_analysis(assets),
                 "journal-entry": journal_entry(assets),
                 "journal-entry-prep": journal_entry_prep(assets),
+                "journal-entry-pettycash": petty_cash(assets),
                 "close-management": close_management(assets),
                 "audit-support": p2p(assets),
                 "sox-testing": p2p(assets),

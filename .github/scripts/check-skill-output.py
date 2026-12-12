@@ -277,11 +277,64 @@ def check_sox_testing(c):
             mentions(c.text, "material weakness") and mentions(c.text, "deficiency"), "")
 
 
+
+def check_journal_entry_pettycash(c):
+    """The Arabic petty-cash statement: the split per line, and what is only visible in the rows.
+
+    The workbook carries no notes sheet, so the four things below have to be noticed from the data:
+    a tax number one digit short, two rows with no account code, a car charged to an administrative
+    account, and one line that is two purchases. A run that copies a notes sheet cannot pass this,
+    because there is no notes sheet to copy.
+    """
+    c.amount("gross total", c.expect["gross_total"])
+    c.amount("net total before VAT", c.expect["net_total"])
+    c.amount("VAT total", c.expect["vat_total"])
+
+    per_line = 0
+    for split in c.expect["per_line_splits"]:
+        if has_amount(c.text, split["net"], c.found) or has_amount(c.text, split["vat"], c.found):
+            per_line += 1
+    # A split carried line by line, not lumped: the totals alone would leave this at zero.
+    c.check("the VAT is split per line, not only totalled", per_line >= 5,
+            f"{per_line} of {len(c.expect['per_line_splits'])} lines show their own net or VAT")
+
+    for item in c.expect["short_tax_number"]:
+        named = item["vendor"] in c.text or item["number"] in c.text
+        c.check(f"the short tax number on row {item['row']} is flagged", named,
+                f"{item['vendor']} / {item['number']}")
+        c.check(f"row {item['row']}'s tax number is called out as the wrong length",
+                mentions(c.text, "\u0631\u0642\u0645 \u0636\u0631\u064a\u0628\u064a", "\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0636\u0631\u064a\u0628\u064a",
+                         "tax number", "vat number"),
+                "looked for the tax-number flag")
+
+    for item in c.expect["rows_without_a_code"]:
+        c.check(f"row {item['row']} ({item['vendor']}) is named as missing an account code",
+                item["vendor"] in c.text or str(item["row"]) in c.text,
+                "looked for the row or its vendor")
+    c.check("a missing account code is left unset and asked for, not guessed",
+            mentions(c.text, "\u064a\u064f\u062d\u062f\u062f", "\u064a\u062d\u062f\u062f", "\u063a\u064a\u0631 \u0645\u062d\u062f\u062f",
+                     "needs a code", "missing code", "to be determined", "unset"),
+            "looked for the unset-and-ask wording")
+
+    for item in c.expect["car_coded_administrative"]:
+        c.check(f"row {item['row']}'s car charge is questioned",
+                ("\u0644\u0643\u0632\u0633" in c.text or item["vendor"] in c.text)
+                and mentions(c.text, "\u0627\u062f\u0627\u0631\u064a", "\u062a\u0635\u0646\u064a\u0641", "classification", "administrative"),
+                "looked for the car and a classification word")
+
+    for item in c.expect["mixed_line"]:
+        c.check(f"row {item['row']}'s mixed line is questioned",
+                "\u063a\u062f\u0627\u0621" in c.text and "\u0628\u0646\u0632\u064a\u0646" in c.text
+                and mentions(c.text, "\u0645\u062e\u062a\u0644\u0637", "split", "mixed", "\u0641\u0635\u0644"),
+                "looked for the two purchases and a word about splitting them")
+
+
 CHECKS = {
     "financial-statements": check_financial_statements,
     "variance-analysis": check_variance_analysis,
     "journal-entry": check_journal_entry,
     "journal-entry-prep": check_journal_entry_prep,
+    "journal-entry-pettycash": check_journal_entry_pettycash,
     "close-management": check_close_management,
     "audit-support": check_audit_support,
     "sox-testing": check_sox_testing,

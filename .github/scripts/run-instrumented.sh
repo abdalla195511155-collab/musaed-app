@@ -130,7 +130,8 @@ open-pos-september-2026.xlsx:pos.xlsx
 fixed-assets-september-2026.xlsx:fa.xlsx
 close-tasks-september-2026.csv:close.csv
 p2p-population-september-2026.csv:p2p.csv
-sox-controls-2026.xlsx:ctrl.xlsx"
+sox-controls-2026.xlsx:ctrl.xlsx
+petty-cash-september-2026.xlsx:pc.xlsx"
 for pair in $FIXTURES; do
   src="app/src/androidTest/assets/${pair%%:*}"
   dst="${pair##*:}"

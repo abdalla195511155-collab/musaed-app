@@ -316,6 +316,7 @@ jobs:
           set -uo pipefail
           case "${TEST_CLASS:-}" in
             *LiveJournalEntryPrepTest) skill=journal-entry-prep ;;
+            *LivePettyCashTest) skill=journal-entry-pettycash ;;
             *LiveJournalEntryTest) skill=journal-entry ;;
             *LiveCloseManagementTest) skill=close-management ;;
             *LiveFinancialStatementsTest) skill=financial-statements ;;
