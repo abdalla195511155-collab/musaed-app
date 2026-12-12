@@ -98,6 +98,13 @@ private fun StepRow(step: TurnStep, glyph: String) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (canOpen) {
+                Text(
+                    text = if (open) "▲" else "▼",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (detail.isNotBlank()) {
                 Text(
                     text = detail,

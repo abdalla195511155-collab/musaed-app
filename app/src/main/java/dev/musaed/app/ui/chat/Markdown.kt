@@ -415,6 +415,11 @@ private fun MdTable(block: MdBlock.Table, color: Color) {
             ) {
                 TableRow(cells = block.header, widths = widths, header = true, color = color)
                 block.rows.forEachIndexed { index, row ->
+                    // A last row that says it is a total is drawn as one, which is how the
+                    // answer means it.
+                    val total = index == block.rows.lastIndex && row.firstOrNull()?.let {
+                        it.contains("الإجمالي") || it.contains("المجموع") || it.equals("Total", true)
+                    } == true
                     if (index % 2 == 1) {
                         Row(
                             Modifier
@@ -426,7 +431,7 @@ private fun MdTable(block: MdBlock.Table, color: Color) {
                             }
                         }
                     } else {
-                        TableRow(cells = row, widths = widths, header = false, color = color)
+                        TableRow(cells = row, widths = widths, header = total, color = color)
                     }
                 }
             }
