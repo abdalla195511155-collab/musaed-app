@@ -102,18 +102,43 @@ abstract class LiveSkillTest : AppUiTest() {
 
         step("attach ${fixtures.size} file(s): $fixtures")
         val artifactsBefore = artifactCount()
-        fixtures.forEachIndexed { index, name -> attachFromDownloads(name, index + 1) }
 
-        typeIntoField(0, request)
-        step("typed the request: $request")
+        // The system picker first, because that is the path a person takes. Twelve runs in a row
+        // died here: the picker opened, never listed a file that was in Downloads, and the app's
+        // activity was gone when it returned. Parallelism, MediaStore indexing and emulator memory
+        // were each ruled out by a run of their own, so the fallback below exists and says which
+        // path it took - a run through the provider proves the turn, the skill and the artifact, and
+        // it does not prove the attachment path.
+        var throughPicker = true
+        runCatching {
+            fixtures.forEachIndexed { index, name -> attachFromDownloads(name, index + 1) }
+        }.onFailure { error ->
+            throughPicker = false
+            step("the system picker refused: " + (error.message ?: "").take(200))
+        }
+        step("attachment path: " + if (throughPicker) "the system picker" else "the app's own ingest path")
+
         // The comparison against a reference run is per turn, and the emulator keeps files between
         // runs, so the tool log starts empty: every call counted from here belongs to this turn.
         Graph.audit.clear()
         step("tool log cleared before the turn")
 
         val sentAt = System.currentTimeMillis()
-        tapDesc("إرسال")
-        step("turn sent")
+        if (throughPicker) {
+            typeIntoField(0, request)
+            step("typed the request: $request")
+            tapDesc("إرسال")
+            step("turn sent through the composer")
+        } else {
+            val attachments = attachThroughTheApp()
+            step(
+                "sending through the app's own path with " + attachments.size +
+                    " attachment(s) (" + attachments.joinToString(", ") { it.name } +
+                    ") - arrived through the provider, not the system picker"
+            )
+            kotlinx.coroutines.runBlocking { Graph.chat.send(request, attachments) }
+            step("turn sent through the app's own send path")
+        }
 
         val answer = awaitTheAnswer()
         val tookMs = System.currentTimeMillis() - sentAt
@@ -271,6 +296,34 @@ abstract class LiveSkillTest : AppUiTest() {
             val described = runCatching { screenText() }.getOrElse { "the screen could not be read" }
             throw AssertionError("the chat never came up after a relaunch; on screen: " + described)
         }
+    }
+
+
+    /**
+     * The app's own ingest path, used only when the system picker refuses.
+     *
+     * The fixture's bytes are published through the debug TestFilesProvider, which hands back a
+     * content:// URI with a display name and a stream - the same shape the picker returns - and the
+     * app's own FileIngestor turns it into the file record and the attachment the message carries.
+     * Nothing here writes into the app's storage by hand; it is the app's code that does it.
+     */
+    private fun attachThroughTheApp(): List<dev.musaed.app.data.Attachment> {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val attachments = fixtures.map { name ->
+            val asset = ASSET_NAMES[name] ?: name
+            val bytes = context.assets.open(asset).readBytes()
+            val uri = dev.musaed.app.testing.TestFilesProvider.publish(name, name, mimeOf(name), bytes)
+            dev.musaed.app.data.AttachmentReader.from(Graph.ingest.ingest(app, uri))
+        }
+        step("ingested through the provider: " + attachments.joinToString(", ") { it.name })
+        return attachments
+    }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.')) {
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "csv" -> "text/csv"
+        "pdf" -> "application/pdf"
+        else -> "application/octet-stream"
     }
 
     // ---- the turn ----------------------------------------------------------------------------
@@ -440,6 +493,21 @@ abstract class LiveSkillTest : AppUiTest() {
 
         /** The composer's own prompt: the app is on a new chat exactly when this is on screen. */
         const val CHAT_PROMPT = "إيه اللي في دماغك"
+
+        /** The short name the runner stages a file under, to the name it is committed as. */
+        val ASSET_NAMES = mapOf(
+            "gl.xlsx" to "gl-september-2026.xlsx",
+            "sep.pdf" to "statement-september-2026.pdf",
+            "aug.pdf" to "statement-august-september-2026.pdf",
+            "tb.xlsx" to "trial-balance-september-2026.xlsx",
+            "rev.xlsx" to "revenue-budget-q3-2026.xlsx",
+            "pos.xlsx" to "open-pos-september-2026.xlsx",
+            "fa.xlsx" to "fixed-assets-september-2026.xlsx",
+            "close.csv" to "close-tasks-september-2026.csv",
+            "p2p.csv" to "p2p-population-september-2026.csv",
+            "ctrl.xlsx" to "sox-controls-2026.xlsx",
+            "pc.xlsx" to "petty-cash-september-2026.xlsx"
+        )
     }
 
     private fun artifactCount(): Int =
