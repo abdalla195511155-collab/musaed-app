@@ -64,13 +64,19 @@ class ExtensionSkills(
                     listOf(skill.description.ifBlank { record.description }, skill.whenToUse)
                         .filter { it.isNotBlank() }
                         .joinToString(" "),
-                    skill.entryPath
+                    // A forked skill is not read into this conversation: the model asks for it by
+                    // name and gets its answer back, so the line says how to reach it.
+                    if (skill.fork) {
+                        "run it with ${ForkedSkill.qualifiedName()} and skill \"${skill.name}\""
+                    } else {
+                        "read ${skill.entryPath}"
+                    }
                 )
             }
         }
         if (entries.isEmpty()) return ""
         fun render(description: (String) -> String): String = entries.joinToString("\n") {
-            "- ${it[0]}: ${description(it[1])} (read ${it[2]})"
+            "- ${it[0]}: ${description(it[1])} (${it[2]})"
         }
         val full = render { it }
         if (full.length <= maxChars) return full
@@ -79,7 +85,12 @@ class ExtensionSkills(
             if (cut > 0) text.take(cut + 1) else text
         }
         if (firstSentence.length <= maxChars) return firstSentence
-        return entries.joinToString("\n") { "- ${it[0]} (read ${it[2]})" }
+        return entries.joinToString("\n") { "- ${it[0]} (${it[2]})" }
+    }
+
+    /** The skills that asked to run in their own context, with the component they came from. */
+    fun forked(): List<Pair<InstallRecord, PluginSkill>> = enabled().flatMap { record ->
+        record.skills.filter { it.fork && it.modelInvocable }.map { record to it }
     }
 
     /**
