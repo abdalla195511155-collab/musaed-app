@@ -24,7 +24,8 @@ class ExtensionSkills(
      * plugin's own instructions is rewritten and nothing is claimed on its behalf.
      */
     private fun withConnectors(record: InstallRecord, text: String): String {
-        if (!text.contains("~~")) return text
+        val prepared = substituteUserConfig(record, text)
+        if (!prepared.contains("~~")) return prepared
         // The installed copy keeps the component's own folder in the path, and older installs did
         // not, so both layouts are tried before the note is dropped.
         val doc = listOf(
@@ -35,11 +36,33 @@ class ExtensionSkills(
             .filter { it.isNotBlank() }
             .firstNotNullOfOrNull { readFile(record, it) }
         val footer = ConnectorPlaceholders.footer(
-            text = text,
+            text = prepared,
             connectorsDoc = doc,
             connected = connected().map { it.trim().lowercase() }.toSet()
-        ) ?: return text
-        return text.trimEnd() + "\n\n" + footer + "\n"
+        ) ?: return prepared
+        return prepared.trimEnd() + "\n\n" + footer + "\n"
+    }
+
+    /**
+     * `${user_config.KEY}` is a value the plugin expects a person to give it.
+     *
+     * The app does not collect them yet, so a default the plugin declared is used and anything
+     * else says plainly that it is not set: the placeholder never reaches the model as if it were
+     * a value, and the review screen names the same fields before the install.
+     */
+    private fun substituteUserConfig(record: InstallRecord, text: String): String {
+        if (!text.contains(USER_CONFIG)) return text
+        var out = text
+        for (field in record.userConfig) {
+            val placeholder = USER_CONFIG + field.key + "}"
+            if (!out.contains(placeholder)) continue
+            val value = if (field.hasDefault) field.default else "غير مضبوط (${field.key})"
+            out = out.replace(placeholder, value)
+        }
+        // A file can name a key the manifest never declared. It is still not a value.
+        return UNDECLARED_USER_CONFIG.replace(out) { found ->
+            "غير مضبوط (${found.groupValues[1]})"
+        }
     }
 
     /**
@@ -211,3 +234,9 @@ data class SkillPolicy(
     val model: String = "",
     val allowedTools: List<String> = emptyList()
 )
+
+/** The prefix a plugin's files use for a value the user was expected to supply. */
+const val USER_CONFIG = "\${user_config."
+
+/** The same placeholder in a file, including keys the manifest never declared. */
+private val UNDECLARED_USER_CONFIG = Regex("\\$\\{user_config\\.([A-Za-z0-9_.-]+)}")

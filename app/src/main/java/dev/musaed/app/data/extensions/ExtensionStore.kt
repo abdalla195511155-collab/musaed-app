@@ -45,6 +45,8 @@ data class InstallRecord(
     /** What the plugin calls itself, when its manifest says. Empty means use [name]. */
     val displayName: String = "",
     val description: String = "",
+    /** The values the plugin expects a person to supply, as its manifest declared them. */
+    val userConfig: List<UserConfigField> = emptyList(),
     /** Where the plugin's own page is, when its manifest said. */
     val homepage: String = "",
     /** The words the plugin tags itself with. */
@@ -201,6 +203,7 @@ class ExtensionStore(filesDir: File) {
             description = plan.description,
             homepage = plan.homepage,
             keywords = plan.keywords,
+            userConfig = plan.userConfig,
             type = plan.kind.name.lowercase(),
             runtime = plan.runtime.name.lowercase(),
             source = plan.source.fullName,

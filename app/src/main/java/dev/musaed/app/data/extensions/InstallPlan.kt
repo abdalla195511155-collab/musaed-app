@@ -54,6 +54,8 @@ data class InstallPlan(
     val version: String = "",
     val componentId: String = "",
     val license: String = "",
+    /** The values the plugin expects a person to supply, as its manifest declares them. */
+    val userConfig: List<UserConfigField> = emptyList(),
     /** Whether the plugin asked to start enabled; a new install follows it. */
     val defaultEnabled: Boolean = true,
     /** Where the plugin's own page is, when its manifest says. */
@@ -174,6 +176,21 @@ data class NotImported(
 
 /** The name a person sees: the plugin's own display name when it has one, its folder name otherwise. */
 fun InstallPlan.shownName(): String = displayName.ifBlank { name }
+
+/**
+ * What the review says about the values a plugin expects.
+ *
+ * The app does not prompt for them yet, so the honest line names them and says so. A plugin whose
+ * instructions depend on one of these would otherwise read as ready to use.
+ */
+fun InstallPlan.userConfigLines(): List<String> = userConfig.map { field ->
+    val what = field.description.ifBlank { field.type }
+    when {
+        field.hasDefault -> "بيسأل عن ${field.key}: $what (القيمة الافتراضية ${field.default})"
+        field.required -> "بيسأل عن ${field.key}: $what — مفيش قيمة افتراضية، ومش بيتسأل لسه"
+        else -> "بيسأل عن ${field.key}: $what (اختياري)"
+    }
+}
 
 /** The lines for every kind the plugin brings and the app does not run. */
 fun InstallPlan.notImportedLines(): List<String> = notImported.map { it.line() }
