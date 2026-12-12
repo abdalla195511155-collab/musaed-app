@@ -832,6 +832,52 @@ class ChatRepository(
     }
 
     /**
+     * The scale tools read and write the file themselves, so what comes back is a description, a
+     * page, a count or a path: never the rows. The model's context stays the same size whether the
+     * file is 600 rows or 600,000.
+     */
+    private fun scaleTool(tool: String, argumentsJson: String): McpToolResult {
+        val answer = ScaleTools.run(
+            tool = tool,
+            argumentsJson = argumentsJson,
+            lookup = { name -> sourceFile(name) },
+            artifacts = { name, written, mime -> saveWritten(name, written, mime) }
+        )
+        return McpToolResult(answer.text, answer.isError)
+    }
+
+    /** A file the user brought in, found the way the reconciliation tool finds one: by name. */
+    private fun sourceFile(name: String): SourceFile? {
+        val wanted = name.trim()
+        if (wanted.isEmpty()) return null
+        val ready = fileRecords.all().filter { it.status == FileStatus.READY && it.storagePath.isNotBlank() }
+        val match = ready.firstOrNull { it.originalName.equals(wanted, ignoreCase = true) }
+            ?: ready.firstOrNull { it.displayName.equals(wanted, ignoreCase = true) }
+            ?: ready.firstOrNull { it.originalName.substringBeforeLast('.').equals(wanted, ignoreCase = true) }
+            ?: ready.filter {
+                it.originalName.contains(wanted, ignoreCase = true) ||
+                    it.displayName.contains(wanted, ignoreCase = true)
+            }.singleOrNull()
+        val path = match?.storagePath ?: return null
+        val file = File(path)
+        if (!file.isFile) return null
+        return SourceFile(match.originalName, file)
+    }
+
+    /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
+    private fun saveWritten(name: String, written: File, mime: String): String {
+        val extension = if (mime == "text/csv") "csv" else "xlsx"
+        val artifact = artifacts.saveFile(
+            name = ArtifactWriter.safeName(name, extension),
+            kind = ArtifactKind.DOCUMENT,
+            mime = mime,
+            source = written,
+            conversationId = _currentId.value
+        )
+        return artifact.name
+    }
+
+    /**
      * Runs one tool call. When the user asked to be asked, the coroutine parks on a gate until
      * they answer in the sheet; a decline is returned to the model as a tool error so it can
      * explain instead of silently pretending the tool worked.
@@ -948,52 +994,6 @@ class ChatRepository(
             }
             return skills.readSkillFileTool(call.tool, call.arguments.toString())
         }
-
-    /**
-     * The scale tools read and write the file themselves, so what comes back is a description, a
-     * page, a count or a path: never the rows. The model's context stays the same size whether the
-     * file is 600 rows or 600,000.
-     */
-    private fun scaleTool(tool: String, argumentsJson: String): McpToolResult {
-        val answer = ScaleTools.run(
-            tool = tool,
-            argumentsJson = argumentsJson,
-            lookup = { name -> sourceFile(name) },
-            artifacts = { name, written, mime -> saveWritten(name, written, mime) }
-        )
-        return McpToolResult(answer.text, answer.isError)
-    }
-
-    /** A file the user brought in, found the way the reconciliation tool finds one: by name. */
-    private fun sourceFile(name: String): SourceFile? {
-        val wanted = name.trim()
-        if (wanted.isEmpty()) return null
-        val ready = fileRecords.all().filter { it.status == FileStatus.READY && it.storagePath.isNotBlank() }
-        val match = ready.firstOrNull { it.originalName.equals(wanted, ignoreCase = true) }
-            ?: ready.firstOrNull { it.displayName.equals(wanted, ignoreCase = true) }
-            ?: ready.firstOrNull { it.originalName.substringBeforeLast('.').equals(wanted, ignoreCase = true) }
-            ?: ready.filter {
-                it.originalName.contains(wanted, ignoreCase = true) ||
-                    it.displayName.contains(wanted, ignoreCase = true)
-            }.singleOrNull()
-        val path = match?.storagePath ?: return null
-        val file = File(path)
-        if (!file.isFile) return null
-        return SourceFile(match.originalName, file)
-    }
-
-    /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
-    private fun saveWritten(name: String, written: File, mime: String): String {
-        val extension = if (mime == "text/csv") "csv" else "xlsx"
-        val artifact = artifacts.saveFile(
-            name = ArtifactWriter.safeName(name, extension),
-            kind = ArtifactKind.DOCUMENT,
-            mime = mime,
-            source = written,
-            conversationId = _currentId.value
-        )
-        return artifact.name
-    }
 
         return try {
             // One dispatch point, after the approval gate: a component's tool is not a second
