@@ -30,6 +30,20 @@ object ArtifactWriter {
     /** One file's worth of text. Well under the 2 MB a chat attachment may carry, on purpose. */
     const val MAX_CHARS = 200_000
 
+    /**
+     * Column widths for the reconciliation workbook, in character units, read out of the workbook
+     * the four sheets were compared against. Keyed by sheet name so a sheet of another shape keeps
+     * measuring its own content: a width copied onto the wrong column is worse than no width.
+     */
+    internal val RECONCILIATION_WIDTHS: Map<String, List<Double>> = mapOf(
+        "التسوية البنكية" to listOf(58.0, 20.0, 70.0),
+        "دفتر الأستاذ" to
+            listOf(5.0, 9.0, 12.0, 12.0, 10.0, 14.0, 60.0, 14.0, 14.0, 14.0, 30.0, 12.0, 10.0),
+        "كشف البنك" to listOf(6.0, 12.0, 8.0, 14.0, 14.0, 14.0, 16.0, 12.0, 70.0),
+        "المطابقة اليومية" to
+            listOf(12.0, 14.0, 14.0, 14.0, 14.0, 16.0, 16.0, 16.0, 16.0, 60.0)
+    )
+
     val declaration = McpTool(
         name = TOOL,
         description = "Write a file the user can open and share, such as a reconciliation " +
@@ -108,7 +122,7 @@ object ArtifactWriter {
             )
         }
 
-        val sheets = sheets(content)
+        val sheets = sheetsOf(content)
         if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
         }
@@ -133,7 +147,7 @@ object ArtifactWriter {
      *
      * A body with no "## " marker is one sheet, which is what every older call produces.
      */
-    private fun sheets(content: String): List<WorkbookWriter.Sheet> {
+    internal fun sheetsOf(content: String): List<WorkbookWriter.Sheet> {
         val blocks = ArrayList<Pair<String?, MutableList<String>>>()
         for (line in content.trim('\n').lines()) {
             val trimmed = line.trim()
@@ -183,11 +197,15 @@ object ArtifactWriter {
                     WorkbookWriter.Row(row)
                 }
             }
+            val sheetTitle = name ?: "Sheet${index + 1}"
             sheets += WorkbookWriter.Sheet(
-                name = WorkbookWriter.sheetName(name ?: "Sheet${index + 1}", index),
+                name = WorkbookWriter.sheetName(sheetTitle, index),
                 columns = columns,
                 rows = rows,
-                title = title
+                title = title,
+                widths = RECONCILIATION_WIDTHS[sheetTitle.trim()].orEmpty(),
+                // The summary is a page of sections, not a table: the reference leaves it unfrozen.
+                freezeHeader = sheetTitle.trim() != "التسوية البنكية"
             )
         }
         return sheets

@@ -37,7 +37,17 @@ internal object WorkbookWriter {
         val columns: List<Column>,
         val rows: List<Row> = emptyList(),
         val title: List<Pair<String, String>> = emptyList(),
-        val rightToLeft: Boolean = true
+        val rightToLeft: Boolean = true,
+        /**
+         * Column widths in character units, when the caller knows them. Empty means measure the
+         * content, which is what every sheet did before there was a shape to hold to.
+         */
+        val widths: List<Double> = emptyList(),
+        /**
+         * Whether the header row is frozen. A sheet read as a table wants it; a sheet that is a page
+         * of sections, like the reconciliation summary, does not.
+         */
+        val freezeHeader: Boolean = true
     )
 
     // Style indexes into cellXfs, below. Named so the sheet code never counts positions.
@@ -194,7 +204,7 @@ internal object WorkbookWriter {
         sheet.append("<sheetViews><sheetView")
         if (plan.rightToLeft) sheet.append(""" rightToLeft="1"""")
         sheet.append(""" workbookViewId="0">""")
-        if (headerRow > 0) {
+        if (headerRow > 0 && plan.freezeHeader) {
             sheet.append("<pane ySplit=\"").append(headerRow)
                 .append("\" topLeftCell=\"A").append(headerRow + 1)
                 .append("\" activePane=\"bottomLeft\" state=\"frozen\"/>")
@@ -360,6 +370,14 @@ internal object WorkbookWriter {
      * capped so a long Arabic description wraps instead of pushing the amounts off the page.
      */
     private fun widthsOf(sheet: Sheet, width: Int): IntArray {
+        if (sheet.widths.isNotEmpty()) {
+            val given = IntArray(width)
+            val fallback = sheet.widths.lastOrNull()?.toInt() ?: 12
+            for (index in 0 until width) {
+                given[index] = sheet.widths.getOrNull(index)?.toInt() ?: fallback
+            }
+            return given
+        }
         val longest = IntArray(width)
         sheet.columns.forEachIndexed { index, column ->
             if (index < width) longest[index] = column.header.length
@@ -442,12 +460,13 @@ internal object WorkbookWriter {
         <numFmt numFmtId="164" formatCode="#,##0.00;[Red](#,##0.00);-"/>
         <numFmt numFmtId="165" formatCode="yyyy-mm-dd"/>
         </numFmts>
-        <fonts count="5">
-        <font><sz val="11"/><name val="Calibri"/></font>
-        <font><b/><sz val="11"/><name val="Calibri"/></font>
-        <font><b/><sz val="14"/><name val="Calibri"/></font>
-        <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
-        <font><b/><sz val="12"/><name val="Calibri"/></font>
+        <fonts count="6">
+        <font><sz val="11"/><name val="Arial"/></font>
+        <font><b/><sz val="11"/><name val="Arial"/></font>
+        <font><b/><sz val="14"/><name val="Arial"/></font>
+        <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
+        <font><b/><sz val="12"/><name val="Arial"/></font>
+        <font><sz val="11"/><color rgb="FF0000FF"/><name val="Arial"/></font>
         </fonts>
         <fills count="5">
         <fill><patternFill patternType="none"/></fill>
@@ -473,7 +492,7 @@ internal object WorkbookWriter {
         <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left"/></xf>
         <xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
         <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1"/></xf>
-        <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left"/></xf>
+        <xf numFmtId="164" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left"/></xf>
         <xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
         <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
         <xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
