@@ -131,8 +131,13 @@ fun ChatHomeScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+    // A new message scrolls itself into view, and so does the approval card. The card is not a
+    // message, so it used to appear below the fold with nothing bringing it up: the turn looked
+    // stuck while it was really asking permission, and the question he needed to answer was the
+    // one thing he could not see. The card is the item right after the messages, so the same index
+    // covers both, and keying on its id means any future card gets the same treatment.
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length, approval?.id) {
+        if (messages.isNotEmpty() || approval != null) listState.animateScrollToItem(messages.size)
     }
 
     Scaffold(
