@@ -125,7 +125,7 @@ class ExtensionSkills(
         if (!record.enabled) return null
         if (record.skills.none { it.entryPath == entryPath }) return null
         val text = readFile(record, entryPath) ?: return null
-        return withConnectors(record, text)
+        return withConnectors(record, RelativeLinks.rewrite(text, entryPath, record.name))
     }
 
     /**
@@ -138,17 +138,23 @@ class ExtensionSkills(
      */
     fun readNamedFile(path: String): String? {
         val clean = path.trim().removePrefix("/")
-        if (clean.isEmpty() || clean.contains("..")) return null
+        if (clean.isEmpty()) return null
         val cut = clean.indexOf('/')
         if (cut <= 0) return null
         val component = clean.substring(0, cut).lowercase()
         val rest = clean.substring(cut + 1).trim()
         if (rest.isEmpty()) return null
         val record = enabled().firstOrNull { it.name.lowercase() == component } ?: return null
-        val candidates = listOf(rest, record.sourcePath.trim('/') + "/" + rest, clean)
+        // A path may move around inside its own component - `skills/x/../y/SKILL.md` is a path a
+        // person would write - but it may not climb out of it, and the resolver is where that is
+        // decided rather than a blanket refusal of `..`.
+        val inside = RelativeLinks.resolve(rest, "") ?: return null
+        val candidates = listOf(inside, record.sourcePath.trim('/') + "/" + inside, "$component/$inside")
         for (candidate in candidates) {
             if (candidate.isBlank()) continue
-            readFile(record, candidate)?.let { return it }
+            readFile(record, candidate)?.let {
+                return RelativeLinks.rewrite(it, "$component/$inside", record.name)
+            }
         }
         return null
     }

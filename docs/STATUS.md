@@ -35,6 +35,8 @@ describes names the pull request instead of its own squash commit, which does no
 | The handover page for the morning, and the two path-map rows that were still generous marked honestly | PR `#43` | run `48894320460`, 524 tests, docs only |
 | The handover page brought up to date: the flow proved end to end on the emulator, the four device defects and their fixes, the arm64 release, the emulator's first real verdict, and the two decisions the night added | PR `#45` | run `48927402675`, 525 tests, docs only |
 | A skill is chosen by what it does: the catalog names each skill's file, the model reads it, and a name in the message no longer drags the body in | `74592b6` | run `48942639002`, 532 tests, `SkillChoiceByDescriptionTest`, proved on finance and product-management |
+| A skill a plugin hid with `user-invocable: false` leaves the `/` menu and stays in the model's catalog | `9305f02` | run `48944777605`, 535 tests, `UserInvocableTest`, proved on zoom-plugin, apollo and finance |
+| A plugin's `~~category` is answered with what the user has set up, and says plainly when nothing is | `66fe919` | run `48947758669`, 540 tests, `ConnectorPlaceholderTest`, proved on finance and product-management |
 
 ## The two numbers this merge was asked for
 

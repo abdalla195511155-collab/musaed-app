@@ -94,7 +94,7 @@ row.
 | Behaviour | Claude | Musaed | Our code | Reference | Status |
 | --- | --- | --- | --- | --- | --- |
 | A skill can point at a file next to it and the model reads it | Yes, with its file tools | Yes, through `read_skill_file` | `SkillFiles.kt:24-44` | `finance/skills/reconciliation/SKILL.md` | matching |
-| A relative link (`../../CONNECTORS.md`) resolves | Relative to the skill | Not resolved; the path grammar is `<component>/<path>` and `..` is refused | `SkillFiles.kt:37`, `ExtensionSkills.kt:92` | `finance/skills/journal-entry/SKILL.md:26` | missing - see the fix list |
+| A relative link (`../../CONNECTORS.md`) resolves | Relative to the skill | Resolved where the file sits and written into the body as `<component>/<path>`, the form the file tool takes; a link that leaves the component is marked and stays unreadable, and `..` inside the component is allowed | `RelativeLinks.kt`, `ExtensionSkills.kt:120-160` | `finance/skills/journal-entry/SKILL.md:9`, `product-management/skills/write-spec/SKILL.md:9` | matching - `RelativeLinkTest`, proved on finance and product-management |
 | A file read is capped | Chunked reads | 20,000 characters per read | `SkillFiles.kt:18` | - | different - one read, one cap |
 
 ## What Musaed has that Claude does not
