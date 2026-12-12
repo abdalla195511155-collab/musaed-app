@@ -182,10 +182,11 @@ object ReconcileReport {
 
         // The gap, named in its two parts rather than asserted away: the opening balances start from
         // different points, and what is left is the activity one side has no row for.
-        val openingGap = result.openingDifference
-        val closingGap = result.closingDifference
+        val openingGap = result.openingDifference ?: 0.0
+        val closingGap = result.closingDifference ?: 0.0
         val residual = closingGap - openingGap
-        val adjustedLedger = ledger.closing?.let { it + openingGap + residual }
+        val adjustedLedger = (ledger.closing ?: 0.0) + openingGap + residual
+        val finalGap = bankClosing?.let { it - adjustedLedger }
         summary.append(row("ثالثاً: بنود التسوية على الدفتر", "", "")).append('\n')
         summary.append(
             row(
@@ -207,7 +208,7 @@ object ReconcileReport {
         summary.append(
             row(
                 "الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)",
-                show(if (adjustedLedger != null && bankClosing != null) bankClosing - adjustedLedger else null),
+                show(finalGap),
                 "يجب أن يكون صفراً"
             )
         ).append('\n')
