@@ -92,20 +92,24 @@ If **~~project tracker** is connected:
         assertEquals(
             "the warehouse row names three servers, and the stars are footnotes",
             listOf("snowflake", "databricks", "bigquery"),
-            finance["data warehouse"]
+            finance.getValue("data warehouse").included
         )
         assertEquals(
-            "the ERP row names no server at all, which is the answer",
+            "the ERP row names no server of its own, and says what it would suggest",
             emptyList<String>(),
-            finance["erp"]
+            finance.getValue("erp").included
         )
-        assertEquals(listOf("slack"), finance["chat"])
+        assertEquals(
+            listOf("netsuite", "sap", "quickbooks", "xero"),
+            finance.getValue("erp").others
+        )
+        assertEquals(listOf("slack"), finance.getValue("chat").included)
 
         val product = ConnectorPlaceholders.table(productDoc)
         assertEquals(
             "five trackers, one of them with a slash in its name",
             listOf("linear", "asana", "monday.com", "clickup", "atlassian (jira/confluence)"),
-            product["project tracker"]
+            product.getValue("project tracker").included
         )
     }
 
@@ -135,8 +139,10 @@ If **~~project tracker** is connected:
 
         assertTrue("the plugin's own words are still there", body.contains("If ~~erp or ~~data warehouse is connected:"))
         assertTrue("the warehouse is named as the one that is set up: $body", body.contains("`~~data warehouse` is bigquery here"))
-        assertTrue("and ERP says plainly that nothing is: $body", body.contains("`~~erp` has nothing set up yet"))
-        assertTrue("with what the plugin offers instead", body.contains("NetSuite, SAP, QuickBooks, Xero"))
+        assertTrue(
+            "and ERP says plainly that nothing is, and what it would suggest: $body",
+            body.contains("`~~erp` has nothing set up") && body.contains("NetSuite, SAP, QuickBooks, Xero")
+        )
     }
 
     @Test

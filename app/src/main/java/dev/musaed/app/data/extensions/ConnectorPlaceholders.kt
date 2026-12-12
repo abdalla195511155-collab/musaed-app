@@ -14,9 +14,12 @@ package dev.musaed.app.data.extensions
  */
 object ConnectorPlaceholders {
 
-    /** Category (lowercase, without the `~~`) to the servers the plugin's own table names for it. */
-    fun table(connectorsDoc: String): Map<String, List<String>> {
-        val out = LinkedHashMap<String, List<String>>()
+    /** One row of the plugin's own table: what it includes, and what else it suggests. */
+    data class Category(val included: List<String> = emptyList(), val others: List<String> = emptyList())
+
+    /** Category (lowercase, without the `~~`) to what the plugin's own table says about it. */
+    fun table(connectorsDoc: String): Map<String, Category> {
+        val out = LinkedHashMap<String, Category>()
         for (line in connectorsDoc.lineSequence()) {
             val trimmed = line.trim()
             if (!trimmed.startsWith("|")) continue
@@ -28,12 +31,14 @@ object ConnectorPlaceholders {
             if (!placeholder.startsWith("~~")) continue
             val category = placeholder.removePrefix("~~").trim().lowercase()
             if (category.isEmpty()) continue
-            val servers = cells[2]
+            fun names(cell: String): List<String> = cell
                 .split(',', '،')
                 // Markdown footnotes: `Snowflake\*` is Snowflake.
                 .map { it.replace("\\", "").replace("*", "").trim().lowercase() }
                 .filter { it.isNotEmpty() && it.first().isLetter() }
-            if (category !in out) out[category] = servers
+            if (category !in out) {
+                out[category] = Category(names(cells[2]), cells.getOrNull(3)?.let { names(it) }.orEmpty())
+            }
         }
         return out
     }
@@ -85,17 +90,19 @@ object ConnectorPlaceholders {
         val categories = used(text, table.keys)
         if (categories.isEmpty()) return null
         val lines = categories.map { category ->
-            val servers = table[category].orEmpty()
-            val setUp = servers.filter { it in connected }
-            when {
-                setUp.isNotEmpty() ->
-                    "- `~~$category` is ${setUp.joinToString(", ")} here, and it is set up."
-                servers.isEmpty() ->
-                    "- `~~$category` has nothing set up, and this plugin names no server for it."
-                else ->
-                    "- `~~$category` has nothing set up yet. The plugin offers " +
-                        servers.joinToString(", ") + "."
+            val row = table[category] ?: Category()
+            val setUp = row.included.filter { it in connected }
+            val offers = row.included.joinToString(", ")
+            val others = row.others.joinToString(", ")
+            val line = when {
+                setUp.isNotEmpty() -> "- `~~$category` is ${setUp.joinToString(", ")} here, and it is set up."
+                row.included.isNotEmpty() -> "- `~~$category` has nothing set up yet. The plugin offers $offers."
+                row.others.isNotEmpty() ->
+                    "- `~~$category` has nothing set up, and the plugin names no server of its own for " +
+                        "it. It suggests $others."
+                else -> "- `~~$category` has nothing set up, and the plugin names nothing for it."
             }
+            line
         }
         return "## Connectors these instructions refer to\n\n" +
             "The text above is written for whatever tool you connect in a category. This is what " +
