@@ -96,6 +96,10 @@ fun FilesScreen(
             onConfirm = {
                 viewModel.deleteArtifact(artifact.id)
                 pendingArtifactDelete = null
+                // Deleting from the viewer has to close the viewer: it was showing the thing that
+                // no longer exists, so the row stayed on screen after the delete and the list was
+                // never seen again. The artifacts screen already did this.
+                if (openArtifact?.id == artifact.id) openArtifact = null
             },
             onDismiss = { pendingArtifactDelete = null }
         )
