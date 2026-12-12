@@ -211,17 +211,25 @@ jobs:
 
       - name: Check the workbook against figures computed outside the app
         if: always()
+        env:
+          LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
         run: |
           set -uo pipefail
           shopt -s nullglob
           books=(exports/*.xlsx)
           if [ ${#books[@]} -eq 0 ]; then
-            # Not a pass. A run that was asked for a workbook and wrote none has proved nothing,
-            # and a green step here is the skip that reads like a pass: the next person sees the
-            # tick and believes a file exists.
-            echo "no workbook was written in this run, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::no workbook was written in this run"
-            exit 1
+            # A live run was asked for a workbook and wrote none: that has proved nothing, and a
+            # green step here is the skip that reads like a pass - the next person sees the tick
+            # and believes a file exists. An ordinary run never asked for one, so it says so and
+            # moves on rather than going red for a file it was never going to produce.
+            if [ "${LIVE_TEST:-false}" = "true" ]; then
+              echo "this live run was asked for a workbook and wrote none, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::no workbook was written in this live run"
+              exit 1
+            fi
+            echo "not a live run: no workbook was asked for, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
+            echo "no workbook was asked for in this run"
+            exit 0
           fi
           python3 -m pip install --quiet openpyxl
           failed=0

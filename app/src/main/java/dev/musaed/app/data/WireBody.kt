@@ -68,11 +68,16 @@ object WireBody {
         model: String,
         systemPrompt: String,
         messages: List<ChatMessage>,
-        tools: Map<String, List<McpTool>>
+        tools: Map<String, List<McpTool>>,
+        // Same ceiling and the same reason as the Anthropic path below: without it the provider
+        // applies its own output limit, a whole file written through write_file is cut mid-call,
+        // and the app only finds out from finish_reason afterwards.
+        maxTokens: Int = 8192
     ): JsonObject = buildJsonObject {
         put("model", model)
         put("stream", true)
         put("temperature", 0.7)
+        put("max_tokens", maxTokens)
         if (tools.isNotEmpty()) {
             put("tools", json.parseToJsonElement(ToolBridge.openAiTools(tools)))
             put("tool_choice", "auto")

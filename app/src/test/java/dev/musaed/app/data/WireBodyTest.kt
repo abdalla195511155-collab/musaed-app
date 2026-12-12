@@ -219,4 +219,28 @@ class WireBodyTest {
         assertTrue(content.contains("no longer stored"))
         assertFalse(content.contains("image_url"))
     }
+
+    @Test
+    fun `both providers are told the same output ceiling`() {
+        val openAi = WireBody.openAi("gpt-4o-mini", "sys", listOf(user("hi")), tools)
+        val anthropic = WireBody.anthropic("claude-sonnet-4", "sys", listOf(user("hi")), tools)
+
+        // Not the provider's default: a file written through write_file is larger than 4096
+        // tokens, and a reply cut at the ceiling comes back half written.
+        assertEquals(8192, openAi["max_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(8192, anthropic["max_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(
+            openAi["max_tokens"]!!.jsonPrimitive.content,
+            anthropic["max_tokens"]!!.jsonPrimitive.content
+        )
+    }
+
+    @Test
+    fun `a caller can raise the ceiling on either provider`() {
+        val openAi = WireBody.openAi("gpt-4o-mini", "sys", listOf(user("hi")), emptyMap(), maxTokens = 16384)
+        val anthropic = WireBody.anthropic("claude-sonnet-4", "sys", listOf(user("hi")), emptyMap(), maxTokens = 16384)
+
+        assertEquals(16384, openAi["max_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(16384, anthropic["max_tokens"]!!.jsonPrimitive.content.toInt())
+    }
 }
