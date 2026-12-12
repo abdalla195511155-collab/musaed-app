@@ -127,6 +127,17 @@ class ExtensionSkills(
         record.skills.map { it.name to record.name }
     }
 
+    /**
+     * Skills a plugin hid from the user's `/` list. The model still sees them in the catalog: that
+     * is what `user-invocable: false` means, and hiding one from the model as well would make the
+     * plugin's own routing instructions point at nothing.
+     */
+    fun hiddenNames(): Set<String> = enabled()
+        .flatMap { it.skills }
+        .filter { !it.userInvocable }
+        .map { it.name.trim().lowercase() }
+        .toSet()
+
     /** Skills the model can see right now: enabled records only. */
     fun enabled(): List<InstallRecord> = records().filter { it.enabled && it.skills.isNotEmpty() }
 }

@@ -31,7 +31,12 @@ data class PluginSkill(
     val description: String,
     val folder: String,
     val entryPath: String,
-    val resources: List<String> = emptyList()
+    val resources: List<String> = emptyList(),
+    /**
+     * Claude's `user-invocable: false`: the skill is the model's to use and is not offered in the
+     * user's `/` list. Absent means true, which is the same default Claude has.
+     */
+    val userInvocable: Boolean = true
 )
 
 /** An MCP server a plugin pre-configures. An empty url means declared but not configured. */
@@ -254,9 +259,11 @@ object ClaudePluginReader {
         contents: Map<String, String>
     ): List<PluginSkill> = skills.map { skill ->
         val meta = contents[skill.entryPath]?.let { frontMatter(it) }.orEmpty()
+        val invocable = meta["user-invocable"] ?: meta["user_invocable"]
         skill.copy(
             name = meta["name"]?.takeIf { it.isNotBlank() } ?: skill.name,
-            description = meta["description"].orEmpty()
+            description = meta["description"].orEmpty(),
+            userInvocable = !invocable.orEmpty().trim().equals("false", ignoreCase = true)
         )
     }
 

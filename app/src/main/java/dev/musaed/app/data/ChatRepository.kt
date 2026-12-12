@@ -274,7 +274,7 @@ class ChatRepository(
             }
         }
         pluginSkills.enabled().forEach { record ->
-            record.skills.filter {
+            record.skills.filter { it.userInvocable }.filter {
                 SkillSelection.matches(it.name, token) ||
                     SkillSelection.matches(it.folder.substringAfterLast('/'), token)
             }.forEach { skill ->
@@ -309,6 +309,11 @@ class ChatRepository(
         val candidates = candidatesForToken(token)
         return when {
             candidates.size == 1 -> null
+            // A skill the plugin hid from `/` is not a typo and not switched off: it is the
+            // model's, and the user is told which of the three it is.
+            token.trim().removePrefix("/").lowercase() in pluginSkills.hiddenNames() ->
+                "المهارة «/$token» مش للاستخدام المباشر: صاحب الإضافة خبّاها، والموديل بيستخدمها " +
+                    "لوحده لما الطلب يطابق اللي بتعمله."
             candidates.isEmpty() -> if (isKnownToken(token)) {
                 "المهارة «/$token» مقفولة. فعّلها الأول من شاشة المهارات أو الإضافات."
             } else {

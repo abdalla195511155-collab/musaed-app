@@ -274,7 +274,9 @@ class ChatViewModel(
                 }
             }
         val fromPlugins = pluginSkills.enabled().flatMap { record ->
-            record.skills.map { skill ->
+            // `user-invocable: false` keeps a skill out of this list and leaves it in the model's
+            // catalog: it is chosen by the model, not typed by the person.
+            record.skills.filter { it.userInvocable }.map { skill ->
                 Skill(
                     id = SkillSelection.pluginSkillId(record.id, skill.entryPath),
                     name = skill.name,

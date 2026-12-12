@@ -55,7 +55,7 @@ row.
 | A missing description falls back to the first line of the body | Yes | For the app's own skills; for a plugin's it falls back to the plugin's description | `SkillsRepository.kt:206-208` vs `ExtensionSkills.kt:22-30` | `finance/skills/reconciliation/SKILL.md` | different |
 | `when_to_use` | Appended to the description in the listing | Ignored | `ClaudePlugin.kt:264` | Docs, skills frontmatter | missing |
 | `argument-hint` | Shown during autocomplete | Parsed into a map and dropped | `ClaudePlugin.kt:264` | `finance/skills/reconciliation/SKILL.md:4` | missing |
-| `user-invocable: false` | Hidden from `/`, still available to the model | Listed and runnable like any other | `ChatViewModel.kt:276-288` | `finance/skills/audit-support/SKILL.md:5` | missing |
+| `user-invocable: false` | Hidden from `/`, still available to the model | Hidden from the `/` menu and from typed tokens, still named in the model's catalog | `ChatViewModel.kt:276-291`, `ClaudePlugin.kt:264-273`, `ChatRepository.kt:276-303` | `partner-built/zoom-plugin/skills/rtms/SKILL.md:4` | matching - `UserInvocableTest`, and the flag is proved on zoom-plugin (`false`), apollo (`true`) and finance (absent) |
 | `disable-model-invocation: true` | The model may not invoke it | No such switch | - | Docs, skills frontmatter | missing |
 | `context: fork`, `model`, `allowed-tools` | Skill runs in its own context, model and tool set | Ignored | - | Docs, skills frontmatter | missing |
 | Folded and block scalars, lists, nested keys in frontmatter | Full YAML | Flat `key: value` lines only | `ClaudePlugin.kt:264` | Docs, skills frontmatter | missing |
