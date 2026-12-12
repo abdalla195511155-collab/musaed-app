@@ -49,6 +49,7 @@ data class ClaudePlugin(
 )
 
 /** One value a plugin's manifest asks a person for. */
+@Serializable
 data class UserConfigField(
     val key: String,
     val description: String = "",
