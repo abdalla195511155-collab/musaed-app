@@ -59,7 +59,16 @@ class ExtensionInstaller(
         if (detection.refusal != null) {
             // A repository that holds Claude plugins answers with the plugins, counted from the
             // tree, so the screen can offer them instead of refusing the whole repository.
-            val choices = ClaudePluginReader.choices(files)
+            // A repository that publishes a catalog says what its plugins are called and where
+            // they live; the tree is still counted, because that is what would be fetched.
+            val marketplace = if (files.any { it.path == MARKETPLACE_CATALOG }) {
+                runCatching { github.file(repoRef, MARKETPLACE_CATALOG, commit).text }
+                    .getOrNull()
+                    ?.let { ClaudePluginReader.parseMarketplace(it) }
+            } else {
+                null
+            }
+            val choices = ClaudePluginReader.catalog(files, marketplace)
             if (choices.isNotEmpty() && !ClaudePluginReader.hasPlugin(files, source.path)) {
                 val named = choices.take(12).joinToString("، ") { "${it.name} (${it.skills} مهارة)" } +
                     if (choices.size > 12) " وغيرها" else ""
