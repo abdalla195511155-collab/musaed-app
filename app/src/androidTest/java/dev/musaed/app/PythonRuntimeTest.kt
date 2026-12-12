@@ -75,6 +75,14 @@ class PythonRuntimeTest {
     }
 
     private fun run(code: String, timeoutMs: Long = 120_000): dev.musaed.app.data.McpToolResult =
+        runWith(PythonRuntime(app), code, timeoutMs)
+
+    /** One runtime across several calls, which is how the app holds it. */
+    private fun runWith(
+        runner: dev.musaed.app.data.python.CodeRunner,
+        code: String,
+        timeoutMs: Long = 120_000
+    ): dev.musaed.app.data.McpToolResult =
         PythonTool.run(
             files = records,
             artifacts = artifacts,
@@ -83,7 +91,7 @@ class PythonRuntimeTest {
                 put("code", JsonPrimitive(code))
                 put("timeout_ms", JsonPrimitive(timeoutMs))
             }.toString(),
-            runner = PythonRuntime(app),
+            runner = runner,
             root = File(dir, "python")
         )
 
@@ -117,6 +125,24 @@ class PythonRuntimeTest {
         )
         assertTrue("pdfplumber sees 63 pages: ${result.text}", result.text.contains("statement_pages 63"))
         assertTrue("and extracts text from the first page", result.text.contains("page1_chars"))
+    }
+
+    /**
+     * A run that ignores its deadline must never leave the next one waiting in silence. The
+     * interpreter cannot always be interrupted, so the runtime keeps it busy until it unwinds and
+     * refuses the next call in words; a second call started on top of a live interpreter waits on
+     * the same interpreter with no deadline of its own, and a turn sits at RunningTool forever.
+     */
+    @Test
+    fun a_run_that_ignores_its_deadline_never_leaves_the_next_one_waiting_in_silence() {
+        val runtime = PythonRuntime(app)
+        val first = runWith(runtime, "while True:\n    pass\n", timeoutMs = 3_000)
+        assertTrue("a runaway script is an error: ${first.text}", first.isError)
+        val second = runWith(runtime, "print('second run')", timeoutMs = 10_000)
+        assertTrue(
+            "the second run either ran or was refused in words, never left waiting: ${second.text}",
+            second.text.contains("second run") || second.text.contains("has not finished")
+        )
     }
 
     @Test
