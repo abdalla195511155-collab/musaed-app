@@ -432,11 +432,29 @@ abstract class LiveSkillTest : AppUiTest() {
         return false
     }
 
+    /**
+     * Attach one file, and say what happened if it does not land.
+     *
+     * A run of the reconciliation test failed here with "the picker has to offer the file whose
+     * name starts with gl.xlsx" while that file was staged in Downloads, and the log had nothing to
+     * show for it: no picture, no listing. So a failure now leaves a picture of the picker and the
+     * screen text, and the whole attempt is made twice before it is called a failure - a picker that
+     * came up before the file was indexed is a different problem from one that never lists it.
+     */
     private fun attachFromDownloads(name: String, expected: Int) {
         step("attach: $name")
-        tapDescExact("مرفق")
-        pickFromDownloads(name)
-        awaitTrue(45_000) { attachedCount() >= expected }
+        for (attempt in 1..2) {
+            tapDescExact("مرفق")
+            val picked = runCatching { pickFromDownloads(name) }.isSuccess
+            val attached = runCatching { awaitTrue(45_000) { attachedCount() >= expected } }.isSuccess
+            step("attach $name attempt $attempt: picked=$picked attached=$attached")
+            if (attached) return
+            shoot("attach-failed-$attempt")
+            step("on screen: " + screenText().take(400))
+        }
+        throw AssertionError(
+            "the file $name was never attached, twice; on screen: " + screenText().take(400)
+        )
     }
 
     private fun attachedCount(): Int =
@@ -456,6 +474,10 @@ abstract class LiveSkillTest : AppUiTest() {
             device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
         }
         val file = device.findObject(By.textStartsWith(probe))
+        if (file == null) {
+            shoot("picker-missing")
+            step("picker never listed $probe; Downloads should hold it")
+        }
         assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
         file.click()
         val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
