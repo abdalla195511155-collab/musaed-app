@@ -290,9 +290,14 @@ abstract class AppUiTest {
         runCatching { shoot("timeout-${timeoutMs}ms") }
         val roots = runCatching { compose.onAllNodes(isRoot()).fetchSemanticsNodes().size }
             .getOrElse { -1 }
+        // Every node that carries text, not just the roots: a root's own config holds no text on
+        // a normal screen, so asking the roots printed an empty line and read like a blank screen.
         val onScreen = runCatching {
-            compose.onAllNodes(isRoot())
-                .fetchSemanticsNodes()
+            compose.onAllNodes(
+                androidx.compose.ui.test.SemanticsMatcher("carries text") { node ->
+                    node.config.contains(SemanticsProperties.Text)
+                }
+            ).fetchSemanticsNodes()
                 .flatMap { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
                 }
@@ -450,12 +455,17 @@ abstract class AppUiTest {
     protected fun openDrawer() = withManualClock { tapDesc("القائمة") }
 
     protected fun drawer(label: String) = withManualClock {
-        tapDesc("القائمة")
-        // The drawer's rows are composed while it is still sliding in, so a click straight after
-        // the hamburger lands on a row that is not where the semantics tree says it is: the click
-        // is swallowed, the drawer closes on its own, and the test carries on believing it
-        // navigated. Let the open animation finish first.
-        compose.mainClock.advanceTimeBy(600)
+        // The drawer can already be open, and then the hamburger is not on screen at all: waiting
+        // for it timed out on a screen where the row we wanted was right there, visible, and the
+        // failure quoted the open drawer. Open it only when it is not open.
+        if (!hasText(label)) {
+            tapDesc("القائمة")
+            // The drawer's rows are composed while it is still sliding in, so a click straight
+            // after the hamburger lands on a row that is not where the semantics tree says it is:
+            // the click is swallowed, the drawer closes on its own, and the test carries on
+            // believing it navigated. Let the open animation finish first.
+            compose.mainClock.advanceTimeBy(600)
+        }
         tap(label)
     }
 
