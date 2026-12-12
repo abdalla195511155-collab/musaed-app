@@ -4,6 +4,8 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
@@ -232,7 +234,18 @@ abstract class AppUiTest {
             if (condition()) return
             Thread.sleep(100)
         }
-        throw AssertionError("condition never held within ${timeoutMs}ms")
+        // A timeout that only says "a condition" costs a twenty minute run to understand. What was
+        // on the screen when it gave up is the difference between a guess and a cause.
+        val onScreen = runCatching {
+            compose.onAllNodes(isRoot())
+                .fetchSemanticsNodes()
+                .flatMap { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
+                }
+                .joinToString(" | ")
+        }.getOrElse { "the tree could not be read: ${it.message}" }
+        Log.i("MusaedUi", "awaitTrue gave up after ${timeoutMs}ms; on screen: $onScreen")
+        throw AssertionError("condition never held within ${timeoutMs}ms; on screen: $onScreen")
     }
 
     /** Tap the first node showing this text, scrolling to it first when it is off screen. */

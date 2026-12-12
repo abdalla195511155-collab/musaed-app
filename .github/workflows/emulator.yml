@@ -208,8 +208,12 @@ jobs:
           shopt -s nullglob
           books=(exports/*.xlsx)
           if [ ${#books[@]} -eq 0 ]; then
-            echo "no workbook was written in this run" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            # Not a pass. A run that was asked for a workbook and wrote none has proved nothing,
+            # and a green step here is the skip that reads like a pass: the next person sees the
+            # tick and believes a file exists.
+            echo "no workbook was written in this run, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::no workbook was written in this run"
+            exit 1
           fi
           python3 -m pip install --quiet openpyxl
           failed=0
