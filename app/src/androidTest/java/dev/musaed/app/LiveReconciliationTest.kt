@@ -121,11 +121,7 @@ class LiveReconciliationTest : AppUiTest() {
             step("already off settings, no back press")
         }
         step("import screen")
-        drawer("استيراد من GitHub")
-        // The field's placeholder is not in the merged semantics tree, so waiting for
-        // "github.com/owner/repo" waited for text that a person cannot see either: the screen was
-        // up the whole time. Wait for the sentence the screen prints and for the field itself.
-        waitForText("الصق لينك ريبو GitHub")
+        openImportScreen()
         awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
         // The scan reaches github.com from a shared runner, so it can be slow, refused, or hang
@@ -452,6 +448,42 @@ class LiveReconciliationTest : AppUiTest() {
     /** The system file picker is a different app: only the device UI can reach it. */
     // Also on stdout: logcat is not in the job log, so a run that died at a step named only
     // there left the log with no way to say where it stopped.
+
+    /**
+     * Get to the import screen from whatever is on it.
+     *
+     * This screen is reached from a drawer whose row is the same words as the screen's own title,
+     * and the app keeps whatever was open last: a run arrived here with the drawer and the account
+     * sheet both up, tapped the row, and stayed exactly where it was while the test waited for the
+     * import screen and then blamed it. So each attempt closes whatever is on top, opens the drawer
+     * again, taps the row, advances the clock so the navigation actually renders, and waits. The
+     * screen is quoted if all three attempts fail, because "text never appeared" alone cost several
+     * runs that would have been one.
+     */
+    private fun openImportScreen() {
+        val hint = "الصق لينك ريبو GitHub"
+        for (attempt in 1..3) {
+            if (hasText(hint)) return
+            step("import screen: attempt $attempt")
+            // The account sheet and the open drawer both sit over the row that is wanted.
+            if (hasText("تسجيل الخروج") || hasText("بحث في المحادثات")) {
+                back()
+                if (manualClock) compose.mainClock.advanceTimeBy(600)
+                compose.waitForIdle()
+            }
+            openDrawer()
+            if (manualClock) compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            tapLast("استيراد من GitHub")
+            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val up = runCatching { awaitTrue(20_000) { hasText(hint) } }.isSuccess
+            step("import screen attempt $attempt up=$up")
+            if (up) return
+        }
+        throw AssertionError("the import screen never came up; on screen: " + screenText())
+    }
+
     private fun step(name: String) {
         Log.i("MusaedLive", "step: $name")
         println("MUSAED_STEP $name")
