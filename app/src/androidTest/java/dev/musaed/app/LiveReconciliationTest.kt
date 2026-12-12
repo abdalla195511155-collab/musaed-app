@@ -112,7 +112,9 @@ class LiveReconciliationTest : AppUiTest() {
         // then waits on an empty screen with no text at all - which is how it failed: zero
         // characters on screen right after the key was saved, and nothing naming why.
         if (hasText("المفاتيح والموديل")) {
-            back()
+            // The screen's own back arrow, not a system back press: a system back here left the
+            // activity and the run then waited on nothing at all, with no text to quote.
+            tapDesc("رجوع")
             awaitTrue(15_000) { !hasText("المفاتيح والموديل") }
             step("left settings")
         } else {

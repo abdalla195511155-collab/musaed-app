@@ -290,9 +290,14 @@ abstract class AppUiTest {
         runCatching { shoot("timeout-${timeoutMs}ms") }
         val roots = runCatching { compose.onAllNodes(isRoot()).fetchSemanticsNodes().size }
             .getOrElse { -1 }
+        // Every node that carries text, not just the roots: a root's own config holds no text on
+        // a normal screen, so asking the roots printed an empty line and read like a blank screen.
         val onScreen = runCatching {
-            compose.onAllNodes(isRoot())
-                .fetchSemanticsNodes()
+            compose.onAllNodes(
+                androidx.compose.ui.test.SemanticsMatcher("carries text") { node ->
+                    node.config.contains(SemanticsProperties.Text)
+                }
+            ).fetchSemanticsNodes()
                 .flatMap { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
                 }
