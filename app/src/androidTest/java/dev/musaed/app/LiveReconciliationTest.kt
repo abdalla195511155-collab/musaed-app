@@ -170,6 +170,18 @@ class LiveReconciliationTest : AppUiTest() {
         step("installed via $via: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
         step("installed: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
 
+        // Pictures of the real thing, for the person who asked to be shown: the add-ons screen
+        // with the finance add-on in it after a real install from github.com, and the add-on
+        // opened so its skills are visible. Every step is guarded, because a picture is worth
+        // having and never worth failing the reconciliation for.
+        runCatching {
+            back()
+            shoot("addons-list-finance")
+            tap("finance")
+            shoot("addon-finance-open")
+            back()
+        }
+
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
         // The import screen is a full screen with its own back arrow, not the drawer: leave it the
         // same way settings is left, or the drawer tap has no hamburger to find.
