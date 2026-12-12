@@ -1,0 +1,113 @@
+name: visual-r10f
+'on':
+  push:
+    branches:
+    - abdalla195511155-collab-patch-1
+  workflow_dispatch: null
+jobs:
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    name: UI tests focused FinanceChatFlowTest
+    env:
+      SHARD_INDEX: 0
+      NUM_SHARDS: '1'
+      TEST_CLASS: dev.musaed.app.FinanceChatFlowTest
+      TEST_TIMEOUT_MSEC: '300000'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Apply the two patches and prove the staged subtrees
+      run: "set -euo pipefail\ngit apply \"$(ls *chat-visibility*.patch | head -1)\"\ncat > /tmp/approval.patch <<'PATCHEOF'\nFrom 053e820b6e63f87f720684678bcde36a85821cc2 Mon Sep 17 00:00:00 2001\nFrom: Musaed Agent <agent@musaed.app>\nDate: Sun, 13 Dec 2026 00:09:32 +0300\nSubject: [PATCH] Drive the approval frame before checking the visible approval\n button\n\n---\n .../dev/musaed/app/FinanceChatFlowTest.kt     | 24 ++++++++++++++++---\n 1 file changed, 21 insertions(+), 3 deletions(-)\n\ndiff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\nindex 949bb0c..ee49eda 100644\n--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n+++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n@@ -3,9 +3,13 @@ package dev.musaed.app\n import android.util.Base64\n import androidx.compose.ui.semantics.SemanticsActions\n import androidx.compose.ui.test.SemanticsMatcher\n+import androidx.compose.ui.test.SemanticsNodeInteraction\n\
+        +import androidx.compose.ui.test.assertHasClickAction\n+import androidx.compose.ui.test.assertIsEnabled\n import androidx.compose.ui.test.isDisplayed\n import androidx.compose.ui.test.onAllNodesWithContentDescription\n import androidx.compose.ui.test.onNodeWithText\n+import androidx.compose.ui.test.performClick\n import androidx.compose.ui.test.performScrollToIndex\n import androidx.test.core.app.ActivityScenario\n import androidx.test.platform.app.InstrumentationRegistry\n@@ -156,6 +160,21 @@ class FinanceChatFlowTest : AppUiTest() {\n         }\n     }\n \n+    private fun SemanticsNodeInteraction.assertApprovalIsVisible(): SemanticsNodeInteraction {\n+        try {\n+            // A repository approval can arrive ahead of the frame that brings its card into view.\n+            // Do not scroll the test to the card: it must appear on its own just as for the user.\n+            awaitTrue(15_000) { isDisplayed() }\n+            assertHasClickAction()\n+            assertIsEnabled()\n\
+        +            captureEvidence(\"02a-explicit-approval-visible\")\n+        } catch (failure: Throwable) {\n+            captureEvidence(\"02a-explicit-approval-failure\")\n+            throw failure\n+        }\n+        return this\n+    }\n+\n     @Test\n     fun finance_skill_writes_one_verified_workbook_and_reopens_its_chat_card() {\n         val args = \"\"\"{\"bank_file\":\"sep.pdf\",\"ledger_file\":\"gl.xlsx\",\"date_window_days\":3}\"\"\"\n@@ -205,10 +224,9 @@ class FinanceChatFlowTest : AppUiTest() {\n         assertTrue(\"A workbook appeared before approval\", Graph.artifacts.artifacts.value.none { it.conversationId == chatId })\n         assertTrue(\"The progress panel did not record the reconciliation\", Graph.chat.progress.value.steps.isNotEmpty())\n         capture(\"02-reconciliation-progress\")\n+        val allow = compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\").assertApprovalIsVisible()\n         val approvedAt = android.os.SystemClock.elapsedRealtime()\n\
+        -        val allow = device.wait(Until.findObject(By.text(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\")), 15_000)\n-        assertNotNull(\"The explicit approval button was not reachable\", allow)\n-        allow!!.click()\n+        allow.performClick()\n         awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&\n             Graph.chat.messages.value.any { it.role == ChatMessage.Role.ASSISTANT && it.content.contains(\"\u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u062E\u0644\u0635\u062A\") } }\n         val completedAt = android.os.SystemClock.elapsedRealtime()\n-- \n2.34.1\n\n\nPATCHEOF\ngit apply /tmp/approval.patch\ngit add -A app .github/scripts\napp=$(git write-tree --prefix=app/)\nscripts=$(git write-tree --prefix=.github/scripts/)\necho \"APP=$app\"\necho \"SCRIPTS=$scripts\"\ntest \"$app\" = \"c9a14532c470df0ef991236826ab3969a19fea87\"\ntest \"$scripts\" = \"bba0488e777ed4aa3a5c0cc19aac01d09023ff8c\"\necho \"TREE GATE OK\""
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: false
+    - name: Free disk space
+      run: 'df -h / | tail -1
+
+        sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+        sudo rm -rf /usr/local/lib/android/sdk/ndk
+
+        sudo rm -rf /usr/local/lib/android/sdk/system-images
+
+        sudo rm -rf /usr/local/lib/android/sdk/emulator
+
+        df -h / | tail -1
+
+        '
+    - name: Enable KVM
+      run: "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' \\\n  | sudo tee /etc/udev/rules.d/99-kvm4all.rules\nsudo udevadm control --reload-rules\nsudo udevadm trigger --name-match=kvm\n"
+    - name: AVD cache
+      uses: actions/cache@v4
+      id: avd-cache
+      with:
+        path: '~/.android/avd/*
+
+          ~/.android/adb*
+
+          ~/.android/debug.keystore
+
+          '
+        key: avd-api30-pixel5-x86_64-v2
+    - name: Create AVD and generate snapshot for caching
+      if: steps.avd-cache.outputs.cache-hit != 'true'
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: false
+        script: echo "AVD created for the cache"
+    - name: Warm the Gradle cache
+      run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+    - name: UI tests (shard ${{ matrix.shard }})
+      timeout-minutes: 25
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: true
+        script: bash .github/scripts/run-instrumented.sh
+    - name: Pull the app's pictures and the workbook it wrote
+      if: always()
+      run: "set -uo pipefail\nmkdir -p screenshots exports\nbase=/data/data/dev.musaed.app/files\nadb exec-out run-as dev.musaed.app tar -cf - -C \"$base\" screenshots exports 2>/dev/null \\\n  | tar -xf - -C . || true\necho \"--- pulled ---\"\nls -l screenshots exports 2>/dev/null || true\necho \"--- the test's own steps ---\"\ncat exports/live-steps.log 2>/dev/null || echo \"no step log was written\"\nshopt -s nullglob\nfor f in exports/*; do\n  [ -f \"$f\" ] || continue\n  echo \"PULLED $(basename \"$f\") $(stat -c%s \"$f\") bytes\"\n  base64 -w0 \"$f\" | sed \"s|^|BASE64 $(basename \"$f\") |\"\n  echo\ndone\n"
+    - name: Say which test failed and where
+      if: always()
+      run: "shopt -s nullglob\nfor f in app/build/outputs/androidTest-results/connected/**/TEST-*.xml; do\n  python3 - \"$f\" <<'PYEOF'\nimport sys, xml.etree.ElementTree as ET\npath = sys.argv[1]\ntry:\n    root = ET.parse(path).getroot()\nexcept Exception as e:\n    print(f\"unreadable report {path}: {e}\")\n    sys.exit(0)\nfor case in root.iter(\"testcase\"):\n    for bad in list(case.findall(\"failure\")) + list(case.findall(\"error\")):\n        print(f\"FAILED {case.get('classname')}.{case.get('name')}\")\n        body = (bad.text or \"\").strip().splitlines()\n        for line in body[:40]:\n            print(\"    \" + line)\nPYEOF\ndone\n"
+    - name: Check the workbook against figures computed outside the app
+      if: always()
+      env:
+        LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+      run: "set -uo pipefail\nshopt -s nullglob\nbooks=(exports/*.xlsx)\nif [ ${#books[@]} -eq 0 ]; then\n  # A live run was asked for a workbook and wrote none: that has proved nothing, and a\n  # green step here is the skip that reads like a pass - the next person sees the tick\n  # and believes a file exists. An ordinary run never asked for one, so it says so and\n  # moves on rather than going red for a file it was never going to produce.\n  if [ \"${LIVE_TEST:-false}\" = \"true\" ]; then\n    echo \"this live run was asked for a workbook and wrote none, so there is nothing to check\" >> \"$GITHUB_STEP_SUMMARY\"\n    echo \"::error::no workbook was written in this live run\"\n    exit 1\n  fi\n  echo \"not a live run: no workbook was asked for, so there is nothing to check\" >> \"$GITHUB_STEP_SUMMARY\"\n  echo \"no workbook was asked for in this run\"\n  exit 0\nfi\npython3 -m pip install --quiet openpyxl\nfailed=0\nfor b in \"${books[@]}\"; do\n  echo \"== $b\"\n  ls -l \"$b\"\n  if\
+        \ ! python3 .github/scripts/check-workbook.py \"$b\" | tee -a \"$GITHUB_STEP_SUMMARY\"; then\n    echo \"WORKBOOK CHECK FAILED for $b\"\n    failed=1\n  fi\ndone\nexit \"$failed\"\n"
+    - name: No document outside the fixture generator
+      if: always()
+      run: python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Shard summary
+      if: always()
+      run: "python3 .github/scripts/test-summary.py \"Instrumented UI tests, shard ${{ matrix.shard }} of 3\" \\\n  \"app/build/outputs/androidTest-results/connected/**/TEST-*.xml\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n"
