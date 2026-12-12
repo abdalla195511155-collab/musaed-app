@@ -17,7 +17,7 @@ import dev.musaed.app.data.SettingsCrypto
 import dev.musaed.app.data.SettingsStorage
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
-import dev.musaed.app.data.extensions.ClaudePlugin
+import dev.musaed.app.data.extensions.ClaudePluginReader
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PluginSkill
@@ -116,7 +116,7 @@ argument-hint: "<account> [period]"
             skill("zoom-rtms", "skills/rtms", "zoom-plugin"),
             skill("reconciliation", "skills/reconciliation", "finance")
         )
-        val refined = ClaudePlugin.refineSkills(
+        val refined = ClaudePluginReader.refineSkills(
             scanned,
             mapOf(
                 "zoom-plugin/skills/rtms/SKILL.md" to hidden,
@@ -156,19 +156,19 @@ argument-hint: "<account> [period]"
 
     @Test
     fun `front matter decides it, and two plugins are read differently`() {
-        val zoom = ClaudePlugin.refineSkills(
+        val zoom = ClaudePluginReader.refineSkills(
             listOf(skill("zoom-rtms", "skills/rtms", "zoom-plugin")),
             mapOf("zoom-plugin/skills/rtms/SKILL.md" to hidden)
         ).single()
         assertFalse("user-invocable: false is the model's skill only", zoom.userInvocable)
 
-        val apollo = ClaudePlugin.refineSkills(
+        val apollo = ClaudePluginReader.refineSkills(
             listOf(skill("prospect", "skills/prospect", "apollo")),
             mapOf("apollo/skills/prospect/SKILL.md" to explicitlyInvocable)
         ).single()
         assertTrue("user-invocable: true is the user's as well", apollo.userInvocable)
 
-        val finance = ClaudePlugin.refineSkills(
+        val finance = ClaudePluginReader.refineSkills(
             listOf(skill("reconciliation", "skills/reconciliation", "finance")),
             mapOf("finance/skills/reconciliation/SKILL.md" to silent)
         ).single()
