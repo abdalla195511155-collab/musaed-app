@@ -455,12 +455,17 @@ abstract class AppUiTest {
     protected fun openDrawer() = withManualClock { tapDesc("القائمة") }
 
     protected fun drawer(label: String) = withManualClock {
-        tapDesc("القائمة")
-        // The drawer's rows are composed while it is still sliding in, so a click straight after
-        // the hamburger lands on a row that is not where the semantics tree says it is: the click
-        // is swallowed, the drawer closes on its own, and the test carries on believing it
-        // navigated. Let the open animation finish first.
-        compose.mainClock.advanceTimeBy(600)
+        // The drawer can already be open, and then the hamburger is not on screen at all: waiting
+        // for it timed out on a screen where the row we wanted was right there, visible, and the
+        // failure quoted the open drawer. Open it only when it is not open.
+        if (!hasText(label)) {
+            tapDesc("القائمة")
+            // The drawer's rows are composed while it is still sliding in, so a click straight
+            // after the hamburger lands on a row that is not where the semantics tree says it is:
+            // the click is swallowed, the drawer closes on its own, and the test carries on
+            // believing it navigated. Let the open animation finish first.
+            compose.mainClock.advanceTimeBy(600)
+        }
         tap(label)
     }
 
