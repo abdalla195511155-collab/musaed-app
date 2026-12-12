@@ -23,8 +23,10 @@ class ExtensionSkills(
         val builder = StringBuilder()
         for (record in enabled()) {
             for (skill in record.skills) {
+                // entryPath is the path as installed, which is what read_skill_file resolves and
+                // what the model has to be given: the plugin's own folder is already part of it.
                 val line = "- ${skill.name}: ${skill.description.ifBlank { record.description }}" +
-                    " (read ${record.name}/${skill.entryPath})"
+                    " (read ${skill.entryPath})"
                 if (builder.length + line.length > maxChars) return builder.toString().trim()
                 builder.append(line).append('\n')
             }
