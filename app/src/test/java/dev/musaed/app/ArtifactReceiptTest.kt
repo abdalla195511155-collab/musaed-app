@@ -1,0 +1,118 @@
+package dev.musaed.app
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import dev.musaed.app.data.ArtifactKind
+import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.ChatMessage
+import dev.musaed.app.data.ToolCallRecord
+import dev.musaed.app.ui.chat.ChatArtifacts
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The receipt is the store's own record of which call wrote which file.
+ *
+ * Two things have to hold for the chat to be honest about a saved file: the store keeps the id of
+ * the call that wrote it, and the card is drawn from that id and nothing else. That is what makes
+ * two files written by one turn, and two turns writing the same name, land in the right place.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class ArtifactReceiptTest {
+
+    private fun store(): ArtifactStore =
+        ArtifactStore(ApplicationProvider.getApplicationContext<Application>())
+
+    @Test
+    fun `a file written by a call carries that call's id`() {
+        val store = store()
+        val artifact = store.saveBytes(
+            name = "reconciliation-jan.xlsx",
+            kind = ArtifactKind.DOCUMENT,
+            mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            bytes = byteArrayOf(1, 2, 3),
+            conversationId = "chat-1",
+            callId = "call-1"
+        )
+
+        assertEquals("call-1", artifact.callId)
+        assertEquals("chat-1", artifact.conversationId)
+        assertTrue("the file is on disk", store.fileFor(artifact)?.isFile == true)
+    }
+
+    @Test
+    fun `two calls writing the same name are two records, each with its own call`() {
+        val store = store()
+        val first = store.saveBytes("same.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-1")
+        val second = store.saveBytes("same.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(2), "chat-1", "call-2")
+
+        assertNotEquals("different records", first.id, second.id)
+        assertEquals("call-1", store.artifacts.value.first { it.id == first.id }.callId)
+        assertEquals("call-2", store.artifacts.value.first { it.id == second.id }.callId)
+        assertEquals("both are still on disk", 2, store.artifacts.value.count { it.name == "same.xlsx" })
+    }
+
+    @Test
+    fun `a file saved with no call is not bound to any turn`() {
+        val store = store()
+        val artifact = store.save("note.csv", ArtifactKind.DOCUMENT, "a,b\n1,2\n")
+        assertNull(artifact.callId)
+    }
+
+    @Test
+    fun `one turn that writes two files shows both, each against its own call`() {
+        val store = store()
+        val statement = store.saveBytes("statement.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-1")
+        val summary = store.saveBytes("summary.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(2), "chat-1", "call-2")
+
+        val turn = ChatMessage(
+            id = "m-1",
+            role = ChatMessage.Role.ASSISTANT,
+            content = "الملفان جاهزان.",
+            toolCalls = listOf(
+                ToolCallRecord(id = "call-1", name = "reconcile_files"),
+                ToolCallRecord(id = "call-2", name = "write_file")
+            )
+        )
+        val cards = ChatArtifacts.forTurn(turn, store.artifacts.value)
+        assertEquals(2, cards.size)
+        assertEquals(setOf(statement.id, summary.id), cards.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `two turns writing the same name each show only their own file`() {
+        val store = store()
+        val earlier = store.saveBytes("reconciliation.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-old")
+        val later = store.saveBytes("reconciliation.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(2), "chat-1", "call-new")
+
+        val laterTurn = ChatMessage(
+            id = "m-2",
+            role = ChatMessage.Role.ASSISTANT,
+            content = "الملف الجديد.",
+            toolCalls = listOf(ToolCallRecord(id = "call-new", name = "reconcile_files"))
+        )
+        val cards = ChatArtifacts.forTurn(laterTurn, store.artifacts.value)
+        assertEquals(listOf(later.id), cards.map { it.id })
+        assertTrue("the earlier file is not claimed by this turn", cards.none { it.id == earlier.id })
+    }
+
+    @Test
+    fun `a failed call leaves nothing to show`() {
+        val store = store()
+        store.saveBytes("half.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", null)
+        val turn = ChatMessage(
+            id = "m-3",
+            role = ChatMessage.Role.ASSISTANT,
+            content = "فشل.",
+            toolCalls = listOf(ToolCallRecord(id = "call-1", name = "reconcile_files"))
+        )
+        assertEquals(emptyList<String>(), ChatArtifacts.forTurn(turn, store.artifacts.value).map { it.id })
+    }
+}

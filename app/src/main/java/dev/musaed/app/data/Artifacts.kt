@@ -88,7 +88,8 @@ class ArtifactStore(context: Context) {
         content: String,
         language: String = "",
         mime: String = "text/plain",
-        conversationId: String? = null
+        conversationId: String? = null,
+        callId: String? = null
     ): Artifact {
         val safeName = name.trim().ifBlank { "artifact" }.take(60)
             .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
@@ -103,29 +104,11 @@ class ArtifactStore(context: Context) {
             language = language,
             sizeBytes = content.toByteArray().size.toLong(),
             conversationId = conversationId,
+            callId = callId,
             fileName = fileName
         )
         write(_artifacts.value + artifact)
         return artifact
-    }
-
-    /**
-     * The newest file written since [since] in [conversationId], when there is one.
-     *
-     * Used at the moment a tool call returns, so the binding is to that call's window rather than
-     * to a name: the artifact that comes back is the exact one the call wrote.
-     */
-    fun newestSince(conversationId: String?, since: Long): Artifact? =
-        _artifacts.value
-            .filter { it.createdAt >= since && (conversationId == null || it.conversationId == conversationId) }
-            .maxByOrNull { it.createdAt }
-
-    /** Records that [artifact] was written by [callId], so the turn that ran it can show it. */
-    fun bindCall(artifact: Artifact, callId: String): Artifact {
-        if (artifact.callId == callId) return artifact
-        val bound = artifact.copy(callId = callId)
-        write(_artifacts.value.map { if (it.id == artifact.id) bound else it })
-        return bound
     }
 
     /** The file behind an artifact, when it is still on disk. */
@@ -141,7 +124,8 @@ class ArtifactStore(context: Context) {
         kind: ArtifactKind,
         mime: String,
         bytes: ByteArray,
-        conversationId: String? = null
+        conversationId: String? = null,
+        callId: String? = null
     ): Artifact {
         val safeName = name.trim().ifBlank { "artifact" }.take(60)
             .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
@@ -155,6 +139,7 @@ class ArtifactStore(context: Context) {
             mime = mime,
             sizeBytes = bytes.size.toLong(),
             conversationId = conversationId,
+            callId = callId,
             fileName = fileName
         )
         write(_artifacts.value + artifact)

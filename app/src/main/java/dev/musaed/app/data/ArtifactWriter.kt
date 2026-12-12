@@ -88,7 +88,12 @@ object ArtifactWriter {
         conversationId: String?,
         name: String,
         format: String,
-        content: String
+        content: String,
+        /**
+         * The tool call that is writing this file. The store stamps it on the record, so the turn
+         * that ran the call can show the exact file it produced, not one of the same name.
+         */
+        callId: String = ""
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX) {
@@ -113,7 +118,8 @@ object ArtifactWriter {
                 kind = ArtifactKind.DOCUMENT,
                 content = body,
                 mime = "text/csv",
-                conversationId = conversationId
+                conversationId = conversationId,
+                callId = callId.ifBlank { null }
             )
             return McpToolResult(
                 "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files " +
@@ -132,7 +138,8 @@ object ArtifactWriter {
             kind = ArtifactKind.DOCUMENT,
             mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             bytes = bytes,
-            conversationId = conversationId
+            conversationId = conversationId,
+            callId = callId.ifBlank { null }
         )
         return McpToolResult(
             "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files screen " +

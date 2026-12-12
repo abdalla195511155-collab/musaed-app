@@ -68,7 +68,9 @@ object ReconcileTool {
         files: FileRecordStore,
         argumentsJson: String,
         artifacts: ArtifactStore? = null,
-        conversationId: String? = null
+        conversationId: String? = null,
+        /** The call writing the workbook, so its record carries the id of the turn that made it. */
+        callId: String = ""
     ): McpToolResult {
         val bankNames = bankNames(argumentsJson)
         val ledgerName = argument(argumentsJson, "ledger_file")
@@ -113,7 +115,8 @@ object ReconcileTool {
             conversationId = conversationId,
             name = name,
             format = ArtifactWriter.FORMAT_XLSX,
-            content = content
+            content = content,
+            callId = callId
         )
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
         // The workbook exists from here on, so the model is told to report it, not to build it.
