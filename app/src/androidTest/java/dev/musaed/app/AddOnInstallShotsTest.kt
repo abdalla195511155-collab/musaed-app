@@ -3,7 +3,9 @@ package dev.musaed.app
 import android.util.Log
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,8 +56,23 @@ class AddOnInstallShotsTest : AppUiTest() {
         if (manualClock) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
-        awaitTrue(150_000) { Graph.extensions.records.value.any { it.name == "finance" } }
-        step("install took ${since(installFrom)}s")
+        var via = "touch"
+        var landed = runCatching {
+            awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        }.isSuccess
+        if (!landed) {
+            // The touch does not always land here: the button is reached by a programmatic scroll
+            // and the list re-places under the finger. The button's own click action needs no hit
+            // testing, and the step line says which path worked.
+            via = "semantics"
+            compose.onAllNodesWithText("تثبيت", substring = false).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            landed = runCatching {
+                awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+            }.isSuccess
+        }
+        assertTrue("the install did not land, neither by touch nor by the button's own action", landed)
+        step("install took ${since(installFrom)}s via $via")
 
         val shotFrom = System.currentTimeMillis()
         back()
