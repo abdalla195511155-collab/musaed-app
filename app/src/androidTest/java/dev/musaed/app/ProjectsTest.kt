@@ -53,7 +53,10 @@ class ProjectsTest : AppUiTest() {
         drawer("المشاريع")
         waitForText("مشروع الكتاب")
         step("delete it")
-        tapDesc("حذف")
+        // The row's delete icon is exactly "حذف", and a substring match also matches "احذف" and
+        // any longer label containing it, so the tap could land on something that leaves the
+        // screen - the run ended on the chat with no dialog. Ask for the exact description.
+        tapDescExact("حذف")
         waitForText("تحذف المشروع؟")
         tapExact("احذف")
         assertTrue(Graph.projects.projects.value.isEmpty())
