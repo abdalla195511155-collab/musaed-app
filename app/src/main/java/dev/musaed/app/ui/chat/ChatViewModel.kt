@@ -295,7 +295,8 @@ class ChatViewModel(
                 },
                 description = skill.description.ifBlank { record.description },
                 body = "",
-                builtIn = false
+                builtIn = false,
+                hint = skill.argumentHint
             )
         }
         return (local + fromAddOns + fromPlugins).distinctBy { it.name }

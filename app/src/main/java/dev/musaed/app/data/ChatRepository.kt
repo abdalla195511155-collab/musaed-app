@@ -1039,10 +1039,13 @@ class ChatRepository(
         // identity he picked when it came from the list, otherwise the single skill it matched.
         mentionedSkill?.let { token ->
             val picked = selectedSkill?.takeIf { SkillSelection.matches(it.name, token) }
+            // The words typed after the token are what the skill's `$ARGUMENTS` stands for.
             val block = if (picked != null) {
-                skillBody(picked)?.let { "## Skill: ${picked.name}\n$it" }
+                skillBody(picked)?.let {
+                    "## Skill: ${picked.name}\n" + SkillArguments.substitute(it, userText)
+                }
             } else {
-                resolveSkillBlock(token)
+                resolveSkillBlock(token)?.let { SkillArguments.substitute(it, userText) }
             }
             if (block != null) loaded += block
         }
@@ -1069,7 +1072,8 @@ class ChatRepository(
         val loadedThisTurn = mentionedSkill != null && selectedSkill != null &&
             SkillSelection.matches(selectedSkill.name, mentionedSkill)
         if (selectedSkill != null && !loadedThisTurn) {
-            val body = skillBody(selectedSkill)
+            // A later turn carries no arguments, and the placeholder must not read as content.
+            val body = skillBody(selectedSkill)?.let { SkillArguments.substitute(it, "") }
             parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
             else SkillInPlay.missing(selectedSkill)
         }

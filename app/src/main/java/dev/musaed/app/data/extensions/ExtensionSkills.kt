@@ -54,12 +54,16 @@ class ExtensionSkills(
         // model unable to choose the skills it was never told about, and the plugin's own order
         // decides which ones vanish. So the budget shortens descriptions, never the list.
         val entries = enabled().flatMap { record ->
-            record.skills.map { skill ->
+            // `disable-model-invocation: true` is the user's skill, not the model's: it stays out
+            // of this list so the model cannot reach for it, and stays in the `/` menu.
+            record.skills.filter { it.modelInvocable }.map { skill ->
                 // entryPath is the path as installed, which is what read_skill_file resolves and
                 // what the model has to be given: the plugin's own folder is already part of it.
                 listOf(
                     skill.name,
-                    skill.description.ifBlank { record.description },
+                    listOf(skill.description.ifBlank { record.description }, skill.whenToUse)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" "),
                     skill.entryPath
                 )
             }
