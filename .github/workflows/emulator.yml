@@ -258,7 +258,7 @@ jobs:
           # here for writing no workbook at all.
           reconciliation=true
           case "${TEST_CLASS:-}" in
-            ""|*LiveReconciliationTest*) reconciliation=true ;;
+            ""|*LiveReconciliation*Test*) reconciliation=true ;;
             *) reconciliation=false ;;
           esac
           books=()
@@ -299,7 +299,7 @@ jobs:
           set -uo pipefail
           shopt -s nullglob
           case "${TEST_CLASS:-}" in
-            ""|*LiveReconciliationTest*) ;;
+            ""|*LiveReconciliation*Test*) ;;
             *) echo "not a reconciliation run: no four-sheet workbook was asked for"; exit 0 ;;
           esac
           books=(exports/*.xlsx)
@@ -326,7 +326,7 @@ jobs:
           set -uo pipefail
           shopt -s nullglob
           case "${TEST_CLASS:-}" in
-            ""|*LiveReconciliationTest*) ;;
+            ""|*LiveReconciliation*Test*) ;;
             *) echo "not a reconciliation run: no figures to check"; exit 0 ;;
           esac
           books=(exports/*.xlsx)
