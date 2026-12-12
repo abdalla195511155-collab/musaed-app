@@ -17,6 +17,12 @@ import dev.musaed.app.data.python.PythonTool
 import dev.musaed.app.data.reconcile.ReconcileTool
 import dev.musaed.app.data.scale.ScaleTools
 import dev.musaed.app.data.scale.SourceFile
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -398,7 +404,12 @@ class ChatRepository(
 
     // ---------------------------------------------------------------- chat
 
+    private var localWorkbookCall: Deferred<McpToolResult>? = null
+    private var stopGeneration = 0L
+
     fun stop() {
+        stopGeneration++
+        localWorkbookCall?.cancel()
         approvalGate?.complete(false)
         approvalGate = null
         _approval.value = null
@@ -411,7 +422,8 @@ class ChatRepository(
     suspend fun send(text: String, attachments: List<Attachment> = emptyList()) {
         val raw = text.trim()
         if (raw.isEmpty() && attachments.isEmpty()) return
-        if (_status.value is ChatStatus.Thinking) return
+        if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
+        val generation = stopGeneration
 
         // A token that names a skill becomes the skill in play for this conversation; the token
         // itself never reaches the model as text.
@@ -672,6 +684,7 @@ class ChatRepository(
                             }
                             val startedAt = System.currentTimeMillis()
                             val run = runTool(use, tools)
+                            if (generation != stopGeneration) return
                             val result = run.result
                             opening?.let { (_, step) ->
                                 _progress.value = _progress.value.copy(
@@ -778,6 +791,7 @@ class ChatRepository(
                     settle()
                     return
                 } catch (t: Throwable) {
+                    if (generation != stopGeneration) return
                     if (t is kotlinx.coroutines.CancellationException) {
                         updateMessage(assistantForRound) { it.copy(streaming = false) }
                         _status.value = ChatStatus.Idle
@@ -1001,6 +1015,16 @@ class ChatRepository(
         return ToolRun(runDecided(call), decided)
     }
 
+    internal suspend fun runLocalWorkbook(work: () -> McpToolResult): McpToolResult = coroutineScope {
+        val pending = async(start = CoroutineStart.LAZY) { runInterruptible(Dispatchers.IO, work) }
+        localWorkbookCall = pending
+        try {
+            pending.await()
+        } finally {
+            if (localWorkbookCall === pending) localWorkbookCall = null
+        }
+    }
+
     /**
      * The call itself, once it is decided it may run.
      *
@@ -1028,16 +1052,22 @@ class ChatRepository(
                 )
                 return McpToolResult(PlanSteps.report(items), false)
             }
-            if (call.tool == ArtifactWriter.TOOL) {
-                return ArtifactWriter.run(artifacts, _currentId.value, call.arguments.toString())
-            }
-            if (call.tool == ReconcileTool.TOOL) {
-                return ReconcileTool.run(
-                    files = fileRecords,
-                    argumentsJson = call.arguments.toString(),
-                    artifacts = artifacts,
-                    conversationId = _currentId.value
-                )
+            if (call.tool == ArtifactWriter.TOOL || call.tool == ReconcileTool.TOOL) {
+                // Snapshot the owner before yielding Main. Stop or a chat switch cancels the local
+                // call, and the send loop must not append its result to the next conversation.
+                val conversationId = _currentId.value
+                return runLocalWorkbook {
+                    if (call.tool == ArtifactWriter.TOOL) {
+                        ArtifactWriter.run(artifacts, conversationId, call.arguments.toString())
+                    } else {
+                        ReconcileTool.run(
+                            files = fileRecords,
+                            argumentsJson = call.arguments.toString(),
+                            artifacts = artifacts,
+                            conversationId = conversationId
+                        )
+                    }
+                }
             }
             if (ScaleTools.handles(call.tool)) {
                 return scaleTool(call.tool, call.arguments.toString())
