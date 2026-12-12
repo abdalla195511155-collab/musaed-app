@@ -27,7 +27,11 @@ class ExtensionInstaller(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     suspend fun analyse(input: String): InstallPlan {
-        val source = ExtensionUrl.parseOrThrow(input)
+        // `plugin@owner/repo` is the install unit Claude uses. This app has no list of
+        // marketplaces, so the repository is named outright and the plugin is resolved in its
+        // catalog below.
+        val spec = ExtensionUrl.parsePluginSpec(input)
+        var source = spec?.source ?: ExtensionUrl.parseOrThrow(input)
         val repoRef = RepoRef(source.owner, source.repo)
 
         val info = try {
@@ -51,6 +55,42 @@ class ExtensionInstaller(
         val files = tree.filter { !it.isDir }.map { TreeFile(it.path, it.size, it.sha) }
         if (files.isEmpty()) throw ExtensionException("الريبو ده فاضي.")
 
+        if (spec != null) {
+            val catalog = marketplace(repoRef, commit, files)
+            val choices = ClaudePluginReader.catalog(files, catalog)
+            val wanted = choices.firstOrNull { it.name.equals(spec.plugin, ignoreCase = true) }
+                ?: choices.firstOrNull { it.shownName.equals(spec.plugin, ignoreCase = true) }
+            val refusal = when {
+                wanted == null -> Refusal(
+                    title = "مفيش بلجن اسمه \"${spec.plugin}\" في الريبو ده",
+                    reason = if (choices.isEmpty()) {
+                        "الريبو ده مفيش فيه كتالوج بلجنات ولا فولدرات بلجن، فمفيش اسم يتنفذ."
+                    } else {
+                        "الكتالوج فيه: " + choices.take(12).joinToString("، ") { it.name } + "."
+                    },
+                    alternative = "الصق لينك الريبو وهتلاقي القائمة، أو اكتب الاسم زي ما هو في الكتالوج."
+                )
+                wanted.elsewhere.isNotBlank() -> Refusal(
+                    title = "بلجن ${spec.plugin} ملفاته في ريبو تاني",
+                    reason = "الكتالوج بيشير لـ ${wanted.elsewhere}، ومفيش فولدر ليه في الريبو ده.",
+                    alternative = "هات لينك الريبو اللي فيه ملفاته، أو استورد بلجن تاني من نفس الكتالوج."
+                )
+                else -> null
+            }
+            if (refusal != null) {
+                val looked = ComponentClassifier.classify(files, source.path)
+                return basePlan(source, commit, looked.copy(refusal = refusal), files = emptyList())
+                    .copy(
+                        name = info.fullName.substringAfter('/'),
+                        description = info.description.orEmpty(),
+                        existing = store?.find(source.componentId),
+                        pluginChoices = choices
+                    )
+            }
+            // Its own folder in this repository: install that folder, as if it were picked.
+            source = source.copy(path = wanted!!.root)
+        }
+
         val detection = ComponentClassifier.classify(files, source.path)
         val byPath = files.associateBy { it.path }
         val warnings = mutableListOf<String>()
@@ -61,14 +101,8 @@ class ExtensionInstaller(
             // tree, so the screen can offer them instead of refusing the whole repository.
             // A repository that publishes a catalog says what its plugins are called and where
             // they live; the tree is still counted, because that is what would be fetched.
-            val marketplace = if (files.any { it.path == MARKETPLACE_CATALOG }) {
-                runCatching { github.file(repoRef, MARKETPLACE_CATALOG, commit).text }
-                    .getOrNull()
-                    ?.let { ClaudePluginReader.parseMarketplace(it) }
-            } else {
-                null
-            }
-            val choices = ClaudePluginReader.catalog(files, marketplace)
+            val catalog = marketplace(repoRef, commit, files)
+            val choices = ClaudePluginReader.catalog(files, catalog)
             if (choices.isNotEmpty() && !ClaudePluginReader.hasPlugin(files, source.path)) {
                 val named = choices.take(12).joinToString("، ") { "${it.name} (${it.skills} مهارة)" } +
                     if (choices.size > 12) " وغيرها" else ""
@@ -598,6 +632,20 @@ class ExtensionInstaller(
         }
         if (plan.files.size > 20) risks += "عدد الملفات كبير (${plan.files.size} ملف)."
         if (plan.totalBytes > 1_000_000) risks += "الحجم الإجمالي أكبر من 1 م.ب."
+    }
+
+    /**
+     * The repository's own catalog, when it ships one. One call, and only when the tree says the
+     * file is there; a catalog that fails to load is no catalog, not a failed import.
+     */
+    private suspend fun marketplace(
+        repoRef: RepoRef,
+        commit: String,
+        files: List<TreeFile>
+    ): Marketplace? {
+        if (files.none { it.path == MARKETPLACE_CATALOG }) return null
+        val text = runCatching { github.file(repoRef, MARKETPLACE_CATALOG, commit).text }.getOrNull()
+        return text?.let { ClaudePluginReader.parseMarketplace(it) }
     }
 
     private fun addDependencyWarnings(dependencies: List<ExtensionDependency>, warnings: MutableList<String>) {

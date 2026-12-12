@@ -21,6 +21,9 @@ data class ExtensionSource(
     fun display(): String = if (path.isBlank()) fullName else "$fullName/$path"
 }
 
+/** A plugin named with the repository that publishes it: `plugin@owner/repo`. */
+data class PluginSpec(val plugin: String, val source: ExtensionSource)
+
 /** A refused or failed import, already worded for the screen. */
 class ExtensionException(message: String) : Exception(message)
 
@@ -44,6 +47,32 @@ object ExtensionUrl {
     private val OWNER = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
     private val REPO = Regex("^[A-Za-z0-9._-]{1,100}$")
     private val REF = Regex("^[A-Za-z0-9._-]{1,200}$")
+
+    /**
+     * `plugin@owner/repo`: the install unit Claude uses, with the marketplace named as its
+     * repository.
+     *
+     * Claude writes it as `plugin@marketplace` because it keeps a list of marketplaces it added.
+     * This app has no such list - the only thing it can reach is a repository - so the marketplace
+     * half is the repository, and the plugin half is resolved against that repository's catalog.
+     * Anything else (a link, a bare repo, a name with no repository) is not this form.
+     */
+    fun parsePluginSpec(input: String): PluginSpec? {
+        val raw = input.trim()
+        if (raw.isEmpty() || raw.contains("://")) return null
+        val at = raw.indexOf('@')
+        if (at <= 0 || at != raw.lastIndexOf('@')) return null
+        val plugin = raw.substring(0, at).trim()
+        val repo = raw.substring(at + 1).trim()
+        if (plugin.isEmpty() || repo.isEmpty()) return null
+        if (!PLUGIN_NAME.matches(plugin)) return null
+        val source = parse(repo) ?: return null
+        // The repository half names where the plugin lives, not a folder inside it.
+        if (source.path.isNotEmpty()) return null
+        return PluginSpec(plugin = plugin, source = source)
+    }
+
+    private val PLUGIN_NAME = Regex("^[A-Za-z0-9._-]{1,100}$")
 
     fun parse(input: String): ExtensionSource? = runCatching { parseOrThrow(input) }.getOrNull()
 
