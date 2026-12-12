@@ -122,7 +122,11 @@ class LiveReconciliationTest : AppUiTest() {
         }
         step("import screen")
         drawer("استيراد من GitHub")
-        waitForText("github.com/owner/repo")
+        // The field's placeholder is not in the merged semantics tree, so waiting for
+        // "github.com/owner/repo" waited for text that a person cannot see either: the screen was
+        // up the whole time. Wait for the sentence the screen prints and for the field itself.
+        waitForText("الصق لينك ريبو GitHub")
+        awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
         // The scan reaches github.com from a shared runner, so it can be slow, refused, or hang
         // with nothing on screen: one run sat here for two minutes with no review screen and no

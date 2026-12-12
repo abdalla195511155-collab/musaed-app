@@ -46,7 +46,10 @@ class AddOnInstallShotsTest : AppUiTest() {
 
         val scanFrom = System.currentTimeMillis()
         tap("استيراد من GitHub")
-        waitForText("github.com/owner/repo")
+        // Same stale wait as the live test had: the placeholder is not in the merged semantics
+        // tree, so this waited for text no screen shows. The sentence and the field are real.
+        waitForText("الصق لينك ريبو GitHub")
+        awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
         var scanned = false
         for (attempt in 1..2) {

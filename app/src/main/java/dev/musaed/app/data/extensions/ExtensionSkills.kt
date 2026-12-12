@@ -24,7 +24,7 @@ class ExtensionSkills(
      * plugin's own instructions is rewritten and nothing is claimed on its behalf.
      */
     private fun withConnectors(record: InstallRecord, text: String): String {
-        val prepared = substituteUserConfig(record, text)
+        val prepared = substitutePluginRoot(record, substituteUserConfig(record, text))
         if (!prepared.contains("~~")) return prepared
         // The installed copy keeps the component's own folder in the path, and older installs did
         // not, so both layouts are tried before the note is dropped.
@@ -63,6 +63,17 @@ class ExtensionSkills(
         return UNDECLARED_USER_CONFIG.replace(out) { found ->
             "غير مضبوط (${found.groupValues[1]})"
         }
+    }
+
+    /**
+     * `${CLAUDE_PLUGIN_ROOT}` is where the plugin is installed, and a file that says it means the
+     * real place. Musaed handed the placeholder to the model as written, so a path built from it
+     * pointed nowhere. The installed component's own folder is what it stands for here.
+     */
+    private fun substitutePluginRoot(record: InstallRecord, text: String): String {
+        if (!text.contains(CLAUDE_PLUGIN_ROOT)) return text
+        val root = record.name.trim('/').ifBlank { record.sourcePath.trim('/') }
+        return text.replace(CLAUDE_PLUGIN_ROOT, root)
     }
 
     /**
@@ -240,3 +251,6 @@ const val USER_CONFIG = "\${user_config."
 
 /** The same placeholder in a file, including keys the manifest never declared. */
 private val UNDECLARED_USER_CONFIG = Regex("\\$\\{user_config\\.([A-Za-z0-9_.-]+)}")
+
+/** The placeholder a plugin's own files use for the place it is installed. */
+const val CLAUDE_PLUGIN_ROOT = "\${CLAUDE_PLUGIN_ROOT}"
