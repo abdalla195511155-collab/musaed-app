@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
@@ -195,8 +196,16 @@ class LiveReconciliationTest : AppUiTest() {
                 // the call it is watching, not a standing permission.
                 if (hasText(ALLOW_ONCE) && approvals < 30) {
                     approvals++
-                    step("approving the tool call: #$approvals")
-                    runCatching { tapExact(ALLOW_ONCE) }
+                    // The card is the last item of the message list, and the list only scrolls
+                    // itself when a message arrives, so the card's own button can sit below the
+                    // fold. A tap that never reaches the button looks exactly like an approval the
+                    // app ignored: thirty of those in one run is what that looks like.
+                    val clicked = runCatching {
+                        compose.onAllNodesWithText(ALLOW_ONCE, substring = false).onFirst()
+                            .performScrollTo().performClick()
+                        true
+                    }.getOrDefault(false)
+                    step("approving the tool call: #$approvals clicked=$clicked")
                 }
                 val messages = Graph.chat.messages.value
                 val done = messages.isNotEmpty() && messages.none { it.streaming } &&
