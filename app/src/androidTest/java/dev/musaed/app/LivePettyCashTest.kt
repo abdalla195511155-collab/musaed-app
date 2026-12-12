@@ -12,7 +12,7 @@ package dev.musaed.app
  * The request is in Arabic because the document is: it is the language the team that keeps this
  * statement works in, and the labels in the file are the vocabulary they use.
  */
-class LivePettyCashTest : LiveSkillTest() {{
+class LivePettyCashTest : LiveSkillTest() {
 
     override val skill: String = "journal-entry-pettycash"
 
@@ -20,4 +20,4 @@ class LivePettyCashTest : LiveSkillTest() {{
         "/journal-entry ap-accrual 2026-09 - رحّل قيد مصروفات صندوق الفرع لشهر سبتمبر 2026 من كشف الصندوق المرفق"
 
     override val fixtures: List<String> = listOf("pc.xlsx")
-}}
+}

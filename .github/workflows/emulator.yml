@@ -268,7 +268,7 @@ jobs:
             echo "no workbook was asked for in this run"
             exit 0
           fi
-          python3 -m pip install --quiet openpyxl
+          python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl
           failed=0
           for b in "${books[@]}"; do
             echo "== $b"
@@ -298,7 +298,7 @@ jobs:
             echo "no workbook to measure"
             exit 0
           fi
-          python3 -m pip install --quiet openpyxl
+          python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl
           failed=0
           for b in "${books[@]}"; do
             python3 .github/scripts/check-workbook-shape.py "$b" --strict | tee -a "$GITHUB_STEP_SUMMARY"
@@ -327,7 +327,7 @@ jobs:
           fi
           sudo apt-get update -qq >/dev/null 2>&1 || true
           sudo apt-get install -y -qq poppler-utils >/dev/null 2>&1 || true
-          python3 -m pip install --quiet openpyxl
+          python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl
           failed=0
           for b in "${books[@]}"; do
             python3 .github/scripts/expected-reconciliation-figures.py \
@@ -359,7 +359,7 @@ jobs:
             echo "::error::the $skill run captured no answer at exports/turn.txt, so there is nothing to check"
             exit 1
           fi
-          python3 -m pip install --quiet openpyxl
+          python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl
           python3 .github/scripts/expected-skill-figures.py > /tmp/expected-skill-figures.json
           python3 .github/scripts/check-skill-output.py \
             --skill "$skill" --exports exports --expect /tmp/expected-skill-figures.json \
