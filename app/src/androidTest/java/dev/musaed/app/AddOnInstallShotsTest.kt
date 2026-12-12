@@ -48,6 +48,12 @@ class AddOnInstallShotsTest : AppUiTest() {
         waitForText("استيراد من GitHub")
         step("library open after ${since(started)}s")
 
+        // The scan is the only network call in this suite, so a scan that hung and a network that
+        // was gone produced the same failure. This measures GitHub from inside the emulator first,
+        // in the same test, so the log says which of the two it was.
+        val probe = githubProbe()
+        step("github from the emulator: $probe")
+
         val scanFrom = System.currentTimeMillis()
         // The library screen's own import button, not the drawer row with the same words: a closed
         // drawer keeps its content composed, so the last match is the offscreen row and clicking
@@ -83,7 +89,11 @@ class AddOnInstallShotsTest : AppUiTest() {
             // same silence.
             if (!settled) break
         }
-        assertTrue("the scan never reached the review screen; last attempt: $lastSaid", reviewed)
+        assertTrue(
+            "the scan never reached the review screen; last attempt: $lastSaid; " +
+                "github from the emulator: $probe",
+            reviewed
+        )
         step("scan took ${since(scanFrom)}s")
 
         val installFrom = System.currentTimeMillis()
@@ -174,6 +184,35 @@ class AddOnInstallShotsTest : AppUiTest() {
         val line = onScreen.split(" | ")
             .firstOrNull { it.contains("خطأ") || it.contains("رفض") || it.contains("فشل") }
         return line ?: onScreen.take(400)
+    }
+
+    /**
+     * Whether this emulator can reach GitHub at all, measured here instead of assumed. It runs off
+     * the main thread because a socket on the main thread throws instead of answering.
+     */
+    private fun githubProbe(): String {
+        val began = System.currentTimeMillis()
+        var said = "the probe did not finish within 15s"
+        val worker = Thread {
+            said = runCatching {
+                val connection = java.net.URL("https://api.github.com/rate_limit")
+                    .openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                try {
+                    "HTTP ${connection.responseCode} in ${System.currentTimeMillis() - began}ms"
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrElse {
+                "failed in ${System.currentTimeMillis() - began}ms: " +
+                    "${it.javaClass.simpleName}: ${it.message}"
+            }
+        }
+        worker.start()
+        worker.join(15_000)
+        return said
     }
 
     private companion object {
