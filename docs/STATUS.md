@@ -40,6 +40,9 @@ describes names the pull request instead of its own squash commit, which does no
 | A skill's relative links resolve where the file sits, and a link that leaves the component is marked, not followed | `e5f1478` | run `48948862747` attempt 3 on the pull request: `testDebugUnitTest` BUILD SUCCESSFUL in 2m 26s, red only at the artifact upload (quota); `RelativeLinkTest`, proved on finance and product-management |
 | A skill's front matter is read as YAML: folded and literal blocks, quoted values, lists, nested keys, and the body's first line when no description is declared | `6dd6197` | run `48949874739` attempt 2: `testDebugUnitTest` BUILD SUCCESSFUL in 4m 18s, red only at the artifact upload (quota); `FrontMatterTest`, proved on brand-voice, zoom-plugin and apollo |
 | A skill's name is qualified by its component when two plugins share it | `99e094c` | run `48949878412` attempt 2: `testDebugUnitTest` BUILD SUCCESSFUL in 4m 11s, red only at the artifact upload (quota); `SkillNamespaceTest`, proved with two components shipping `reconciliation` |
+| No skill is dropped to fit the catalog budget, and a reference file that is cut says so | `87d0b74` | run `48952788085`, 554 tests, `SkillCatalogCapTest`, proved with sixty skills and a 30,000-character file |
+| The rest of a skill's front matter: `when_to_use`, `argument-hint`, `disable-model-invocation`, `$ARGUMENTS` | `c9854f2` | run `48954355074`, 558 tests, `FrontMatterKeysTest` |
+| A skill runs on the model it names, with the tools it allows | `a557630` | run `48955223769`, 561 tests, `SkillModelToolsTest`, read from the request body the app sent |
 
 ## The two numbers this merge was asked for
 
@@ -68,8 +71,11 @@ messages each):
 
 ## In flight, not merged
 
-`docs/CLAUDE-CONFORMANCE.md`, the list of Claude's add-on behaviours with a row per behaviour and
-the file on our side, and the corrected row above. Documentation only, no code.
+Two branches are built and held: `review-honest` (the review screen says, before the install, how
+many commands, agents and hooks it will keep without running) and `fork-tool` (`context: fork` as a
+tool call, with the isolation asserted in `ForkedSkillTest`). Both are waiting on GitHub Actions,
+which is refusing to start jobs until the account's billing is settled; a run that never began is
+not evidence, so nothing merges on one.
 
 ## The gate trade, on the record
 
