@@ -225,31 +225,41 @@ abstract class LiveSkillTest : AppUiTest() {
      * fine - what the tap did not do was navigate. So the row is tapped, the screen is looked at,
      * and the whole thing is tried again before anything is called a failure.
      */
+    /**
+     * Get to a new chat after the install.
+     *
+     * Three runs died here and the third one named the defect: the reconciliation test, which this
+     * harness does not touch, failed the same way on the same commit - back from the install screen
+     * and the drawer's new-chat row do not reach the chat, and pressing back a second time leaves
+     * the app ("No compose hierarchies found in the app"). So the test stops trying to walk back
+     * through a screen stack it cannot see, and starts a fresh activity instead: the install is
+     * persisted, so a fresh launch opens on the chat with the plugin already in the library. Which
+     * path was taken is written into the step log, because a relaunch is a different claim from a
+     * navigation and the report should say which one happened.
+     */
     private fun reachTheChat() {
-        repeat(5) { attempt ->
-            if (hasText(CHAT_PROMPT)) return
-            step("reaching the chat: attempt ${attempt + 1}")
-            if (attempt < 2) {
-                // The install leaves the review screen on top of the import screen, so the first
-                // back lands on the import screen and the second on the chat. Pressing back on the
-                // chat itself would leave the app, which is why the check comes first.
-                back()
-            } else {
-                // The drawer has two rows carrying this label - the navigation row and one under
-                // "الأخيرة" - and the last of the two is not the one that navigates: the tap did
-                // nothing on every attempt of the first two runs. Take the first exact match.
-                if (!hasText("بحث في المحادثات")) openDrawer()
-                if (manualClock) compose.mainClock.advanceTimeBy(800)
-                compose.waitForIdle()
-                runCatching { tapExact("محادثة جديدة") }
-            }
-            if (manualClock) compose.mainClock.advanceTimeBy(900)
-            compose.waitForIdle()
-            runCatching { awaitTrue(10_000) { hasText(CHAT_PROMPT) } }
+        if (hasText(CHAT_PROMPT)) {
+            step("the chat is already up")
+            return
         }
-        if (!hasText(CHAT_PROMPT)) {
+        step("relaunching the app at the chat instead of walking back from the install screen")
+        runCatching { scenario.close() }
+        scenario = androidx.test.core.app.ActivityScenario.launch(
+            android.content.Intent(app, MainActivity::class.java).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        if (manualClock) {
+            compose.mainClock.autoAdvance = false
+            compose.mainClock.advanceTimeBy(1_000)
+        }
+        compose.waitForIdle()
+        awaitWindowFocus()
+        val up = runCatching { awaitTrue(30_000) { hasText(CHAT_PROMPT) } }.isSuccess
+        step("relaunched, chat up=$up")
+        if (!up) {
             shoot("no-chat")
-            throw AssertionError("the chat never came up; on screen: " + screenText())
+            throw AssertionError("the chat never came up after a relaunch; on screen: " + screenText())
         }
     }
 
