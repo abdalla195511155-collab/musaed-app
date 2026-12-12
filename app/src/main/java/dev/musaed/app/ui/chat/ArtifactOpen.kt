@@ -27,28 +27,26 @@ object ArtifactOpen {
         FileProvider.getUriForFile(context, authority(context), file)
 
     /**
-     * A view intent for this one file, or null when the app has nothing to open it with.
+     * A view intent for this one file.
      *
-     * `queryIntentActivities` is what decides, so the answer is about this device rather than
-     * about what Android could do in general.
+     * There is deliberately no `queryIntentActivities` gate here. On Android 11 a package that the
+     * app has not declared visibility for is simply not returned, so a preflight can answer "no
+     * app" for a phone that has a perfectly good reader. The chooser is built from the intent and
+     * the system decides what to show; if nothing can open it, starting it fails and the screen
+     * says so, which is the only answer that is true on the device.
      */
-    fun viewIntent(context: Context, artifact: Artifact, file: File): Intent? {
+    fun viewIntent(context: Context, artifact: Artifact, file: File): Intent {
         val uri = uriFor(context, file)
         val mime = artifact.mime.ifBlank { "application/octet-stream" }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val handlers = context.packageManager
-            .queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
-        return if (handlers.isEmpty()) null else intent
     }
 
-    /** The system chooser for this file, or null when there is nothing to choose from. */
-    fun chooser(context: Context, artifact: Artifact, file: File): Intent? {
-        val view = viewIntent(context, artifact, file) ?: return null
-        return Intent.createChooser(view, "افتح ${artifact.name}").apply {
+    /** The system chooser for this file. The grant travels with it, on this one uri only. */
+    fun chooser(context: Context, artifact: Artifact, file: File): Intent =
+        Intent.createChooser(viewIntent(context, artifact, file), "افتح ${artifact.name}").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-    }
 }

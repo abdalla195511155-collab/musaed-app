@@ -84,13 +84,14 @@ class ArtifactStore(context: Context) {
      * know when the index write failed rather than being told the file is there.
      */
     private fun write(list: List<Artifact>): Boolean {
-        val previous = _artifacts.value
+        // writeAtomic returns its own Boolean and catches I/O itself, so a failed write comes back
+        // false rather than throwing. The published list changes only after the index is on disk:
+        // a card must never appear for a file the index does not know about.
+        val encoded = json.encodeToString(ListSerializer(Artifact.serializer()), list)
+        val written = runCatching { JsonFile.writeAtomic(index, encoded) }.getOrDefault(false)
+        if (!written) return false
         _artifacts.value = list.sortedByDescending { it.createdAt }
-        val written = runCatching {
-            JsonFile.writeAtomic(index, json.encodeToString(ListSerializer(Artifact.serializer()), list))
-        }.isSuccess
-        if (!written) _artifacts.value = previous
-        return written
+        return true
     }
 
     fun save(

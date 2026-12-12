@@ -213,21 +213,20 @@ fun ChatHomeScreen(
                     onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
                     onOpenArtifact = { artifact ->
                         val file = viewModel.fileFor(artifact)
-                        val chooser = if (file == null) null else ArtifactOpen.chooser(context, artifact, file)
-                        when {
-                            file == null -> scope.launch {
-                                snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي")
-                            }
-                            chooser == null -> scope.launch {
-                                snackbar.showSnackbar(
-                                    "مفيش تطبيق على الجهاز بيفتح الملف ده. الملف موجود في «المخرجات»"
-                                )
-                            }
-                            else -> runCatching { context.startActivity(chooser) }.onFailure {
-                                scope.launch {
-                                    snackbar.showSnackbar("مش قادر أفتح الملف ده، جرّب من «المخرجات»")
+                        if (file == null) {
+                            scope.launch { snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي") }
+                        } else {
+                            // The chooser is the honest answer: what it lists is what the device
+                            // says can open this type. If nothing can, starting it fails and the
+                            // person is told, rather than a preflight guessing on their behalf.
+                            runCatching { context.startActivity(ArtifactOpen.chooser(context, artifact, file)) }
+                                .onFailure {
+                                    scope.launch {
+                                        snackbar.showSnackbar(
+                                            "مفيش تطبيق على الجهاز بيفتح الملف ده. الملف موجود في «المخرجات»"
+                                        )
+                                    }
                                 }
-                            }
                         }
                     },
                     onAllowOnce = { viewModel.resolveApproval(true) },
