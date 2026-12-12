@@ -41,6 +41,12 @@ class PluginAtMarketplaceTest {
           "path": "src",
           "ref": "main",
           "sha": "9fa2eddc3a86937b7956dedfaab32fac6cabf868"
+        }},
+        {"name": "audit", "displayName": "Audit", "source": {
+          "source": "git-subdir",
+          "url": "https://github.com/acme/audit-plugin",
+          "path": "plugins/audit",
+          "sha": "1111222233334444555566667777888899990000"
         }}
       ]
     }"""
@@ -70,6 +76,32 @@ class PluginAtMarketplaceTest {
         server.shutdown()
     }
 
+    /** Another repository the catalog points at, at the sha it pins. */
+    private val elsewhere = mapOf(
+        "noibu" to Elsewhere(
+            repo = "Noibu/ai-plugin",
+            sha = "9fa2eddc3a86937b7956dedfaab32fac6cabf868",
+            prefix = "src",
+            skill = "sessions",
+            name = "noibu"
+        ),
+        "audit" to Elsewhere(
+            repo = "acme/audit-plugin",
+            sha = "1111222233334444555566667777888899990000",
+            prefix = "plugins/audit",
+            skill = "findings",
+            name = "audit"
+        )
+    )
+
+    private data class Elsewhere(
+        val repo: String,
+        val sha: String,
+        val prefix: String,
+        val skill: String,
+        val name: String
+    )
+
     private fun serve() {
         val tree = """{"truncated":false,"tree":[
             ${files.keys.joinToString(",") { """{"path":"$it","type":"blob","size":10,"sha":"sha"}""" }},
@@ -78,6 +110,34 @@ class PluginAtMarketplaceTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
+                val other = elsewhere.values.firstOrNull { path.contains("/repos/${it.repo}") }
+                if (other != null) {
+                    val otherTree = """{"truncated":false,"tree":[
+                        {"path":"${other.prefix}/.claude-plugin/plugin.json","type":"blob","size":10,"sha":"sha"},
+                        {"path":"${other.prefix}/skills/${other.skill}/SKILL.md","type":"blob","size":10,"sha":"sha"}
+                    ]}"""
+                    val body = when {
+                        path.contains("/git/trees/") -> otherTree
+                        path.contains("/contents/") -> {
+                            val relative = path.substringAfter("/contents/").trim('/')
+                            val text = when (relative) {
+                                "${other.prefix}/.claude-plugin/plugin.json" ->
+                                    """{"name":"${other.name}","version":"0.1.0","description":"From another repo."}"""
+                                "${other.prefix}/skills/${other.skill}/SKILL.md" ->
+                                    "# ${other.skill}\n\nDo the thing.\n"
+                                else -> null
+                            }
+                            text?.let {
+                                """{"size":${it.length},"encoding":"base64","content":"${Base64.getEncoder().encodeToString(it.toByteArray())}"}"""
+                            }
+                        }
+                        path.endsWith("/repos/${other.repo}") ->
+                            """{"full_name":"${other.repo}","default_branch":"main","stargazers_count":1,"language":"Markdown","private":false}"""
+                        path.contains("/commits/") -> """{"sha":"${other.sha}"}"""
+                        else -> null
+                    } ?: return MockResponse().setResponseCode(404).setBody("""{"message":"Not Found"}""")
+                    return MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+                }
                 val body = when {
                     path.contains("/git/trees/") -> tree
                     path.contains("/contents/") -> {
@@ -110,26 +170,38 @@ class PluginAtMarketplaceTest {
     }
 
     @Test
-    fun `a name the catalog says lives elsewhere is refused with the repository named`() = runBlocking {
+    fun `a name whose files live elsewhere is read there, at the sha the catalog pins`() = runBlocking {
         serve()
         val plan = installer.analyse("noibu@anthropics/knowledge-work-plugins")
 
-        val refusal = plan.refusal
-        assertNotNull("the import is refused", refusal)
-        assertTrue("the name is in the title: ${refusal!!.title}", refusal.title.contains("noibu"))
-        assertTrue("and the reason names the other repo: ${refusal.reason}", refusal.reason.contains("Noibu/ai-plugin"))
-        assertTrue("with the pinned sha: ${refusal.reason}", refusal.reason.contains("9fa2eddc"))
-        assertTrue("the catalog is still offered", plan.pluginChoices.any { it.name == "finance" })
+        assertNull("not refused: ${plan.refusal?.title}", plan.refusal)
+        assertEquals("Noibu/ai-plugin", plan.source.fullName)
+        assertEquals("9fa2eddc3a86937b7956dedfaab32fac6cabf868", plan.commit)
+        assertEquals("src", plan.source.path)
+        assertEquals("noibu", plan.name)
+        assertTrue("its own skill came with it", plan.skills.any { it.name == "sessions" })
+    }
+
+    @Test
+    fun `a second plugin from a second repository proves it is not one name's case`() = runBlocking {
+        serve()
+        val plan = installer.analyse("audit@anthropics/knowledge-work-plugins")
+
+        assertNull("not refused: ${plan.refusal?.title}", plan.refusal)
+        assertEquals("acme/audit-plugin", plan.source.fullName)
+        assertEquals("1111222233334444555566667777888899990000", plan.commit)
+        assertEquals("plugins/audit", plan.source.path)
+        assertTrue("its own skill came with it", plan.skills.any { it.name == "findings" })
     }
 
     @Test
     fun `a name the catalog does not have is refused with the names it does have`() = runBlocking {
         serve()
-        val plan = installer.analyse("audit@anthropics/knowledge-work-plugins")
+        val plan = installer.analyse("ledger@anthropics/knowledge-work-plugins")
 
         val refusal = plan.refusal
         assertNotNull("the import is refused", refusal)
-        assertTrue("the missing name is quoted: ${refusal!!.title}", refusal.title.contains("audit"))
+        assertTrue("the missing name is quoted: ${refusal!!.title}", refusal.title.contains("ledger"))
         assertTrue("and what is there is listed: ${refusal.reason}", refusal.reason.contains("finance"))
     }
 
