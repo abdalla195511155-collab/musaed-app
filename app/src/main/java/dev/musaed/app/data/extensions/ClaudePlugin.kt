@@ -109,7 +109,12 @@ data class PluginSkill(
 data class DeclaredConnector(
     val name: String,
     val url: String = "",
-    val type: String = "http"
+    val type: String = "http",
+    /**
+     * The header names the server asks for, never their values: a value in a repository is a
+     * secret someone published, and this app does not send headers at all.
+     */
+    val headerNames: List<String> = emptyList()
 ) {
     val configured: Boolean get() = url.isNotBlank()
     val host: String get() = if (configured) Hashing.hostOf(url) else ""
@@ -279,7 +284,8 @@ object ClaudePluginReader {
             DeclaredConnector(
                 name = name,
                 url = server.str("url").orEmpty().trim(),
-                type = server.str("type").orEmpty().ifBlank { "http" }
+                type = server.str("type").orEmpty().ifBlank { "http" },
+                headerNames = (server["headers"] as? JsonObject)?.keys.orEmpty().toList()
             )
         }
     }
