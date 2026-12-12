@@ -1120,7 +1120,7 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
                     text = listOf(
                         artifact.name.substringAfterLast('.', "").uppercase(),
                         dev.musaed.app.ui.extensions.bytesText(artifact.sizeBytes),
-                        "اضغط تفتحه بأي تطبيق"
+                        "افتحه في تطبيق متوافق"
                     ).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
