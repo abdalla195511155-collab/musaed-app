@@ -46,7 +46,7 @@ class ReconcileToolTest {
         val text = run().text
 
         // The four sheets of the workbook, in the order the report tells the model to send them.
-        assertTrue(text, text.contains("## الملخص"))
+        assertTrue(text, text.contains("## التسوية البنكية"))
         // The summary's title block, and a money column that holds only money: the counts live in
         // the bands, so every amount on the sheet is a number the sheet can total.
         assertTrue(text, text.contains("@ الحساب:"))
@@ -56,9 +56,9 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
         assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
         assertTrue(text, text.contains("==المطابقة: 267 زوج مطابق"))
-        assertTrue(text, text.contains("## المطابقات"))
+        assertTrue(text, text.contains("## دفتر الأستاذ"))
         assertTrue(text, text.contains("bank_date,bank_description,bank_amount,ledger_date"))
-        assertTrue(text, text.contains("## مستخرج الكشف"))
+        assertTrue(text, text.contains("## كشف البنك"))
         assertTrue(text, text.contains("page,date,description,amount,balance,chain_ok,why_unmatched"))
         assertTrue(text, text.contains("## المطابقة اليومية"))
         assertTrue(text, text.contains("day,matched_count,matched_total,statement_only_count"))

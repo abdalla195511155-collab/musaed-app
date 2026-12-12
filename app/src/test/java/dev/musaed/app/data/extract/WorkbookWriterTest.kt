@@ -26,7 +26,7 @@ class WorkbookWriterTest {
     private fun workbook(): ByteArray = WorkbookWriter.write(
         listOf(
             WorkbookWriter.Sheet(
-                name = "الملخص",
+                name = "التسوية البنكية",
                 title = listOf(
                     "شركة مشد" to "كشف حساب بنكي",
                     "الحساب" to "الراجحي 11905",
@@ -47,7 +47,7 @@ class WorkbookWriterTest {
                 )
             ),
             WorkbookWriter.Sheet(
-                name = "المطابقات",
+                name = "دفتر الأستاذ",
                 columns = listOf(
                     WorkbookWriter.Column("تاريخ البنك", WorkbookWriter.Kind.DATE),
                     WorkbookWriter.Column("البيان", WorkbookWriter.Kind.TEXT),
@@ -61,7 +61,7 @@ class WorkbookWriterTest {
                 )
             ),
             WorkbookWriter.Sheet(
-                name = "مستخرج الكشف",
+                name = "كشف البنك",
                 columns = listOf(
                     WorkbookWriter.Column("التاريخ", WorkbookWriter.Kind.DATE),
                     WorkbookWriter.Column("البيان", WorkbookWriter.Kind.TEXT),
@@ -107,7 +107,7 @@ class WorkbookWriterTest {
         val result = TextExtraction.extract(workbook(), xlsxMime, "reconciliation.xlsx")
         assertEquals(ExtractionStatus.OK, result.status)
         assertEquals(
-            listOf("الملخص", "المطابقات", "مستخرج الكشف", "المطابقة اليومية"),
+            listOf("التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"),
             result.tables.map { it.name }
         )
     }
@@ -115,7 +115,7 @@ class WorkbookWriterTest {
     @Test
     fun `a money cell is a number the sheet can total, not text`() {
         val result = TextExtraction.extract(workbook(), xlsxMime, "reconciliation.xlsx")
-        val pairs = result.tables.first { it.name == "المطابقات" }
+        val pairs = result.tables.first { it.name == "دفتر الأستاذ" }
         // Row 0 is the header, so the first data row is row 1: "572.00" in column C.
         val amount = pairs.cell(1, 2)
         assertEquals(CellKind.NUMBER, amount?.kind)
@@ -129,7 +129,7 @@ class WorkbookWriterTest {
     @Test
     fun `a date stays a date, and reads back as one`() {
         val result = TextExtraction.extract(workbook(), xlsxMime, "reconciliation.xlsx")
-        val pairs = result.tables.first { it.name == "المطابقات" }
+        val pairs = result.tables.first { it.name == "دفتر الأستاذ" }
         val date = pairs.cell(1, 0)
         assertEquals(CellKind.DATE, date?.kind)
         assertEquals("2026-09-08", date?.text)

@@ -126,7 +126,7 @@ class ArtifactWriterTest {
     fun `a body with sheet markers becomes a workbook with those sheets, styled`() {
         val store = store()
         val body = listOf(
-            "## الملخص",
+            "## التسوية البنكية",
             "@ الحساب: 1201020001",
             "@ الفترة: 01/09/2026 - 30/09/2026",
             "البند,المبلغ",
@@ -135,11 +135,11 @@ class ArtifactWriterTest {
             "==دفتر الأستاذ",
             "رصيد الإقفال,\"13,193.85\"",
             "الفرق,\"0.00\"",
-            "## المطابقات",
+            "## دفتر الأستاذ",
             "تاريخ البنك,البيان,المبلغ",
             "08/09/2026,شركة مشد,\"572.00\"",
             "10/09/2026,محطة النجاح,\"-11,040.00\"",
-            "## مستخرج الكشف",
+            "## كشف البنك",
             "التاريخ,البيان,المبلغ,الرصيد الجاري",
             "30/09/2026,شركة مشد,\"572.00\",\"11,905.05\"",
             "## المطابقة اليومية",
@@ -154,15 +154,15 @@ class ArtifactWriterTest {
         val read = TextExtraction.extract(File(store.pathOf(artifact)).readBytes(), xlsxMime, artifact.name)
         assertTrue("the workbook has to be readable: ${read.reason}", read.isUsable)
         assertEquals(
-            listOf("الملخص", "المطابقات", "مستخرج الكشف", "المطابقة اليومية"),
+            listOf("التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"),
             read.tables.map { it.name }
         )
-        val pairs = read.tables.first { it.name == "المطابقات" }
+        val pairs = read.tables.first { it.name == "دفتر الأستاذ" }
         assertEquals("a date is a date", CellKind.DATE, pairs.cells.first { it.address == "A2" }.kind)
         assertEquals("a payment is a number with its sign", -11040.0, pairs.cells.first { it.address == "C3" }.number!!, 0.0001)
 
         // The title block sits above the table, and the table still starts where it should.
-        val summary = read.tables.first { it.name == "الملخص" }
+        val summary = read.tables.first { it.name == "التسوية البنكية" }
         assertEquals("الحساب", summary.cells.first { it.address == "A1" }.text)
         assertEquals("1201020001", summary.cells.first { it.address == "B1" }.text)
         assertEquals("the header row follows the title block and a blank line", "البند", summary.cells.first { it.address == "A4" }.text)
