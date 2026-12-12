@@ -125,25 +125,24 @@ class ComposerAddOnsFlowTest : AppUiTest() {
             .config[SemanticsProperties.EditableText].text
 
     /**
-     * The pick has to land on the chat with the skill named in the composer. When it does not,
-     * say where the app actually is and what the pick did, instead of only that a line never
-     * appeared: those are three different defects with the same symptom.
-     */
-    /**
      * A skill is not picked by tapping its name. The row is an accordion: the name opens it and
      * the pick is the button inside ("استخدمها في المحادثة"). Tapping the name alone left the app
      * on the same screen with nothing selected, which is exactly what these tests used to do.
      */
     private fun pickSkill(name: String) {
         tap(name)
-        // The opened row can be taller than the screen, and a click reached by a programmatic
-        // scroll needs a frame to land: the same lesson as the install button in the live test.
-        scrollToExactText("استخدمها في المحادثة")
+        // The clock is hand-driven in this test, so the frame that lays the opened row out does not
+        // happen on its own: without it the button is composed but not where the touch lands.
         if (manualClock) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         tapExact("استخدمها في المحادثة")
     }
 
+    /**
+     * The pick has to land on the chat with the skill named in the composer. When it does not,
+     * say where the app actually is and what the pick did, instead of only that a line never
+     * appeared: those are three different defects with the same symptom.
+     */
     private fun awaitSkillLine(expected: String) {
         val ok = runCatching { awaitTrue(20_000) { hasText(expected) } }.isSuccess
         if (ok) return
