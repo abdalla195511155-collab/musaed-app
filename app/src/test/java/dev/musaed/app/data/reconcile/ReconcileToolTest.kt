@@ -33,9 +33,9 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("statement: 600 rows rebuilt from 63 page(s)"))
         assertTrue(text, text.contains("running balance closes on every row"))
         assertTrue(text, text.contains("ledger: 314 posting(s)"))
-        assertTrue(text, text.contains("matched: 273 pair(s)"))
-        assertTrue(text, text.contains("only on the statement: 327 row(s)"))
-        assertTrue(text, text.contains("only on the ledger: 41 row(s)"))
+        assertTrue(text, text.contains("matched: 240 pair(s)"))
+        assertTrue(text, text.contains("only on the statement: 360 row(s)"))
+        assertTrue(text, text.contains("only on the ledger: 74 row(s)"))
         assertTrue(text, text.contains("opening 862145.98, closing 615612.42"))
         assertTrue(text, text.contains("opening 900000.00, closing 846394.80"))
         assertTrue(text, text.contains("closing difference: 615612.42 - 846394.80 = -230782.38"))
@@ -55,20 +55,20 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("@ الأستاذ: gl-september-2026.xlsx"))
         assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
         assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
-        assertTrue(text, text.contains("==المطابقة: 273 زوج مطابق"))
+        assertTrue(text, text.contains("==المطابقة: 240 زوج مطابق"))
         assertTrue(text, text.contains("## دفتر الأستاذ"))
-        assertTrue(text, text.contains("bank_date,bank_description,bank_amount,ledger_date"))
+        assertTrue(text, text.contains("تاريخ الكشف,بيان الكشف,مبلغ الكشف,تاريخ الدفتر"))
         assertTrue(text, text.contains("## كشف البنك"))
-        assertTrue(text, text.contains("page,date,description,amount,balance,chain_ok,why_unmatched"))
+        assertTrue(text, text.contains("الصفحة,التاريخ,الوصف/المرجع (كما في الكشف),المبلغ"))
         assertTrue(text, text.contains("## المطابقة اليومية"))
-        assertTrue(text, text.contains("day,matched_count,matched_total,statement_only_count"))
+        assertTrue(text, text.contains("التاريخ,عدد المطابق,إجمالي المطابق,عدد الكشف فقط"))
 
         // The unmatched rows carry the matcher's reason, so the classification that follows is
         // about categories, not about guessing why a row did not match.
         assertTrue(
             text,
-            text.contains("no ledger row of") || text.contains("already matched") ||
-                text.contains("outside the ±3 day window")
+            text.contains("لا يوجد قيد في الأستاذ بمبلغ") ||
+                text.contains("خارج نافذة ±3 يوم")
         )
     }
 

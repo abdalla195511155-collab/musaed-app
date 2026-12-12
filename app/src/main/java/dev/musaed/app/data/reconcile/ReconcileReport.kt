@@ -183,8 +183,8 @@ object ReconcileReport {
 
         // 2. The pairs themselves, one row per pair.
         blocks += "## دفتر الأستاذ\n" +
-            "bank_date,bank_description,bank_amount,ledger_date,ledger_description,ledger_debit," +
-            "ledger_credit,days_apart\n" +
+            "تاريخ الكشف,بيان الكشف,مبلغ الكشف,تاريخ الدفتر,بيان الدفتر,مدين (قبض)," +
+            "دائن (دفع),فرق التاريخ (يوم)\n" +
             result.pairs.joinToString("\n") { pair ->
                 row(
                     pair.bank.date,
@@ -202,7 +202,10 @@ object ReconcileReport {
         //    balance follows from the row above it: the check that says the rows were read right.
         val extract = StringBuilder()
         extract.append("## كشف البنك\n")
-        extract.append("page,date,description,amount,balance,chain_ok,why_unmatched\n")
+        extract.append(
+            "الصفحة,التاريخ,الوصف/المرجع (كما في الكشف),المبلغ,الرصيد بالكشف,فحص تسلسل " +
+                "الرصيد,سبب عدم المطابقة\n"
+        )
         val reasons = result.bankOnly.associate { it.row.index to it.reason }
         val matchedBank = result.pairs.map { it.bank.index }.toHashSet()
         statement.rows.forEachIndexed { position, item ->
@@ -210,9 +213,9 @@ object ReconcileReport {
             val chain = if (newer == null) {
                 ""
             } else if (Money.cents(newer.balance - newer.amount) == Money.cents(item.balance)) {
-                "yes"
+                "نعم"
             } else {
-                "no"
+                "لا"
             }
             extract.append(
                 row(
@@ -234,8 +237,8 @@ object ReconcileReport {
         ledger.rows.forEach { days += it.date }
         val daily = StringBuilder()
         daily.append("## المطابقة اليومية\n")
-        daily.append("day,matched_count,matched_total,statement_only_count,statement_only_total,")
-            .append("ledger_only_count,ledger_only_total\n")
+        daily.append("التاريخ,عدد المطابق,إجمالي المطابق,عدد الكشف فقط,إجمالي الكشف فقط,")
+            .append("عدد الدفتر فقط,إجمالي الدفتر فقط\n")
         days.sorted().forEach { day ->
             val pairsToday = result.pairs.filter { it.bank.date == day }
             val bankOnlyToday = result.bankOnly.filter { it.row.date == day }
@@ -266,7 +269,7 @@ object ReconcileReport {
         return out.toString()
     }
 
-    private fun show(value: Double?): String = if (value == null) "not stated" else Money.format(value)
+    private fun show(value: Double?): String = if (value == null) "غير مذكور" else Money.format(value)
 
     /** One CSV row, quoted where a field would otherwise break the row apart. */
     private fun row(vararg fields: String): String = fields.joinToString(",") { field ->

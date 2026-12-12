@@ -119,7 +119,7 @@ object Reconciler {
         return Reconciliation(window, pairs, bankOnly, ledgerOnly, statement, ledger)
     }
 
-    private fun direction(signed: Double): String = if (signed > 0) "money in" else "money out"
+    private fun direction(signed: Double): String = if (signed > 0) "داخل" else "خارج"
 
     private fun bankReason(
         row: StatementRow,
@@ -135,26 +135,26 @@ object Reconciler {
                 val nearest = opposite.minByOrNull {
                     Dates.daysBetween(it.date, row.date) ?: Int.MAX_VALUE
                 }!!
-                return "the ledger has ${Money.format(Math.abs(nearest.signed))} on " +
-                    "${Dates.printed(nearest.date)} but as ${direction(nearest.signed)}, and this " +
-                    "statement row is ${direction(row.amount)}"
+                return "في الأستاذ ${Money.format(Math.abs(nearest.signed))} بتاريخ " +
+                    "${Dates.printed(nearest.date)} لكن باتجاه ${direction(nearest.signed)}، وحركة " +
+                    "الكشف ${direction(row.amount)}"
             }
-            return "no ledger row of ${Money.format(row.amount)} anywhere in the period"
+            return "لا يوجد قيد في الأستاذ بمبلغ ${Money.format(row.amount)} في الفترة"
         }
         val inside = same.filter { (Dates.daysBetween(it.date, row.date) ?: Int.MAX_VALUE) <= window }
         if (inside.isNotEmpty()) {
             val free = inside.count { it.index !in usedLedger }
             return if (free == 0) {
-                "${inside.size} ledger row(s) with this amount fall inside ±$window day(s) and every " +
-                    "one of them is already matched to another statement row"
+                "${inside.size} قيد في الأستاذ بهذا المبلغ داخل ±$window يوم وكلها مطابقة " +
+                    "لحركات أخرى في الكشف"
             } else {
-                "${inside.size} ledger row(s) with this amount fall inside ±$window day(s)"
+                "${inside.size} قيد في الأستاذ بهذا المبلغ داخل ±$window يوم"
             }
         }
         val nearest = same.minByOrNull { Dates.daysBetween(it.date, row.date) ?: Int.MAX_VALUE }!!
         val gap = Dates.daysBetween(nearest.date, row.date) ?: 0
-        return "the nearest ledger row with this amount is $gap day(s) away " +
-            "(${Dates.printed(nearest.date)}), outside the ±$window day window"
+        return "أقرب قيد في الأستاذ بهذا المبلغ يبعد $gap يوم " +
+            "(${Dates.printed(nearest.date)})، خارج نافذة ±$window يوم"
     }
 
     private fun ledgerReason(
@@ -171,25 +171,25 @@ object Reconciler {
                 val nearest = opposite.minByOrNull {
                     Dates.daysBetween(it.date, row.date) ?: Int.MAX_VALUE
                 }!!
-                return "the statement has ${Money.format(Math.abs(nearest.amount))} on " +
-                    "${Dates.printed(nearest.date)} but as ${direction(nearest.amount)}, and this " +
-                    "ledger row is ${direction(row.signed)}"
+                return "في الكشف ${Money.format(Math.abs(nearest.amount))} بتاريخ " +
+                    "${Dates.printed(nearest.date)} لكن باتجاه ${direction(nearest.amount)}، وهذا " +
+                    "القيد ${direction(row.signed)}"
             }
-            return "no statement row of ${Money.format(row.signed)} anywhere in the period"
+            return "لا توجد حركة في الكشف بمبلغ ${Money.format(row.signed)} في الفترة"
         }
         val inside = same.filter { (Dates.daysBetween(it.date, row.date) ?: Int.MAX_VALUE) <= window }
         if (inside.isNotEmpty()) {
             val free = inside.count { it.index !in usedBank }
             return if (free == 0) {
-                "${inside.size} statement row(s) with this amount fall inside ±$window day(s) and " +
-                    "every one of them is already matched to another ledger row"
+                "${inside.size} حركة في الكشف بهذا المبلغ داخل ±$window يوم وكلها مطابقة " +
+                    "لقيود أخرى في الأستاذ"
             } else {
-                "${inside.size} statement row(s) with this amount fall inside ±$window day(s)"
+                "${inside.size} حركة في الكشف بهذا المبلغ داخل ±$window يوم"
             }
         }
         val nearest = same.minByOrNull { Dates.daysBetween(it.date, row.date) ?: Int.MAX_VALUE }!!
         val gap = Dates.daysBetween(nearest.date, row.date) ?: 0
-        return "the nearest statement row with this amount is $gap day(s) away " +
-            "(${Dates.printed(nearest.date)}), outside the ±$window day window"
+        return "أقرب حركة في الكشف بهذا المبلغ تبعد $gap يوم " +
+            "(${Dates.printed(nearest.date)})، خارج نافذة ±$window يوم"
     }
 }

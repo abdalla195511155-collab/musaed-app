@@ -80,8 +80,8 @@ class ReconcilerTest {
         assertEquals(1, tight.bankOnly.size)
         assertTrue(
             "the reason has to say the date was the problem, got: ${tight.bankOnly[0].reason}",
-            tight.bankOnly[0].reason.contains("3 day(s) away") &&
-                tight.bankOnly[0].reason.contains("outside the ±2 day window")
+            tight.bankOnly[0].reason.contains("يبعد 3 يوم") &&
+                tight.bankOnly[0].reason.contains("خارج نافذة ±2 يوم")
         )
     }
 
@@ -97,9 +97,9 @@ class ReconcilerTest {
         assertEquals(1, result.bankOnly.size)
         assertTrue(
             "got: ${result.bankOnly[0].reason}",
-            result.bankOnly[0].reason.contains("as money in")
+            result.bankOnly[0].reason.contains("باتجاه داخل")
         )
-        assertTrue(result.ledgerOnly[0].reason.contains("as money out"))
+        assertTrue(result.ledgerOnly[0].reason.contains("باتجاه خارج"))
     }
 
     @Test
