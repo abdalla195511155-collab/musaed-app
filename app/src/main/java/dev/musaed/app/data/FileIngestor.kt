@@ -3,6 +3,7 @@ package dev.musaed.app.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import dev.musaed.app.data.scale.Limits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -24,7 +25,7 @@ class FileIngestor(
      * Ingests bytes that are already reachable. [open] is called once and may return null; a
      * stream that dies halfway is caught here rather than in the screen.
      */
-    fun ingest(originalName: String, maxBytes: Long = 0L, open: () -> InputStream?): FileRecord {
+    fun ingest(originalName: String, maxBytes: Long = Limits.INTAKE_BYTES, open: () -> InputStream?): FileRecord {
         val name = originalName.trim().ifBlank { "ملف بدون اسم" }
 
         val stream = runCatching { open() }.getOrNull()
@@ -37,8 +38,8 @@ class FileIngestor(
         } catch (tooLarge: FileTooLarge) {
             return failed(
                 name,
-                "الملف أكبر من ${humanSize(tooLarge.limit)}، فمش هيتخزن هنا. صغّره أو ابعت الجزء " +
-                    "اللي محتاجه."
+                "الملف أكبر من ${humanSize(tooLarge.limit)}، فمش هيتخزن هنا. الحد ده عشان مساحة " +
+                    "الموبايل: الملف بياخد مكانه على القرص. صغّره أو ابعت الجزء اللي محتاجه."
             )
         } catch (error: Throwable) {
             return failed(name, "مقدرتش أقرا الملف كامل. يمكن النقل اتقطع في النص.")
@@ -66,7 +67,7 @@ class FileIngestor(
     }
 
     /** The same path for a content URI the picker handed over. */
-    fun ingest(context: Context, uri: Uri, maxBytes: Long = 0L): FileRecord {
+    fun ingest(context: Context, uri: Uri, maxBytes: Long = Limits.INTAKE_BYTES): FileRecord {
         val resolver = context.contentResolver
         var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
         runCatching {
@@ -83,7 +84,7 @@ class FileIngestor(
     }
 
     /** Many files at once, in the order they were picked, each one independent of the rest. */
-    suspend fun ingestAll(context: Context, uris: List<Uri>, maxBytes: Long = 0L): List<FileRecord> =
+    suspend fun ingestAll(context: Context, uris: List<Uri>, maxBytes: Long = Limits.INTAKE_BYTES): List<FileRecord> =
         withContext(Dispatchers.IO) { uris.map { uri -> ingest(context, uri, maxBytes) } }
 
     private fun failed(

@@ -141,7 +141,13 @@ object AttachmentReader {
         )
 
         if (bytes.size > MAX_DOC_BYTES) {
-            return unreadable("larger than ${humanSize(MAX_DOC_BYTES)}, not opened")
+            // Not a refusal to keep the file: it is already stored, and the tools read it from
+            // disk. This only says it is too big to travel as text inside a request.
+            return unreadable(
+                "larger than ${humanSize(MAX_DOC_BYTES)}, so it is not sent as text in the message. " +
+                    "The tools still read it: ask for profile_file first, then read_rows or " +
+                    "query_rows for the part you need."
+            )
         }
 
         return when {
