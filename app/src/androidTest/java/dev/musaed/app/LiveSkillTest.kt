@@ -115,6 +115,19 @@ abstract class LiveSkillTest : AppUiTest() {
         }.onFailure { error ->
             throughPicker = false
             step("the system picker refused: " + (error.message ?: "").take(200))
+            // The app writes its last crash to files/last-crash.txt before the process dies. If the
+            // activity went away while the picker was open, that file is the only thing that will
+            // say why - the test can only see that there is no Compose tree any more.
+            runCatching {
+                val crash = File(app.filesDir, "last-crash.txt")
+                val target = File(app.filesDir, "exports").apply { mkdirs() }
+                if (crash.exists()) {
+                    crash.copyTo(File(target, "last-crash-$skill.txt"), overwrite = true)
+                    step("a crash report was left by the app: " + crash.length() + " bytes")
+                } else {
+                    step("the app left no crash report")
+                }
+            }
         }
         step("attachment path: " + if (throughPicker) "the system picker" else "the app's own ingest path")
 
