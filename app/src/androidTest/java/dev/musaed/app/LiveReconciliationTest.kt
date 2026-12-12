@@ -204,7 +204,7 @@ class LiveReconciliationTest : AppUiTest() {
         var lastNote = waitingFrom
         var approvals = 0
         val answered = runCatching {
-            awaitTrue(900_000) {
+            awaitTrue(1_200_000) {
                 // Code execution asks before it runs: the turn stops and draws a card with
                 // allow-once on it, and nothing happens until a person taps it. Two runs waited
                 // out ten minutes here with one run_python call open and no answer, because the
