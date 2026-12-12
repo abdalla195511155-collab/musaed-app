@@ -42,7 +42,11 @@ data class PluginSkill(
     /** Claude's `argument-hint`: what to type after the skill's name. */
     val argumentHint: String = "",
     /** `disable-model-invocation: true`: the model may not reach for this one by itself. */
-    val modelInvocable: Boolean = true
+    val modelInvocable: Boolean = true,
+    /** Claude's `model`: the skill runs on this model rather than the conversation's. */
+    val model: String = "",
+    /** Claude's `allowed-tools`: the tools the skill may use while it runs. */
+    val allowedTools: List<String> = emptyList()
 )
 
 /** An MCP server a plugin pre-configures. An empty url means declared but not configured. */
@@ -276,7 +280,12 @@ object ClaudePluginReader {
             whenToUse = meta["when_to_use"] ?: meta["when-to-use"].orEmpty(),
             argumentHint = meta["argument-hint"] ?: meta["argument_hint"].orEmpty(),
             modelInvocable = !(meta["disable-model-invocation"] ?: meta["disable_model_invocation"])
-                .orEmpty().trim().equals("true", ignoreCase = true)
+                .orEmpty().trim().equals("true", ignoreCase = true),
+            model = (meta["model"] ?: "").trim(),
+            allowedTools = (meta["allowed-tools"] ?: meta["allowed_tools"]).orEmpty()
+                .split(',')
+                .map { it.trim().trim('[', ']', '"', '\'') }
+                .filter { it.isNotEmpty() }
         )
     }
 

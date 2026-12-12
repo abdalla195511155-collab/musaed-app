@@ -56,7 +56,9 @@ class OpenAiClient {
         key: ApiKey,
         systemPrompt: String,
         messages: List<ChatMessage>,
-        tools: Map<String, List<McpTool>> = emptyMap()
+        tools: Map<String, List<McpTool>> = emptyMap(),
+        /** A skill's own model, when it named one: it overrides the key's model for this turn. */
+        model: String? = null
     ): Flow<StreamEvent> = flow {
         val history = messages.filter {
             it.role != ChatMessage.Role.SYSTEM &&
@@ -64,8 +66,8 @@ class OpenAiClient {
         }
 
         val body: JsonObject = when (key.provider) {
-            Provider.OPENAI -> WireBody.openAi(key.model, systemPrompt, history, tools)
-            Provider.ANTHROPIC -> WireBody.anthropic(key.model, systemPrompt, history, tools)
+            Provider.OPENAI -> WireBody.openAi(model ?: key.model, systemPrompt, history, tools)
+            Provider.ANTHROPIC -> WireBody.anthropic(model ?: key.model, systemPrompt, history, tools)
         }
         val request = request(key, body.toString())
 

@@ -9,6 +9,7 @@ import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionSkills
+import dev.musaed.app.data.extensions.SkillPolicy
 import dev.musaed.app.data.python.CodeRunner
 import dev.musaed.app.data.python.PythonRuntime
 import dev.musaed.app.data.python.PythonTool
@@ -508,6 +509,21 @@ class ChatRepository(
                 settings.settings.value.toolPolicies
             )
 
+        // A skill can name its own model and the tools it is allowed to use. Its word is the
+        // narrowest one that applies to this turn, and an empty list means "no restriction", which
+        // is Claude's default - not "no tools at all".
+        val policy = skillPolicy(_selected.value)
+        val offeredTools = policy?.allowedTools?.takeIf { it.isNotEmpty() }?.let { allowed ->
+            val wanted = allowed.map { it.trim().lowercase() }.toSet()
+            tools.mapValues { (server, list) ->
+                list.filter { tool ->
+                    tool.name.lowercase() in wanted ||
+                        ToolBridge.qualified(server, tool.name).lowercase() in wanted
+                }
+            }.filterValues { it.isNotEmpty() }
+        } ?: tools
+        val modelOverride = policy?.model?.takeIf { it.isNotBlank() }
+
         var lastError: String? = null
         // Every key that failed this turn, so the final line can say which were tried and why.
         val attempts = mutableListOf<Pair<String, String>>()
@@ -556,7 +572,13 @@ class ChatRepository(
                                 current.copy(content = current.content + text, servedBy = key.label)
                             }
                         }
-                        client.stream(key, systemPrompt, history, if (closing) emptyMap() else tools).collect { event ->
+                        client.stream(
+                            key,
+                            systemPrompt,
+                            history,
+                            if (closing) emptyMap() else offeredTools,
+                            modelOverride
+                        ).collect { event ->
                             when (event) {
                                 is StreamEvent.Delta -> {
                                     textFromThisKey += event.text.length
@@ -1106,6 +1128,17 @@ class ChatRepository(
         }
         pluginSkills.resolve(token)?.let { return it }
         return null
+    }
+
+    /** The model and tool limits of the skill in play, when it is an imported plugin's skill. */
+    private fun skillPolicy(skill: SelectedSkill?): SkillPolicy? {
+        if (skill == null) return null
+        if (!skill.id.startsWith(SkillSelection.PLUGIN + ":")) return null
+        val rest = skill.id.removePrefix(SkillSelection.PLUGIN + ":")
+        val recordId = rest.substringBefore(':')
+        val entryPath = rest.substringAfter(':', "")
+        if (recordId.isBlank() || entryPath.isBlank()) return null
+        return pluginSkills.policy(recordId, entryPath)
     }
 
     private fun orderedKeys(): List<ApiKey> {
