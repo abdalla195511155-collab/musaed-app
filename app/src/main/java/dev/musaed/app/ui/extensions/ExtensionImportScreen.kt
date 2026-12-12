@@ -318,6 +318,8 @@ fun ReviewContent(
                     InfoLine("المصدر", "github.com/${plan.source.display()}")
                     InfoLine("الـ commit", plan.shortCommit)
                     if (plan.license.isNotBlank()) InfoLine("الترخيص", plan.license)
+                    if (plan.homepage.isNotBlank()) InfoLine("الصفحة", plan.homepage)
+                    if (plan.keywords.isNotEmpty()) InfoLine("كلمات", plan.keywords.joinToString("، "))
                     if (plan.reason.isNotBlank()) {
                         Text(
                             plan.reason,

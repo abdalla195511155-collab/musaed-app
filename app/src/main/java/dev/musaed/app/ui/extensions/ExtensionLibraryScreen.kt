@@ -275,6 +275,8 @@ private fun ExtensionDetail(
                     if (record.sourcePath.isNotBlank()) InfoLine("المسار", record.sourcePath)
                     if (record.ref.isNotBlank()) InfoLine("الفرع", record.ref)
                     InfoLine("الـ commit", record.commit.take(12))
+                    if (record.homepage.isNotBlank()) InfoLine("الصفحة", record.homepage)
+                    if (record.keywords.isNotEmpty()) InfoLine("كلمات", record.keywords.joinToString("، "))
                     InfoLine("الأذونات", record.permissions.size.toString())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
