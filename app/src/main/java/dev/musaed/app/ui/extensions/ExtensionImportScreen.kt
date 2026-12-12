@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TrustPolicy
 import dev.musaed.app.data.extensions.notImportedLines
+import dev.musaed.app.data.extensions.dependencyLines
 import dev.musaed.app.data.extensions.userConfigLines
 import dev.musaed.app.data.extensions.shownName
 import kotlinx.coroutines.launch
@@ -83,6 +85,7 @@ fun ExtensionImportScreen(
     var diff by remember { mutableStateOf<InstallDiff?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var installed by remember { mutableStateOf<InstallRecord?>(null) }
+    val installedNames = store.records.collectAsState().value.map { it.name }.toSet()
     var declined by remember { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
 
@@ -251,6 +254,7 @@ fun ExtensionImportScreen(
                     plan = current,
                     diff = diff,
                     declined = declined,
+                    installedNames = installedNames,
                     onTogglePermission = { cap ->
                         declined = if (cap in declined) declined - cap else declined + cap
                     },
@@ -278,7 +282,9 @@ fun ReviewContent(
     onTogglePermission: (String) -> Unit,
     onInstall: () -> Unit,
     onCancel: () -> Unit,
-    onPickPlugin: (String) -> Unit = {}
+    onPickPlugin: (String) -> Unit = {},
+    /** The components already installed here, so a dependency can be said to be present. */
+    installedNames: Set<String> = emptySet()
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -436,6 +442,15 @@ fun ReviewContent(
                     InfoLine("الأذونات", plan.permissions.size.toString())
                     // Said before the install, not after it: these files are read and kept, but
                     // they do not run here, and a review that stayed quiet would promise them.
+                    // A plugin whose dependency is missing does not work, so the review says so
+                    // here rather than letting the first failed run be the introduction.
+                    for (line in plan.dependencyLines(installedNames)) {
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     for (line in plan.userConfigLines()) {
                         Text(
                             line,
