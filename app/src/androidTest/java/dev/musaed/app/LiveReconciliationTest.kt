@@ -100,17 +100,26 @@ class LiveReconciliationTest : AppUiTest() {
         drawer("استيراد من GitHub")
         waitForText("github.com/owner/repo")
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
-        step("scan the repository")
-        tap("افحص")
-        // The scan reaches github.com, so it can be slow or refused; either way the answer is on
-        // screen within two minutes, and waiting longer only turns a failure into a timeout.
-        // Either the review screen arrives or GitHub says it is out of budget, and the second one
-        // is a real state the app has to name, so the test stops on it instead of waiting it out.
-        awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+        // The scan reaches github.com from a shared runner, so it can be slow, refused, or hang
+        // with nothing on screen: one run sat here for two minutes with no review screen and no
+        // refusal, which is a lost request rather than an answer. Ask again once before giving up.
+        var scanned = false
+        for (attempt in 1..2) {
+            step("scan the repository: attempt $attempt")
+            tap("افحص")
+            scanned = runCatching {
+                awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+            }.isSuccess
+            step(
+                "scan attempt $attempt finished=" + scanned +
+                    ", refused=" + hasText("GitHub رفض الطلب")
+            )
+            if (scanned) break
+        }
         assertTrue(
-            "the scan did not reach the review screen; the app says: " +
+            "the scan did not reach the review screen in two attempts; the app says: " +
                 (if (hasText("GitHub رفض الطلب")) "GitHub refused the request (rate limit)" else "nothing"),
-            hasText("تثبيت")
+            scanned && hasText("تثبيت")
         )
         step("review screen is up")
         // The install button sits at the end of the review list, under the skills, the connectors
