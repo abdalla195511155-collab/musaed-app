@@ -96,7 +96,6 @@ jobs:
       # An upload is never worth failing a run that already proved something: the store can be full,
       # and a red build for that reason says nothing about the code.
       - name: Upload debug APK
-        continue-on-error: true
         # Always: the APK is also how the app's size is measured, and a red unit test should not
         # hide the artifact that says how much Python added to it. The job still fails, so nothing
         # is green because of this.
