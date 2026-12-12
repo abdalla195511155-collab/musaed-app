@@ -56,7 +56,7 @@ class AddOnDescriptionBidiTest {
         assertEquals(
             "the paragraph direction comes from the content, not the RTL screen",
             TextDirection.Ltr,
-            l.layoutInput.textDirection
+            l.layoutInput.style.textDirection
         )
 
         val periodIndex = description.length - 1
