@@ -374,6 +374,16 @@ class ExtensionInstaller(
             warnings += "الموصّلات بتتسجل مع البلجن، وبتتفعّل من شاشة الكونكتورز زي أي كونكتور."
         }
 
+        // What the plugin brings and this app does not run. Counted from the files it actually
+        // has, and named on the review before anything is written.
+        val notImported = listOf(NotImported.COMMANDS, NotImported.AGENTS, NotImported.HOOKS)
+            .mapNotNull { kind ->
+                val hits = scan.files
+                    .map { it.path }
+                    .filter { path -> path.split('/').any { it.equals(kind, ignoreCase = true) } }
+                if (hits.isEmpty()) null else NotImported(kind, hits.size, hits.first())
+            }
+
         val plan = basePlan(source, commit, detection, planned).copy(
             name = plugin.name,
             description = plugin.description,
@@ -382,7 +392,8 @@ class ExtensionInstaller(
             license = plugin.license,
             permissions = permissions,
             skills = refined,
-            connectors = connectors
+            connectors = connectors,
+            notImported = notImported
         )
         return plan
     }
