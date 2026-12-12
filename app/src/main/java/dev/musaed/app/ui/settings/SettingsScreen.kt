@@ -6,6 +6,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,7 +81,10 @@ private val presets = listOf(
     Preset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", Provider.OPENAI),
     Preset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", Provider.OPENAI),
     Preset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", Provider.OPENAI),
-    Preset("Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", Provider.ANTHROPIC)
+    Preset("Anthropic", "https://api.anthropic.com", "claude-sonnet-4-5", Provider.ANTHROPIC),
+    // NVIDIA's OpenAI-compatible endpoint. The base URL and the model id are the pair the app's
+    // own live reconciliation runs answer through, so they are known to work, not remembered.
+    Preset("NVIDIA", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-lightning-30b-a3b", Provider.OPENAI)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -554,8 +559,9 @@ private fun KeyCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun KeyEditorDialog(
+internal fun KeyEditorDialog(
     initial: ApiKey,
     isNew: Boolean,
     onDismiss: () -> Unit,
@@ -572,10 +578,13 @@ private fun KeyEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(),
         title = { Text(if (isNew) "ضيف مفتاح API" else "تعديل المفتاح") },
         text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                // FlowRow, not Row: a Row of five chips cannot wrap, so it made the whole dialog
+                // wider than the screen and clipped the title, the fields and the buttons with it.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     presets.forEach { preset ->
                         FilterChip(
                             selected = baseUrl == preset.baseUrl,
@@ -588,9 +597,22 @@ private fun KeyEditorDialog(
                             label = { Text(preset.label, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
+                    // Any provider that is not on the list is one tap away instead of something
+                    // to discover: it clears the two fields the presets fill and leaves the form.
+                    FilterChip(
+                        selected = presets.none { it.baseUrl == baseUrl },
+                        onClick = {
+                            baseUrl = ""
+                            model = ""
+                        },
+                        label = { Text("مزوّد تاني", style = MaterialTheme.typography.labelSmall) }
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         "البروتوكول:",
                         style = MaterialTheme.typography.labelSmall,
