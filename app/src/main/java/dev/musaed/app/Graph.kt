@@ -44,7 +44,7 @@ object Graph {
             records = { extensions.records.value },
             readFile = { record, path -> extensions.readInstalledFile(record, path) },
             // What the user has actually set up, so a plugin's `~~category` can be answered.
-            connected = { mcp.servers().map { it.name } }
+            connected = { mcp.servers().map { server -> server.name }.toSet() }
         )
     }
     val skills: SkillsRepository by lazy { SkillsRepository(app(), extensionSkills) }
