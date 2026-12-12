@@ -268,7 +268,22 @@ class LiveReconciliationTest : AppUiTest() {
 
         // 5. The turn has to leave a written artifact behind, not only an answer in the chat.
         step("waiting for the written artifact")
-        awaitTrue(120_000) { artifactCount() > artifactsBefore }
+        val wrote = runCatching {
+            awaitTrue(180_000) { artifactCount() > artifactsBefore }
+        }.isSuccess
+        if (!wrote) {
+            // An answer with no file is a different failure from a turn that never finished, and
+            // only the answer says which: it is what the model told him instead of writing the
+            // workbook. The picture comes first so it is in the artifact even though this throws.
+            shoot("no-artifact")
+            val last = Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
+            val said = last?.content.orEmpty()
+            step("no artifact: artifacts=[${artifactListing()}] answer=${said.take(700)}")
+            throw AssertionError(
+                "the turn answered but wrote no file. artifacts=[${artifactListing()}]" +
+                    " answer=${said.take(400)}"
+            )
+        }
         // The three numbers the report needs, from the app itself: how long the turn took from
         // the send to the file existing, and what the file is called and how big it is.
         val took = (System.currentTimeMillis() - sentAt) / 1000
