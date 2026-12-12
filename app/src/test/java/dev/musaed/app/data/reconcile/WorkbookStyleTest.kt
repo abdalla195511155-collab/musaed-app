@@ -28,7 +28,8 @@ class WorkbookStyleTest {
         val block = spec.substringAfter("\"$sheet\": {", "")
         assertTrue("the spec has a block for $sheet", block.isNotEmpty())
         val widths = block.substringAfter("\"widths\": {", "").substringBefore("}")
-        return Regex("\"([A-Z]+)\": \\[([0-9.]+),")
+        // json.dumps writes each list item on its own line, so the number is not on the key's line.
+        return Regex("\"([A-Z]+)\": \\[\\s*([0-9.]+),")
             .findAll(widths)
             .map { it.groupValues[2].toDouble() }
             .toList()
