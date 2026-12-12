@@ -30,7 +30,8 @@ object ConnectorPlaceholders {
             if (category.isEmpty()) continue
             val servers = cells[2]
                 .split(',', '،')
-                .map { it.replace("*", "").trim().lowercase() }
+                // Markdown footnotes: `Snowflake\*` is Snowflake.
+                .map { it.replace("\\", "").replace("*", "").trim().lowercase() }
                 .filter { it.isNotEmpty() && it.first().isLetter() }
             if (category !in out) out[category] = servers
         }

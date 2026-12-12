@@ -25,7 +25,13 @@ class ExtensionSkills(
      */
     private fun withConnectors(record: InstallRecord, text: String): String {
         if (!text.contains("~~")) return text
-        val doc = listOf("CONNECTORS.md", record.sourcePath.trim('/') + "/CONNECTORS.md")
+        // The installed copy keeps the component's own folder in the path, and older installs did
+        // not, so both layouts are tried before the note is dropped.
+        val doc = listOf(
+            "CONNECTORS.md",
+            record.name.trim('/') + "/CONNECTORS.md",
+            record.sourcePath.trim('/') + "/CONNECTORS.md"
+        )
             .filter { it.isNotBlank() }
             .firstNotNullOfOrNull { readFile(record, it) }
         val footer = ConnectorPlaceholders.footer(
@@ -142,7 +148,7 @@ class ExtensionSkills(
         val candidates = listOf(rest, record.sourcePath.trim('/') + "/" + rest, clean)
         for (candidate in candidates) {
             if (candidate.isBlank()) continue
-            readFile(record, candidate)?.let { return withConnectors(record, it) }
+            readFile(record, candidate)?.let { return it }
         }
         return null
     }
