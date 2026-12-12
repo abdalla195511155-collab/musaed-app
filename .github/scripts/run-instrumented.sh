@@ -66,6 +66,15 @@ adb shell settings put global transition_animation_scale 0 || true
 adb shell settings put global animator_animation_scale 0 || true
 echo "animation scales: $(adb shell settings get global window_animation_scale | tr -d '\r') $(adb shell settings get global transition_animation_scale | tr -d '\r') $(adb shell settings get global animator_animation_scale | tr -d '\r')"
 
+# The app is deliberately left installed after a run so its files can be pulled, and the AVD is
+# cached, so a run can restore an emulator still carrying a build signed by a different runner's
+# debug key. The install then dies with INSTALL_FAILED_UPDATE_INCOMPATIBLE and not one test runs,
+# which reads like a suite failure and is not one. Remove the stale copy first, and say so.
+if adb shell pm list packages 2>/dev/null | tr -d '\r' | grep -qx "package:dev.musaed.app"; then
+  adb uninstall dev.musaed.app >/dev/null 2>&1 && echo "removed the copy left by an earlier run"
+fi
+adb uninstall dev.musaed.app.test >/dev/null 2>&1 || true
+
 # Install once, compile the dex on the device, then run: the same APK, already ahead of ART.
 ./gradlew installDebug installDebugAndroidTest --no-daemon --offline >/dev/null 2>&1 || \
   ./gradlew installDebug installDebugAndroidTest --no-daemon
@@ -130,8 +139,12 @@ fi
 # Pictures of what the tests saw, when this shard ran the tour, and whatever the live turn wrote.
 # Say what came back: a pull that quietly failed left a failed tour and a failed live run with no
 # picture at all, and a picture is worth most exactly then.
+# On API 30 the shell cannot read another app's external files ("Permission denied"), so a plain
+# adb pull came back empty on every run that did write the file. run-as reads them as the app.
 for dir in screenshots exports; do
-  adb pull "/sdcard/Android/data/dev.musaed.app/files/$dir" "./$dir" 2>&1 | tail -2 || true
+  mkdir -p "./$dir"
+  adb exec-out run-as dev.musaed.app tar -cf - -C "/sdcard/Android/data/dev.musaed.app/files" "$dir" 2>/dev/null \
+    | tar -xf - -C . 2>/dev/null || true
   echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
 done
 # Whatever the test framework itself photographed, on a failed test.
