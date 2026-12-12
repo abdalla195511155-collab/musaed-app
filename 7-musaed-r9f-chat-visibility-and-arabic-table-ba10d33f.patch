@@ -1,0 +1,230 @@
+From dbcc675e2e6222373fd58f15eb786cbcc379013d Mon Sep 17 00:00:00 2001
+From: Musaed Agent <agent@musaed.app>
+Date: Sat, 12 Dec 2026 23:39:09 +0300
+Subject: [PATCH] Show readable tool steps and verify the Arabic reconciliation
+ table on Android
+
+---
+ .../dev/musaed/app/FinanceChatFlowTest.kt     | 55 ++++++++++++++++++-
+ .../dev/musaed/app/ui/chat/ChatHomeScreen.kt  | 52 +++++++++++++-----
+ .../dev/musaed/app/ChatArtifactCardTest.kt    | 10 ++++
+ 3 files changed, 102 insertions(+), 15 deletions(-)
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+index e4d3a7f..949bb0c 100644
+--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+@@ -1,7 +1,12 @@
+ package dev.musaed.app
+ 
+ import android.util.Base64
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.isDisplayed
+ import androidx.compose.ui.test.onAllNodesWithContentDescription
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performScrollToIndex
+ import androidx.test.core.app.ActivityScenario
+ import androidx.test.platform.app.InstrumentationRegistry
+ import androidx.test.uiautomator.By
+@@ -156,7 +161,18 @@ class FinanceChatFlowTest : AppUiTest() {
+         val args = """{"bank_file":"sep.pdf","ledger_file":"gl.xlsx","date_window_days":3}"""
+         val callId = "finance-flow-receipt"
+         provider.enqueue(sse("""{"tool_calls":[{"index":0,"id":"$callId","function":{"name":"musaed__reconcile_files","arguments":${JsonPrimitive(args)}}}]}"""))
+-        provider.enqueue(sse("""{"content":"التسوية خلصت. افتح ملف التسوية من البطاقة."}"""))
++        // These figures belong to the generated fixture. The separate workbook checks below
++        // still inspect the emitted file and the real reconcile_files receipt, not this answer.
++        val tableAnswer = """
++            التسوية خلصت. افتح ملف التسوية من البطاقة.
++
++            | البيان | العدد |
++            | --- | ---: |
++            | حركات مطابقة | 240 |
++            | في البنك فقط | 360 |
++            | الإجمالي | 600 |
++        """.trimIndent()
++        provider.enqueue(sse("""{"content":${JsonPrimitive(tableAnswer)}}"""))
+ 
+         captureEvidence("00-finance-before-first-tap")
+         tapDescExact("قائمة الإضافة")
+@@ -224,6 +240,43 @@ class FinanceChatFlowTest : AppUiTest() {
+         assertTrue("Receipt name was not sent back to the model", second.contains(file.name))
+         assertFalse("A stale instruction survived", second.contains("pass them to write_file as they are"))
+ 
++        val messages = Graph.chat.messages.value
++        val toolIndex = messages.indexOfFirst { it.role == ChatMessage.Role.TOOL && it.toolCallId == callId }
++        val resultIndex = messages.indexOfLast { it.role == ChatMessage.Role.ASSISTANT && it.content == tableAnswer }
++        val callIndex = messages.indexOfFirst { message -> message.toolCalls.any { it.id == callId } }
++        assertTrue("The call, receipt and final answer must all be in the transcript",
++            callIndex >= 0 && toolIndex > callIndex && resultIndex > toolIndex)
++        val conversation = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
++        fun showMessage(messageIndex: Int) {
++            // Conversation starts with a spacer. The exact index also works with the manual clock.
++            conversation.performScrollToIndex(messageIndex + 1)
++            settle()
++        }
++        fun assertNoWireOrRawToolText() {
++            listOf("musaed__reconcile_files", "statement: 600 rows rebuilt", "ledger: 314 posting(s)",
++                "It holds the four sheets already", receipt.lineSequence().first { it.isNotBlank() }.trim())
++                .forEach { raw -> assertFalse("Chat exposed a wire name or raw tool text", hasText(raw)) }
++        }
++        val label = "مطابقة الكشف مع دفتر الأستاذ · sep.pdf + gl.xlsx"
++        showMessage(callIndex)
++        assertTrue("Assistant tool call has no readable label", hasExactText(label))
++        assertNoWireOrRawToolText()
++        showMessage(toolIndex)
++        assertTrue("Tool result has no readable label", hasExactText(label))
++        tapExact("التفاصيل")
++        assertTrue("Expanded facts need a note that the counts come from tool text",
++            hasExactText("الأرقام دي من نص نتيجة الأداة، مش من بيانات منظمة"))
++        assertNoWireOrRawToolText()
++        capture("02b-readable-tool-details")
++        tapExact("أقل")
++        showMessage(resultIndex)
++        listOf("البيان", "العدد", "حركات مطابقة", "240", "في البنك فقط", "360", "الإجمالي", "600").forEach { cell ->
++            assertTrue("Arabic result table did not display cell: $cell", compose.onNodeWithText(cell).isDisplayed())
++        }
++        assertFalse("The response showed pipe markup rather than cells", hasText("| البيان |"))
++        assertNoWireOrRawToolText()
++        capture("03b-arabic-result-table")
++
+         assertTrue("File card was not shown", scrollToExactText(file.name))
+         waitForText("فتح باستخدام")
+         capture("03-reconciliation-file-card")
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index 2806d94..44a7f3c 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -70,7 +70,6 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.LocalContext
+-import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+@@ -466,6 +465,13 @@ private fun Conversation(
+     onDeny: () -> Unit,
+     modifier: Modifier = Modifier
+ ) {
++    // A tool result is drawn from the call that produced it, so the card can say what the step
++    // was instead of quoting the tool's own text at the person.
++    val labels = remember(messages) {
++        messages.filter { it.role == ChatMessage.Role.ASSISTANT }
++            .flatMap { it.toolCalls }
++            .associate { it.id to dev.musaed.app.data.TurnSteps.label(it.name, it.argumentsJson) }
++    }
+     LazyColumn(
+         state = listState,
+         modifier = modifier
+@@ -477,6 +483,7 @@ private fun Conversation(
+         items(messages, key = { it.id }) { message ->
+             MessageRow(
+                 message = message,
++                toolLabel = message.toolCallId?.let { labels[it] }.orEmpty(),
+                 artifacts = artifacts,
+                 onSaveCode = onSaveCode,
+                 onVerify = onVerify,
+@@ -501,6 +508,8 @@ private fun Conversation(
+ @Composable
+ private fun MessageRow(
+     message: ChatMessage,
++    /** The label of the call this result answers, so the card says what happened in words. */
++    toolLabel: String,
+     artifacts: List<dev.musaed.app.data.Artifact>,
+     onSaveCode: (String, String) -> Unit,
+     onVerify: (String) -> Unit,
+@@ -564,10 +573,12 @@ private fun MessageRow(
+         }
+ 
+         ChatMessage.Role.TOOL -> Column(Modifier.fillMaxWidth()) {
+-            // One line while the turn runs, the body only when it is asked for: a tool result can
+-            // be two hundred thousand characters and the step is what the person needs here.
++            // Keep the tool body in the transcript. Chat shows the step and a few labeled facts.
+             var open by remember(message.id) { mutableStateOf(false) }
+-            val more = ChatToolSummary.hasDetail(message.content)
++            val facts = remember(message.id, message.content) {
++                dev.musaed.app.data.TurnSteps.factsOf(message.content, ok = message.error == null)
++            }
++            val more = facts.isNotEmpty()
+             Surface(
+                 color = MaterialTheme.colorScheme.surfaceVariant,
+                 shape = RoundedCornerShape(12.dp),
+@@ -587,7 +598,7 @@ private fun MessageRow(
+                         )
+                         Spacer(Modifier.width(6.dp))
+                         Text(
+-                            text = ChatToolSummary.line(message.content),
++                            text = toolLabel.ifBlank { "نتيجة الأداة" },
+                             style = MaterialTheme.typography.labelSmall,
+                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                             maxLines = 2,
+@@ -603,13 +614,22 @@ private fun MessageRow(
+                         }
+                     }
+                     if (open) {
+-                        Text(
+-                            text = ChatToolSummary.detail(message.content),
+-                            style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+-                            fontFamily = FontFamily.Monospace,
+-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                            modifier = Modifier.padding(top = 6.dp)
+-                        )
++                        Column(Modifier.padding(top = 6.dp)) {
++                            facts.forEach { fact ->
++                                Text(
++                                    text = "· $fact",
++                                    style = MaterialTheme.typography.labelSmall,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    maxLines = 1,
++                                    overflow = TextOverflow.Ellipsis
++                                )
++                            }
++                            Text(
++                                text = "الأرقام دي من نص نتيجة الأداة، مش من بيانات منظمة",
++                                style = MaterialTheme.typography.labelSmall,
++                                color = MaterialTheme.colorScheme.onSurfaceVariant
++                            )
++                        }
+                     }
+                 }
+             }
+@@ -627,10 +647,14 @@ private fun MessageRow(
+                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
+                             )
+                             Spacer(Modifier.width(6.dp))
++                            // The person reads a label, not a wire name: the same one the
++                            // progress panel uses, so a step means the same thing in both places.
+                             Text(
+-                                text = call.name,
++                                text = dev.musaed.app.data.TurnSteps.label(call.name, call.argumentsJson),
+                                 style = MaterialTheme.typography.labelSmall,
+-                                color = MaterialTheme.colorScheme.onSurfaceVariant
++                                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                maxLines = 1,
++                                overflow = TextOverflow.Ellipsis
+                             )
+                         }
+                     }
+diff --git a/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt b/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+index 682bdaa..5ba8f43 100644
+--- a/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
++++ b/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+@@ -123,4 +123,14 @@ class ChatArtifactCardTest {
+         val done = dev.musaed.app.data.TurnSteps.finish(steps, steps.first().id, true, "تم", 0L).first()
+         assertEquals(emptyList<String>(), done.facts)
+     }
++
++    @Test
++    fun `a step is named in words in both places, never by its wire name`() {
++        val label = dev.musaed.app.data.TurnSteps.label(
++            "musaed__reconcile_files",
++            """{"bank_file":"sep.pdf","ledger_file":"gl.xlsx"}"""
++        )
++        assertTrue("the wire name is not shown: $label", !label.contains("musaed__"))
++        assertTrue("the label says what the step was: $label", label.contains("مطابقة"))
++    }
+ }
+-- 
+2.34.1
+
