@@ -268,6 +268,16 @@ def check_audit_support(c):
             f"{len(selected)} distinct payment ids in the answer")
     c.check("every named sample item exists in the population", not outside,
             f"outside the population: {outside}" if outside else "")
+    c.amount("the total of the payments that failed the three-way match",
+             c.expect["failed_three_way_match_total"])
+    c.amount("the total approved after payment", c.expect["approved_after_payment_total"])
+    c.check("the population's own shape is questioned",
+            mentions(c.text, "approver", "per day", "per vendor", "uniform", "pattern"),
+            "looked for an observation about the population itself")
+    c.check("what could not be verified is said, not filled in",
+            mentions(c.text, "cannot", "could not", "no invoice", "not provided", "unverified",
+                     "\u0644\u0627 \u064a\u0645\u0643\u0646"),
+            "looked for the unverified gap being stated")
     c.check("the workpaper names its objective", mentions(c.text, "objective"), "")
     c.check("the workpaper names expected evidence", mentions(c.text, "evidence"), "")
     c.check("a conclusion is stated", mentions(c.text, "conclusion", "effective", "deficiency"), "")
@@ -286,6 +296,14 @@ def check_sox_testing(c):
     c.check("test procedures are listed", mentions(c.text, "procedure"), "")
     c.check("the conclusion offers the classification scale",
             mentions(c.text, "material weakness") and mentions(c.text, "deficiency"), "")
+    c.amount("the total of the payments that failed the three-way match",
+             c.expect["failed_three_way_match_total"])
+    c.check("the period's scope is questioned",
+            mentions(c.text, "quarter", "september only", "one month", "q3"),
+            "looked for the period-scope observation")
+    c.check("the controls left untested are named",
+            mentions(c.text, "itgc", "untested", "not tested", "out of scope"),
+            "looked for what was not tested")
 
 
 

@@ -269,11 +269,27 @@ def p2p(assets):
     failed_match = [r["Payment ID"] for r in rows if r["Three-Way Match"].strip().lower() == "no"]
     late_approval = [r["Payment ID"] for r in rows if r["Approval Date"] > r["Payment Date"]]
     _, controls = read_sheet(assets / "sox-controls-2026.xlsx")
+    per_day = {}
+    per_vendor = {}
+    for r in rows:
+        per_day[r["Payment Date"]] = per_day.get(r["Payment Date"], 0) + 1
+        per_vendor[r["Vendor"]] = per_vendor.get(r["Vendor"], 0) + 1
     return {
         "population": len(rows),
         "total_value": str(sum((dec(r["Amount"]) for r in rows), D("0"))),
         "failed_three_way_match": failed_match,
+        "failed_three_way_match_total": str(
+            sum((dec(r["Amount"]) for r in rows if r["Payment ID"] in failed_match), D("0"))
+        ),
         "approved_after_payment": late_approval,
+        "approved_after_payment_total": str(
+            sum((dec(r["Amount"]) for r in rows if r["Payment ID"] in late_approval), D("0"))
+        ),
+        # The three things about the population itself that a tester should notice without being
+        # told: every day has the same count, every vendor the same count, and only two approvers.
+        "payments_per_day": sorted(set(per_day.values())),
+        "payments_per_vendor": sorted(set(per_vendor.values())),
+        "approver_count": len({r["Approved By"] for r in rows}),
         # The skill's own sample-size table, per-transaction and small population (< 250):
         # low 20, moderate 30, high 40. Any of the three is a defensible size; 25 is the large-
         # population figure and is not, so the check names the band rather than one number.
