@@ -1,0 +1,261 @@
+name: Candidate r3 - Android build and tests
+
+# workflow_dispatch builds a releasable debug APK on demand: the artifact is named with the
+# commit SHA and produced by the same job that ran the unit tests, so a build can always be
+# traced to a commit and a green test run.
+
+on:
+  push:
+    branches: [ candidate-verify-r3 ]
+  workflow_dispatch:
+    inputs:
+      release_arm64:
+        description: 'Also build the arm64-only release APK and print its size in bytes.'
+        required: false
+        default: 'false'
+
+concurrency:
+  # Superseding an older build of the same ref is right for a pull request: it is cheap and only
+  # the newest commit matters. It is wrong for a push to main. With more than one agent merging,
+  # every push cancelled the previous commit's run, so almost no commit on main ever got a
+  # verdict and "green on this exact sha" could not be claimed for any of them. On main a run now
+  # finishes even when a newer commit arrives: a slightly late verdict on a superseded commit is
+  # worth more than a wall of cancelled ones. The emulator lives in its own workflow, same rule.
+  group: fast-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Fast gate: JVM unit tests and a debug APK in about two minutes, so a red build says why
+  # long before the emulator has booted.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply the exact candidate patch and prove the source identity
+        run: |
+          set -euo pipefail
+          patch_file=$(ls .github/patches/*.patch | head -1)
+          echo "applying $patch_file"
+          git apply --verbose "$patch_file"
+          echo "--- source identity ---"
+          failures=0
+          while read -r want path; do
+            [ -n "$want" ] || continue
+            got=$(git hash-object "$path")
+            if [ "$got" = "$want" ]; then echo "OK $path"; else echo "MISMATCH $path want=$want got=$got"; failures=$((failures+1)); fi
+          done <<'EOF'
+          969e336b8a549bbf320cde2b8fb194f524df0a66 .github/scripts/verify-finance-device-workbook.py
+          aaa990b8564d973b161f95ca50fc48297fbbc090 app/src/androidTest/AndroidManifest.xml
+          b7c16b71b1f463927e906cfb97cfe2b5a6c8f222 app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+          13b92ae6c5792d3da119d552b923da33b02f52c2 app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.kt
+          826d6fdcb2a8fb86b6d4ca91e3ed44bf64a1ee29 app/src/main/java/dev/musaed/app/data/Artifacts.kt
+          2d2e290260ad2776417e6763f67f8d105da38786 app/src/main/java/dev/musaed/app/data/Models.kt
+          179284365cf84a501b220762b81c88832aafd2a0 app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+          c0e0689846c1a5a01941b10686e4b6f27db3f815 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
+          50b3ac85f8cf655560d80265b57e69a581396c46 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+          2806d944761ec7394ae4757dffdfb1d55e572c21 app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+          d5f9eddbfda1edd9ba1ff6b7abdb67e6c8584eec app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+          f9cb3343f2f279c669fa712a609eaf02c6d4c46f app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+          9c98e968310ea4d3d350ae5a063183a294a1e4ab app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
+          682bdaa1309e53e15083cc076e8d355868033165 app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+          2d12ec06a4af4ebb57f5d732c6c038564035bd68 app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt
+          ab144f6af0a023bf894b40c13c8fccc3383e1a76 app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+          da832e8e7bc9b4b5e13039c062efc72de5909573 app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
+          EOF
+          if [ "$failures" -ne 0 ]; then
+            echo "::error::$failures files do not match the confirmed candidate plus the repairs"
+            exit 1
+          fi
+          echo "all 17 files match the confirmed candidate plus the two repairs"
+          echo "repaired candidate tree: 34731714b38f9125c4f4e4a82de1a51f37d6d987"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      # Chaquopy builds the app's Python packages at build time with a Python of the same minor
+      # version, so this step is what makes the build reproducible instead of depending on
+      # whichever python3 the runner image happens to ship.
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      # The retry rule is what decides whether a red gate means a failing test or a lost download,
+      # so it is checked before it is trusted. Seconds, no Gradle.
+      - name: Test the retry rule
+        run: bash .github/scripts/gradle-retry-selftest.sh
+
+      # The fixtures come from one seed, so the same seed has to produce the same bytes: a fixture
+      # that changes on every run turns every diff into noise, and noise is where a real change
+      # hides. Runs the generator twice from clean copies and compares.
+      - name: Fixtures are byte-stable
+        run: |
+          python3 -m pip install --quiet openpyxl reportlab
+          python3 .github/scripts/check-fixtures-stable.py .
+
+      - name: Unit tests
+        run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      # The instrumented tests are compiled only by the emulator workflow, which spends half an
+      # hour booting before a typo in a test file shows up as a red suite. Compiling them here
+      # costs about a minute and turns that into a fast-gate failure. Always: a broken test file
+      # and a failing unit test are separate facts, and neither hides the other.
+      - name: Compile the instrumented tests
+        if: always()
+        run: bash .github/scripts/gradle-retry.sh ./gradlew compileDebugAndroidTestKotlin --no-daemon --stacktrace
+
+      - name: Build debug APK
+        # Also always: the APK is how the app's size is measured, and the Python runtime is the
+        # first change that adds tens of megabytes to it. A red unit test must not hide the number.
+        if: always()
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Job summary
+        if: always()
+        run: |
+          python3 .github/scripts/test-summary.py "Unit tests (JVM)" \
+            "app/build/test-results/testDebugUnitTest/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The APK we hand over is this artifact and nothing else: it comes from the same job that
+      # ran the unit tests, and its name carries the commit it was built from.
+      # An upload is never worth failing a run that already proved something: the store can be full,
+      # and a red build for that reason says nothing about the code.
+      - name: Upload debug APK
+        # Always: the APK is also how the app's size is measured, and a red unit test should not
+        # hide the artifact that says how much Python added to it. The job still fails, so nothing
+        # is green because of this.
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: musaed-debug-apk-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+
+  # The size a phone actually downloads. The ordinary build carries the emulator's x86_64 Python
+  # as well, which no phone runs, and the Python runtime is the biggest thing in the APK. This job
+  # exists so that cost is a measured number and not an estimate: it builds the same app for
+  # arm64 only, prints the artifact's exact byte size, and uploads the artifact itself.
+  release-size:
+    if: ${{ github.event.inputs.release_arm64 == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply the exact candidate patch and prove the source identity
+        run: |
+          set -euo pipefail
+          patch_file=$(ls .github/patches/*.patch | head -1)
+          echo "applying $patch_file"
+          git apply --verbose "$patch_file"
+          echo "--- source identity ---"
+          failures=0
+          while read -r want path; do
+            [ -n "$want" ] || continue
+            got=$(git hash-object "$path")
+            if [ "$got" = "$want" ]; then echo "OK $path"; else echo "MISMATCH $path want=$want got=$got"; failures=$((failures+1)); fi
+          done <<'EOF'
+          969e336b8a549bbf320cde2b8fb194f524df0a66 .github/scripts/verify-finance-device-workbook.py
+          aaa990b8564d973b161f95ca50fc48297fbbc090 app/src/androidTest/AndroidManifest.xml
+          b7c16b71b1f463927e906cfb97cfe2b5a6c8f222 app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+          13b92ae6c5792d3da119d552b923da33b02f52c2 app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.kt
+          826d6fdcb2a8fb86b6d4ca91e3ed44bf64a1ee29 app/src/main/java/dev/musaed/app/data/Artifacts.kt
+          2d2e290260ad2776417e6763f67f8d105da38786 app/src/main/java/dev/musaed/app/data/Models.kt
+          179284365cf84a501b220762b81c88832aafd2a0 app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+          c0e0689846c1a5a01941b10686e4b6f27db3f815 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
+          50b3ac85f8cf655560d80265b57e69a581396c46 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+          2806d944761ec7394ae4757dffdfb1d55e572c21 app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+          d5f9eddbfda1edd9ba1ff6b7abdb67e6c8584eec app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+          f9cb3343f2f279c669fa712a609eaf02c6d4c46f app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+          9c98e968310ea4d3d350ae5a063183a294a1e4ab app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
+          682bdaa1309e53e15083cc076e8d355868033165 app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+          2d12ec06a4af4ebb57f5d732c6c038564035bd68 app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt
+          ab144f6af0a023bf894b40c13c8fccc3383e1a76 app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+          da832e8e7bc9b4b5e13039c062efc72de5909573 app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
+          EOF
+          if [ "$failures" -ne 0 ]; then
+            echo "::error::$failures files do not match the confirmed candidate plus the repairs"
+            exit 1
+          fi
+          echo "all 17 files match the confirmed candidate plus the two repairs"
+          echo "repaired candidate tree: 34731714b38f9125c4f4e4a82de1a51f37d6d987"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost
+          df -h / | tail -1
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      # Debug-signed on purpose: an unsigned APK cannot be installed, and this build exists to be
+      # put on a phone. -Parm64Only keeps the emulator's ABI out, so it is the size a phone
+      # actually downloads.
+      - name: Build the arm64-only release APK
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only -PdebugSign --no-daemon --stacktrace
+
+      - name: Measure it
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "artifact: $apk"
+          echo "bytes: $(stat -c%s "$apk")"
+          echo "### arm64-only release APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| file | bytes | MiB |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| $(basename "$apk") | $(stat -c%s "$apk") | $(awk -v b="$(stat -c%s "$apk")" 'BEGIN{printf "%.1f", b/1048576}') |" >> "$GITHUB_STEP_SUMMARY"
+          echo "--- native and python payload ---"
+          unzip -l "$apk" | awk '{print $1, $4}' | grep -E "lib/|chaquopy|assets/chaquopy" | sort -rn | head -20 || true
+
+      - name: Check it is signed
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          if [[ "$apk" == *unsigned* ]]; then
+            echo "the release APK came out unsigned, so it cannot be installed"; exit 1
+          fi
+          signer=$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner 2>/dev/null | sort | tail -1)
+          "$signer" verify --print-certs "$apk"
+
+      - name: Upload it
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: musaed-release-arm64-${{ github.sha }}
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: ignore
