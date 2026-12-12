@@ -197,13 +197,18 @@ class LiveReconciliationTest : AppUiTest() {
         var lastNote = waitingFrom
         var approvals = 0
         val answered = runCatching {
-            awaitTrue(600_000) {
+            awaitTrue(900_000) {
                 // Code execution asks before it runs: the turn stops and draws a card with
                 // allow-once on it, and nothing happens until a person taps it. Two runs waited
                 // out ten minutes here with one run_python call open and no answer, because the
                 // test never answered the card. Allow once, per card, never always: a test grants
                 // the call it is watching, not a standing permission.
-                if (hasText(ALLOW_ONCE) && approvals < 30) {
+                //
+                // Sixty, not thirty. A reconciliation that reads a sixty page statement makes
+                // forty-odd calls, and a cap of thirty stopped answering at a card the turn was
+                // really waiting on: the run sat on the thirtieth tap for the rest of the ten
+                // minutes, and the failure looked like a stuck turn rather than a spent budget.
+                if (hasText(ALLOW_ONCE) && approvals < 60) {
                     approvals++
                     // Clicked through the accessibility tree, not through Compose. A Compose click
                     // waits for the app to be idle, and a turn that is streaming or running a tool
