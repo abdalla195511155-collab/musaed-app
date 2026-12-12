@@ -60,8 +60,16 @@ class PlainConversationTest : AppUiTest() {
         )
         tapDesc("إرسال")
 
+        // Wait for the answer itself, not for the first message to appear. A streaming turn puts an
+        // empty assistant message in the list the moment it starts, so counting messages passed in
+        // one second on an empty placeholder and read that as "the app dropped the answer". That
+        // was this test being wrong about what it was looking at.
         val answered = runCatching {
-            awaitTrue(180_000) { Graph.chat.messages.value.size > before + 1 }
+            awaitTrue(180_000) {
+                Graph.chat.messages.value.drop(before).any {
+                    it.role == ChatMessage.Role.ASSISTANT && it.content.contains("2026-12-13")
+                }
+            }
         }.isSuccess
         val answer = Graph.chat.messages.value
             .drop(before)
@@ -69,10 +77,10 @@ class PlainConversationTest : AppUiTest() {
             ?.content
             .orEmpty()
 
-        assertTrue("the turn never produced an answer, messages=${Graph.chat.messages.value.size}", answered)
         assertTrue(
-            "the answer does not give 2026-12-13, so it is wrong however it reads: ${answer.take(300)}",
-            answer.contains("2026-12-13")
+            "the answer does not give 2026-12-13, so it is wrong however it reads. " +
+                "messages=${Graph.chat.messages.value.size}, answer=[${answer.take(400)}]",
+            answered
         )
         assertTrue(
             "a conversational question ran ${Graph.audit.entries.value.size} tool call(s): " +

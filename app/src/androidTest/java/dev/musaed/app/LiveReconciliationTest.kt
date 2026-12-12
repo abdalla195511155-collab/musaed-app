@@ -309,15 +309,9 @@ class LiveReconciliationTest : AppUiTest() {
         step("artifact written after ${took}s: ${artifactListing()}")
         dumpSteps()
 
-        // The pictures the person asked for, taken last on purpose: they hung this run once when
-        // they came before the turn, and a picture is never worth losing the workbook for.
-        runCatching {
-            back()
-            shoot("addons-list-finance")
-            tap("finance")
-            shoot("addon-finance-open")
-            back()
-        }
+        // No pictures here. One test does the reconciliation and the workbook, another takes the
+        // screenshots: bundling them cost two runs and produced no workbook, and the split is the
+        // arrangement already proven for the add-on shots.
 
         // 6. A device screenshot of the answer, saved where the workflow pulls from.
         shoot("live-reconciliation-answer")

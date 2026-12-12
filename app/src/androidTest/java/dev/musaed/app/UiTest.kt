@@ -2,6 +2,7 @@ package dev.musaed.app
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -322,13 +323,20 @@ abstract class AppUiTest {
         // hangs the run - which is exactly how a live run died after the install, with the last
         // step logged as "installed" and nothing after it.
         if (manualClock) compose.mainClock.advanceTimeBy(500) else compose.waitForIdle()
-        val roots = compose.onAllNodes(isRoot())
-        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
-        val bitmap = target.captureToImage().asAndroidBitmap()
-        // Internal, not external: on API 30 run-as cannot read the app's external files, so
-        // every run uploaded an empty screenshots folder while the pictures sat on the device.
-        val dir = File(app.filesDir, "screenshots").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        // And a picture must never fail the test that took it. There is no Compose root when the
+        // activity has been closed or a system window is in front, and that threw "No compose
+        // hierarchies found in the app" out of a live run whose real work was already done.
+        runCatching {
+            val roots = compose.onAllNodes(isRoot())
+            val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
+            val bitmap = target.captureToImage().asAndroidBitmap()
+            // Internal, not external: on API 30 run-as cannot read the app's external files, so
+            // every run uploaded an empty screenshots folder while the pictures sat on the device.
+            val dir = File(app.filesDir, "screenshots").apply { mkdirs() }
+            File(dir, "$name.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 90, it)
+            }
+        }.onFailure { Log.i("MusaedShots", "no picture $name: ${it.message?.take(120)}") }
     }
 
     // ---- navigation ----------------------------------------------------------------------
