@@ -1,6 +1,9 @@
 package dev.musaed.app.data
 
 import android.content.Context
+import dev.musaed.app.data.extensions.ClaudePluginReader
+import dev.musaed.app.data.extensions.ExtensionUrl
+import dev.musaed.app.data.extensions.TreeFile
 import dev.musaed.app.data.extensions.TrustPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -214,20 +217,51 @@ object AddOnParser {
  */
 class AddOnInstaller(private val github: GitHubClient) {
 
-    suspend fun inspect(input: String): AddOn {
-        val ref = github.parseRepoInput(input)
-            ?: throw GitHubException("Enter a GitHub repo, e.g. owner/repo")
-        val info = github.repo(ref)
-        val branch = info.defaultBranch
+    /**
+     * A repository that holds more than one plugin, and nothing at its root: the screen has to ask
+     * which one before it can preview anything. Carrying the list instead of a sentence is what
+     * lets the dialog offer the plugins rather than refusing the whole repository.
+     */
+    class ChoicesNeeded(
+        val repo: String,
+        val options: List<dev.musaed.app.data.extensions.PluginChoice>
+    ) : Exception("$repo holds ${options.size} plugins")
 
-        val manifest = readManifest(ref, branch)
-        val skills = collectSkillPaths(ref, branch).mapNotNull { path ->
-            runCatching { github.file(ref, path, branch) }.getOrNull()
-                ?.let { AddOnParser.parseSkill(path, it.text, MAX_SKILL_CHARS) }
+    /**
+     * Reads what the user pasted. The same text the library screen accepts is accepted here:
+     * `owner/repo`, `owner/repo/folder`, `https://github.com/owner/repo`, a `.../tree/<ref>/<folder>`
+     * link, and the `.git` clone URL GitHub hands out. A folder inside the repository is read at
+     * that folder; a repository that keeps its plugins in folders and has nothing at the root
+     * answers with the plugins it counted instead of "nothing to install".
+     */
+    suspend fun inspect(input: String): AddOn {
+        val source = ExtensionUrl.parseOrThrow(input)
+        val ref = RepoRef(source.owner, source.repo)
+        val info = github.repo(ref)
+        val branch = source.ref.ifBlank { info.defaultBranch }
+
+        var folder = source.path
+        var manifest: AddOnManifest? = null
+        var skills: List<AddOnSkill> = emptyList()
+
+        if (folder.isBlank()) {
+            manifest = readManifest(ref, branch, "")
+            skills = collectSkillPaths(ref, branch, "")
+            if (skills.isEmpty() && manifest == null) {
+                // Not a single component at the root. A Claude plugin repository keeps each plugin
+                // in its own folder, so one plugin is read from its folder and several are offered.
+                folder = resolvePluginFolder(ref, branch)
+                manifest = readManifest(ref, branch, folder)
+                skills = collectSkillPaths(ref, branch, folder)
+            }
+        } else {
+            manifest = readManifest(ref, branch, folder)
+            skills = collectSkillPaths(ref, branch, folder)
         }
 
         if (skills.isEmpty() && manifest == null) {
-            throw GitHubException("No addon.json and no SKILL.md found in ${ref.fullName}")
+            val where = if (folder.isBlank()) ref.fullName else "${ref.fullName}/$folder"
+            throw GitHubException("No addon.json and no SKILL.md found in $where")
         }
 
         val kind = when (manifest?.type?.lowercase()) {
@@ -235,13 +269,16 @@ class AddOnInstaller(private val github: GitHubClient) {
             "مهارة" -> AddOnKind.SKILL
             else -> if (skills.isNotEmpty()) AddOnKind.SKILL else AddOnKind.CONNECTOR
         }
+        // The folder is part of the identity: two plugins from one repository are two add-ons, and
+        // an id of only owner/repo would have the second one overwrite the first.
+        val id = if (folder.isBlank()) ref.fullName.lowercase() else "${ref.fullName.lowercase()}/$folder"
 
         return AddOn(
-            id = ref.fullName.lowercase(),
+            id = id,
             kind = kind,
             name = manifest?.name ?: skills.firstOrNull()?.name ?: ref.name,
             description = manifest?.description ?: info.description ?: "",
-            source = ref.fullName,
+            source = if (folder.isBlank()) ref.fullName else "${ref.fullName}/$folder",
             // Not manifest.verified: a repository writing `"verified": true` in its own
             // manifest used to hand itself the badge. Trust comes from the app's list only.
             verified = TrustPolicy.isVerified(ref.fullName),
@@ -253,35 +290,65 @@ class AddOnInstaller(private val github: GitHubClient) {
         )
     }
 
-    private suspend fun readManifest(ref: RepoRef, branch: String): AddOnManifest? {
+    /**
+     * Which plugin folder inside the repository to read. One is taken as the answer; several are
+     * returned as choices, counted from the tree and the repository's own catalog, so nothing is
+     * claimed that was not read.
+     */
+    private suspend fun resolvePluginFolder(ref: RepoRef, branch: String): String {
+        val commit = runCatching { github.resolveCommit(ref, branch) }.getOrNull()
+            ?: throw GitHubException("No branch named \"$branch\" in ${ref.fullName}")
+        val tree = github.tree(ref, commit).filter { !it.isDir }
+        val files = tree.map { TreeFile(it.path, it.size, it.sha) }
+        val catalogText = runCatching { github.file(ref, MARKETPLACE_CATALOG, commit).text }.getOrNull()
+        val catalog = catalogText?.let { ClaudePluginReader.parseMarketplace(it) }
+        val all = ClaudePluginReader.catalog(files, catalog)
+            // A plugin whose files live in another repository is that repository's to offer, and
+            // this reader cannot follow it from here.
+            .filter { it.elsewhereUrl.isBlank() }
+        val installable = all.filter { it.skills > 0 || ClaudePluginReader.hasPlugin(files, it.root) }
+        return when {
+            installable.size == 1 -> installable.first().root
+            installable.isEmpty() -> throw GitHubException(
+                "No addon.json and no SKILL.md found in ${ref.fullName}"
+            )
+            else -> throw ChoicesNeeded(ref.fullName, installable)
+        }
+    }
+
+    private suspend fun readManifest(ref: RepoRef, branch: String, folder: String): AddOnManifest? {
+        val prefix = if (folder.isBlank()) "" else "$folder/"
         for (path in MANIFEST_PATHS) {
-            val file = runCatching { github.file(ref, path, branch) }.getOrNull() ?: continue
+            val file = runCatching { github.file(ref, prefix + path, branch) }.getOrNull() ?: continue
             AddOnParser.parseManifest(file.text)?.let { return it }
         }
         return null
     }
 
-    private suspend fun collectSkillPaths(ref: RepoRef, branch: String): List<String> {
+    private suspend fun collectSkillPaths(ref: RepoRef, branch: String, folder: String): List<String> {
         val paths = mutableListOf<String>()
-        val rootEntries = runCatching { github.entries(ref, "", branch) }.getOrDefault(emptyList())
+        val prefix = if (folder.isBlank()) "" else "$folder/"
+        val entries = runCatching { github.entries(ref, folder, branch) }.getOrDefault(emptyList())
 
-        if (rootEntries.any { !it.isDir && it.name.equals("SKILL.md", ignoreCase = true) }) {
-            paths += "SKILL.md"
+        if (entries.any { !it.isDir && it.name.equals("SKILL.md", ignoreCase = true) }) {
+            paths += prefix + "SKILL.md"
         }
-        val skillsDir = rootEntries.firstOrNull { it.isDir && it.name.equals("skills", true) }
+        val skillsDir = entries.firstOrNull { it.isDir && it.name.equals("skills", true) }
         if (skillsDir != null) {
-            val children = runCatching { github.entries(ref, "skills", branch) }.getOrDefault(emptyList())
+            val children = runCatching { github.entries(ref, prefix + "skills", branch) }
+                .getOrDefault(emptyList())
             children.filter { it.isDir }.take(MAX_SKILLS).forEach {
-                paths += "skills/${it.name}/SKILL.md"
+                paths += prefix + "skills/${it.name}/SKILL.md"
             }
             if (children.any { !it.isDir && it.name.equals("SKILL.md", true) }) {
-                paths += "skills/SKILL.md"
+                paths += prefix + "skills/SKILL.md"
             }
         }
         return paths.distinct()
     }
 
     private companion object {
+        const val MARKETPLACE_CATALOG = ".claude-plugin/marketplace.json"
         val MANIFEST_PATHS = listOf("addon.json", "manifest.json", ".musaed/manifest.json")
         const val MAX_SKILLS = 20
         const val MAX_SKILL_CHARS = 12_000

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.musaed.app.data.AddOn
 import dev.musaed.app.data.DamageReport
 import dev.musaed.app.data.AddOnInstaller
+import dev.musaed.app.data.extensions.PluginChoice
 import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.GitHubException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,12 @@ sealed interface InstallPreview {
     data object Loading : InstallPreview
     data class Ready(val addOn: AddOn) : InstallPreview
     data class Failed(val message: String) : InstallPreview
+
+    /**
+     * A repository that holds several plugins and nothing at its root. The dialog offers them by
+     * name, so one link is enough to reach any of them instead of being refused.
+     */
+    data class Choices(val repo: String, val options: List<PluginChoice>) : InstallPreview
 }
 
 class AddOnsViewModel(
@@ -53,11 +60,14 @@ class AddOnsViewModel(
         viewModelScope.launch {
             _preview.value = try {
                 InstallPreview.Ready(installer.inspect(source))
+            } catch (choices: AddOnInstaller.ChoicesNeeded) {
+                InstallPreview.Choices(choices.repo, choices.options)
             } catch (t: Throwable) {
                 InstallPreview.Failed(arabicError(t))
             }
         }
     }
+
 
     fun confirmInstall() {
         val ready = _preview.value as? InstallPreview.Ready ?: return

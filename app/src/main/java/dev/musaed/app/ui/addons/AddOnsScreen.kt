@@ -414,6 +414,32 @@ private fun AddAddOnDialog(
                         )
                     }
 
+                    is InstallPreview.Choices -> {
+                        Text(
+                            "الريبو فيه ${current.options.size} إضافات، ومفيش حاجة في الجذر. " +
+                                "اختار واحدة:",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        current.options.take(12).forEach { option ->
+                            TextButton(
+                                onClick = {
+                                    source = "${current.repo}/${option.root}"
+                                    onPreview(source)
+                                }
+                            ) {
+                                Text(
+                                    if (option.skills > 0) {
+                                        "${option.name} (${option.skills} مهارة)"
+                                    } else {
+                                        option.name
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     is InstallPreview.Failed -> {
                         Text(
                             current.message,
