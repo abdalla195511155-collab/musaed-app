@@ -47,15 +47,18 @@ class ReconcileToolTest {
 
         // The four sheets of the workbook, in the order the report tells the model to send them.
         assertTrue(text, text.contains("## التسوية البنكية"))
-        // The summary's title block, and a money column that holds only money: the counts live in
-        // the bands, so every amount on the sheet is a number the sheet can total.
-        assertTrue(text, text.contains("@ الحساب:"))
-        assertTrue(text, text.contains("@ الطريقة: مطابقة في الكود"))
-        assertTrue(text, text.contains("@ الكشف: statement-september-2026.pdf"))
-        assertTrue(text, text.contains("@ الأستاذ: gl-september-2026.xlsx"))
-        assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
-        assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
-        assertTrue(text, text.contains("==المطابقة: 240 زوج مطابق"))
+        // The summary is the reference workbook's shape: a title line, the period, then the three
+        // sections, so a reader meets the same page in the same order.
+        assertTrue(text, text.contains("التسوية البنكية - statement-september-2026.pdf"))
+        assertTrue(text, text.contains("(حساب 0000000000000000)"))
+        assertTrue(text, text.contains("الفترة: 07/08/2026 - 30/09/2026"))
+        assertTrue(text, text.contains("أولاً: الرصيد حسب كشف البنك"))
+        assertTrue(text, text.contains("ثانياً: الرصيد حسب دفتر الأستاذ"))
+        assertTrue(text, text.contains("ثالثاً: بنود التسوية على الدفتر"))
+        assertTrue(text, text.contains("الرصيد الافتتاحي بالكشف,862145.98"))
+        assertTrue(text, text.contains("الرصيد الختامي بالكشف,615612.42,600 حركة"))
+        assertTrue(text, text.contains("الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)"))
+        assertTrue(text, text.contains("بنود تحتاج مراجعة"))
         assertTrue(text, text.contains("## دفتر الأستاذ"))
         assertTrue(text, text.contains("تاريخ الكشف,بيان الكشف,مبلغ الكشف,تاريخ الدفتر"))
         assertTrue(text, text.contains("## كشف البنك"))

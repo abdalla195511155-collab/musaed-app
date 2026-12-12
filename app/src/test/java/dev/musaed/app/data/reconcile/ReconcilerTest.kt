@@ -138,7 +138,7 @@ class ReconcilerTest {
         assertEquals(1, result.bankOnly.size)
         assertTrue(
             "the second fee has to be told why it did not match, got: ${result.bankOnly[0].reason}",
-            result.bankOnly[0].reason.contains("already matched")
+            result.bankOnly[0].reason.contains("وكلها مطابقة لحركات أخرى في الكشف")
         )
     }
 
