@@ -191,6 +191,32 @@ jobs:
           echo "--- pulled ---"
           ls -l screenshots exports 2>/dev/null || true
 
+      - name: Check the workbook against figures computed outside the app
+        if: always()
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          books=(exports/*.xlsx)
+          if [ ${#books[@]} -eq 0 ]; then
+            echo "no workbook was written in this run" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 -m pip install --quiet openpyxl
+          failed=0
+          for b in "${books[@]}"; do
+            echo "== $b"
+            ls -l "$b"
+            if ! python3 .github/scripts/check-workbook.py "$b" | tee -a "$GITHUB_STEP_SUMMARY"; then
+              echo "WORKBOOK CHECK FAILED for $b"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: No document outside the fixture generator
+        if: always()
+        run: python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Shard summary
         if: always()
         run: |
