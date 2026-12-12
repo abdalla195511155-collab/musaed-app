@@ -231,17 +231,35 @@ object ScaleFixture {
      */
     fun pdfLarge(dir: File, pages: Int, fillerBytes: Int): File {
         val file = File(dir, "statement-$pages-pages-big.pdf")
-        val objects = ArrayList<String>()
+        // Written through a stream, not built as a String: the first version assembled the whole
+        // document in a StringBuilder and died with OutOfMemoryError at 116 MB on the CI runner
+        // (run 48974705313). A fixture for a memory test should not be the thing that runs out of
+        // memory.
+        var offset = 0L
+        val out = file.outputStream().buffered(64 * 1024)
+        fun emit(text: String) {
+            val bytes = text.toByteArray(Charsets.ISO_8859_1)
+            out.write(bytes)
+            offset += bytes.size
+        }
+
         val pageIds = IntArray(pages) { 4 + it * 2 }
-        objects.add("<< /Type /Catalog /Pages 2 0 R >>")
-        objects.add("<< /Type /Pages /Kids [${pageIds.joinToString(" ") { "$it 0 R" }}] /Count $pages >>")
-        objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+        val offsets = LongArray(pages * 2 + 4)
+        emit("%PDF-1.4\n")
+        offsets[1] = offset
+        emit("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+        offsets[2] = offset
+        emit("2 0 obj\n<< /Type /Pages /Kids [${pageIds.joinToString(" ") { "$it 0 R" }}] /Count $pages >>\nendobj\n")
+        offsets[3] = offset
+        emit("3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
         val filler = "% " + "x".repeat(maxOf(0, fillerBytes))
         for (index in 0 until pages) {
-            val contentId = pageIds[index] + 1
-            objects.add(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] " +
-                    "/Resources << /Font << /F1 3 0 R >> >> /Contents $contentId 0 R >>"
+            val pageId = pageIds[index]
+            val contentId = pageId + 1
+            offsets[pageId] = offset
+            emit(
+                "$pageId 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] " +
+                    "/Resources << /Font << /F1 3 0 R >> >> /Contents $contentId 0 R >>\nendobj\n"
             )
             val content = StringBuilder(fillerBytes + 400)
             content.append(filler).append('\n')
@@ -253,23 +271,17 @@ object ScaleFixture {
             }
             content.append("ET")
             val stream = content.toString()
-            objects.add("<< /Length ${stream.length} >>\nstream\n$stream\nendstream")
+            offsets[contentId] = offset
+            emit("$contentId 0 obj\n<< /Length ${stream.length} >>\nstream\n$stream\nendstream\nendobj\n")
         }
-        val out = StringBuilder(1 shl 20)
-        out.append("%PDF-1.4\n")
-        val offsets = IntArray(objects.size + 1)
-        objects.forEachIndexed { index, body ->
-            offsets[index + 1] = out.length
-            out.append(index + 1).append(" 0 obj\n").append(body).append("\nendobj\n")
+        val objectCount = pages * 2 + 3
+        val xref = offset
+        emit("xref\n0 ${objectCount + 1}\n0000000000 65535 f \n")
+        for (index in 1..objectCount) {
+            emit(String.format(Locale.ROOT, "%010d 00000 n \n", offsets[index]))
         }
-        val xref = out.length
-        out.append("xref\n0 ").append(objects.size + 1).append("\n0000000000 65535 f \n")
-        for (index in 1..objects.size) {
-            out.append(String.format(Locale.ROOT, "%010d 00000 n \n", offsets[index]))
-        }
-        out.append("trailer\n<< /Size ").append(objects.size + 1).append(" /Root 1 0 R >>\n")
-        out.append("startxref\n").append(xref).append("\n%%EOF\n")
-        file.writeText(out.toString(), Charsets.ISO_8859_1)
+        emit("trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+        out.close()
         return file
     }
 
