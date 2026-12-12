@@ -241,13 +241,22 @@ jobs:
         run: |
           set -uo pipefail
           shopt -s nullglob
-          books=(exports/*.xlsx)
+          # The four named sheets are the reconciliation skill's artifact. A run of another skill
+          # is checked by its own step below, so it is not held to this shape and is not failed
+          # here for writing no workbook at all.
+          reconciliation=true
+          case "${TEST_CLASS:-}" in
+            ""|*LiveReconciliationTest*) reconciliation=true ;;
+            *) reconciliation=false ;;
+          esac
+          books=()
+          if [ "$reconciliation" = "true" ]; then books=(exports/*.xlsx); fi
           if [ ${#books[@]} -eq 0 ]; then
             # A live run was asked for a workbook and wrote none: that has proved nothing, and a
             # green step here is the skip that reads like a pass - the next person sees the tick
             # and believes a file exists. An ordinary run never asked for one, so it says so and
             # moves on rather than going red for a file it was never going to produce.
-            if [ "${LIVE_TEST:-false}" = "true" ]; then
+            if [ "${LIVE_TEST:-false}" = "true" ] && [ "$reconciliation" = "true" ]; then
               echo "this live run was asked for a workbook and wrote none, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
               echo "::error::no workbook was written in this live run"
               exit 1
@@ -267,6 +276,38 @@ jobs:
             fi
           done
           exit "$failed"
+
+      # Each skill's own output, held to the contract that skill states for itself: the sections and
+      # tables it says it produces, and the figures, against expectations computed here from the
+      # fixture documents rather than taken from the app.
+      - name: Check the skill's output against the contract it states
+        if: always()
+        run: |
+          set -uo pipefail
+          case "${TEST_CLASS:-}" in
+            *LiveJournalEntryPrepTest) skill=journal-entry-prep ;;
+            *LiveJournalEntryTest) skill=journal-entry ;;
+            *LiveCloseManagementTest) skill=close-management ;;
+            *LiveFinancialStatementsTest) skill=financial-statements ;;
+            *LiveVarianceAnalysisTest) skill=variance-analysis ;;
+            *LiveAuditSupportTest) skill=audit-support ;;
+            *LiveSoxTestingTest) skill=sox-testing ;;
+            *) echo "not a skill run: nothing to check here"; exit 0 ;;
+          esac
+          if [ ! -f exports/turn.txt ]; then
+            echo "::error::the $skill run captured no answer at exports/turn.txt, so there is nothing to check"
+            exit 1
+          fi
+          python3 -m pip install --quiet openpyxl
+          python3 .github/scripts/expected-skill-figures.py > /tmp/expected-skill-figures.json
+          python3 .github/scripts/check-skill-output.py \
+            --skill "$skill" --exports exports --expect /tmp/expected-skill-figures.json \
+            > /tmp/skill-check.txt 2>&1
+          status=$?
+          cat /tmp/skill-check.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "tool calls in the turn: $(wc -l < exports/live-steps-$skill.jsonl 2>/dev/null || echo 0)" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: No document outside the fixture generator
         if: always()

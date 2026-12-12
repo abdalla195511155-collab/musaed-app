@@ -1,0 +1,13 @@
+Task ID,Task,Owner,Level,Deadline,Status,Blocker,Notes
+CT-01,Record cash receipts and disbursements,Treasury,1,T+1,Complete,,
+CT-02,Run fixed asset depreciation,Fixed assets,1,T+1,Complete,,
+CT-03,Post prepaid amortisation,Accounting,1,T+1,In progress,,
+CT-04,Prepare AP accrual,AP,1,T+1,Blocked,Vendor statements not received from three suppliers,
+CT-05,Post payroll and payroll accrual,Payroll,1,T+1,Complete,,
+CT-06,Bank reconciliation,Accounting,2,T+2,Blocked,Depends on CT-01 and the final statement, which arrived late,
+CT-07,Revenue recognition and deferred revenue,Revenue accounting,2,T+2,In progress,,Two contracts under review
+CT-08,AR subledger reconciliation,AR,2,T+2,Not started,,
+CT-09,FX revaluation,Treasury,2,T+2,At risk,,Rate feed down since 30 September
+CT-10,Balance sheet reconciliations,Accounting,3,T+3,Not started,Waiting on CT-06 and CT-08,
+CT-11,Tax provision,Tax,4,T+4,Not started,,
+CT-12,Draft financial statements,Controller,4,T+4,Not started,Waiting on CT-10,

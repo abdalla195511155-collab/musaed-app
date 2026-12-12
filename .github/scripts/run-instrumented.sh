@@ -118,7 +118,20 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 # and this screen ellipsises a long name, so a test that looks for the name cannot find it. They are
 # pushed under short names the picker always shows in full; the contents, and therefore what the
 # app reads, are unchanged.
-for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf; do
+# One line per fixture: <name in the repository>:<short name the picker shows in full>. Every
+# document here is written by .github/scripts/make-live-fixtures.py from a fixed seed, and
+# no-real-data.py proves it - none of them is a real document.
+FIXTURES="gl-september-2026.xlsx:gl.xlsx
+statement-september-2026.pdf:sep.pdf
+statement-august-september-2026.pdf:aug.pdf
+trial-balance-september-2026.xlsx:tb.xlsx
+revenue-budget-q3-2026.xlsx:rev.xlsx
+open-pos-september-2026.xlsx:pos.xlsx
+fixed-assets-september-2026.xlsx:fa.xlsx
+close-tasks-september-2026.csv:close.csv
+p2p-population-september-2026.csv:p2p.csv
+sox-controls-2026.xlsx:ctrl.xlsx"
+for pair in $FIXTURES; do
   src="app/src/androidTest/assets/${pair%%:*}"
   dst="${pair##*:}"
   adb push "$src" "/sdcard/Download/$dst" >/dev/null 2>&1 || true

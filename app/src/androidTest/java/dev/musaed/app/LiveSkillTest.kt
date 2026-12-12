@@ -1,0 +1,456 @@
+package dev.musaed.app
+
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import dev.musaed.app.data.ChatMessage
+import dev.musaed.app.data.ChatStatus
+import java.io.File
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * The live proof for one finance skill: a real key typed on the real add-key screen, the finance
+ * plugin imported from github.com over the real network, the skill's own input documents attached
+ * from the device's Downloads, one turn sent with the skill named, and the answer waited for by
+ * watching the app's own state rather than by sleeping.
+ *
+ * What each subclass supplies is only what makes it that skill: its name, the words a person would
+ * type, and the documents the skill needs. Everything that could drift between runs - the key, the
+ * install, the approvals, the capture - is here once, so eight live runs are the same run eight
+ * times and a difference between them is the skill, not the harness.
+ *
+ * It skips, not fails, when no key is handed to the runner, so an ordinary run of the gate stays
+ * green: the workflow maps a repository secret to the `musaedApiKey` runner argument.
+ *
+ * The output a turn leaves behind is written where the workflow pulls from: `exports/` in the app's
+ * own files directory, which `run-instrumented.sh` streams out with run-as. That is the answer text
+ * itself (`turn.txt`), the turn's own record of every tool call (`live-steps.jsonl`), the steps this
+ * test took, and any file the skill wrote as an artifact.
+ */
+abstract class LiveSkillTest : AppUiTest() {
+
+    /** The skill under test, as the plugin names it. Used to name the files this run leaves. */
+    protected abstract val skill: String
+
+    /** Exactly what a person would type into the composer, the skill token included where there is one. */
+    protected abstract val request: String
+
+    /** The documents to attach, by the short name the runner stages them under in Downloads. */
+    protected abstract val fixtures: List<String>
+
+    /** How long this skill's turn may take. Reading a document costs minutes; a fixed ceiling costs a run. */
+    protected open val ceilingMs: Long get() = 900_000
+
+    private val apiKey: String? by lazy {
+        InstrumentationRegistry.getArguments().getString("musaedApiKey")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private val arg = { name: String, fallback: String ->
+        InstrumentationRegistry.getArguments().getString(name)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: fallback
+    }
+
+    /** The endpoint and model the supplied key belongs to; the workflow can override both. */
+    private val baseUrl: String get() = arg("musaedBaseUrl", "https://integrate.api.nvidia.com/v1")
+    private val model: String get() = arg("musaedModel", "nvidia/nemotron-3.5-lightning-30b-a3b")
+
+    // The chat is the real start; settings is reached the way a person reaches it, through the
+    // drawer and the account row, so back from settings returns to the chat instead of closing
+    // the app (starting on settings made back() kill the activity).
+    override val startRoute: String? get() = null
+
+    // The composer, the import screen and the picker all keep animations that Espresso's idle
+    // check never sees settle on this emulator, so the clock is the test's.
+    override val manualClock: Boolean get() = true
+
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+        // The GitHub token is CI plumbing, not the flow being proven: it exists so the scan is not
+        // rate limited on a shared runner IP. The API key still goes in through the real add-key
+        // screen, which is the screen being proven.
+        val githubToken = InstrumentationRegistry.getArguments().getString("musaedGithubToken")
+            ?.trim().orEmpty()
+        if (githubToken.isNotEmpty()) {
+            Graph.settings.update { it.copy(githubToken = githubToken) }
+        }
+    }
+
+    @Test
+    fun aTurnThroughThisSkill() {
+        assumeTrue("no musaedApiKey was passed to the runner", apiKey != null)
+        val key = apiKey!!
+
+        enterTheKeyOnTheRealScreen(key)
+        installTheFinancePlugin()
+
+        back()
+        step("back to the chat")
+        drawer("محادثة جديدة")
+        waitForText("إيه اللي في دماغك")
+
+        step("attach ${fixtures.size} file(s): $fixtures")
+        val artifactsBefore = artifactCount()
+        fixtures.forEachIndexed { index, name -> attachFromDownloads(name, index + 1) }
+
+        typeIntoField(0, request)
+        step("typed the request: $request")
+        // The comparison against a reference run is per turn, and the emulator keeps files between
+        // runs, so the tool log starts empty: every call counted from here belongs to this turn.
+        Graph.audit.clear()
+        step("tool log cleared before the turn")
+
+        val sentAt = System.currentTimeMillis()
+        tapDesc("إرسال")
+        step("turn sent")
+
+        val answer = awaitTheAnswer()
+        val tookMs = System.currentTimeMillis() - sentAt
+
+        assertNotNull("the model has to answer", answer)
+        assertTrue(
+            "the answer must have text, got: ${answer?.content?.take(80)}",
+            (answer?.content ?: "").isNotBlank()
+        )
+
+        // A skill that writes a file writes it during the turn; wait briefly so an artifact that is
+        // still being copied is not reported as "wrote nothing".
+        val wrote = runCatching { awaitTrue(60_000) { artifactCount() > artifactsBefore } }.isSuccess
+        step("artifact written in this turn: $wrote; artifacts now: [${artifactListing()}]")
+
+        capture(answer, tookMs)
+        shoot("live-$skill-answer")
+        exportArtifacts()
+
+        val calls = Graph.audit.entries.value
+        step("turn finished in ${tookMs / 1000}s with ${calls.size} tool calls")
+    }
+
+    // ---- the key, on the screen a person uses -------------------------------------------------
+
+    private fun enterTheKeyOnTheRealScreen(key: String) {
+        step("open settings")
+        openSettings()
+        tapDesc("ضيف مفتاح")
+        waitForText("مفتاح API")
+        typeIntoDialogField(0, "مفتاح التجربة")
+        typeIntoDialogField(1, baseUrl)
+        typeIntoDialogField(2, model)
+        typeIntoDialogField(3, key)
+        tap("حفظ")
+        awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
+        step("key saved")
+        val dialogClosed = runCatching {
+            awaitTrue(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        }.isSuccess
+        step("key dialog closed=$dialogClosed")
+    }
+
+    // ---- the plugin, from github.com over the real network -------------------------------------
+
+    private fun installTheFinancePlugin() {
+        if (hasText("المفاتيح والموديل")) {
+            tapDesc("رجوع")
+            awaitTrue(15_000) { !hasText("المفاتيح والموديل") }
+            step("left settings")
+        }
+        step("import screen")
+        openImportScreen()
+        awaitTrue(15_000) { fieldCount() > 0 }
+        typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        var scanned = false
+        for (attempt in 1..2) {
+            step("scan the repository: attempt $attempt")
+            tap("افحص")
+            scanned = runCatching {
+                awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+            }.isSuccess
+            step("scan attempt $attempt finished=$scanned, refused=${hasText("GitHub رفض الطلب")}")
+            if (scanned) break
+        }
+        assertTrue(
+            "the scan did not reach the review screen in two attempts; the app says: " +
+                (if (hasText("GitHub رفض الطلب")) "GitHub refused the request (rate limit)" else "nothing"),
+            scanned && hasText("تثبيت")
+        )
+        step("review screen is up")
+        scrollToExactText("تثبيت")
+        if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
+        step("install tapped")
+
+        var via = "touch"
+        var landed = runCatching {
+            awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        }.isSuccess
+        if (!landed) {
+            via = "semantics"
+            compose.onAllNodesWithText("تثبيت", substring = false).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            landed = runCatching {
+                awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+            }.isSuccess
+        }
+        if (!landed) {
+            shoot("install-did-not-land")
+            val names = Graph.extensions.records.value.joinToString(",") { it.name }
+            throw AssertionError(
+                "the install did not land, neither by touch nor by the button's own click action." +
+                    " records=[$names]; install error shown: ${hasText("التثبيت فشل")}"
+            )
+        }
+        step("installed via $via: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
+    }
+
+    // ---- the turn ----------------------------------------------------------------------------
+
+    /**
+     * Waits for the turn to stop streaming, answering the approval cards it raises on the way.
+     *
+     * The approval is per card and never "always": a test grants the call it is watching, not a
+     * standing permission. The card is clicked through the accessibility tree, because a Compose
+     * click waits for the app to be idle and a streaming turn is never idle; when the card is not in
+     * the tree at all the answer goes through the same call the button makes, once, for the card
+     * being watched.
+     */
+    private fun awaitTheAnswer(): ChatMessage? {
+        val waitingFrom = System.currentTimeMillis()
+        var lastNote = waitingFrom
+        var approvals = 0
+        val answered = runCatching {
+            awaitTrue(ceilingMs) {
+                if (hasText(ALLOW_ONCE) && approvals < 60) {
+                    approvals++
+                    val clicked = runCatching { clickOnDevice(ALLOW_ONCE) }.getOrDefault(false)
+                    if (clicked) {
+                        step("approving the tool call: #$approvals by tapping the card")
+                    } else {
+                        Graph.chat.resolveApproval(allow = true)
+                        step("approving the tool call: #$approvals through the app, not the device")
+                    }
+                }
+                val messages = Graph.chat.messages.value
+                val done = messages.isNotEmpty() && messages.none { it.streaming } &&
+                    Graph.chat.status.value is ChatStatus.Idle
+                val now = System.currentTimeMillis()
+                if (!done && now - lastNote > 15_000) {
+                    lastNote = now
+                    val progress = Graph.chat.progress.value
+                    step(
+                        "waiting for the answer: ${(now - waitingFrom) / 1000}s" +
+                            ", messages=${messages.size}" +
+                            ", streaming=${messages.count { it.streaming }}" +
+                            ", status=${Graph.chat.status.value::class.simpleName}" +
+                            ", rounds=${progress.rounds}, tools=${progress.toolCalls}" +
+                            ", running=" + (progress.runningStep?.let {
+                                it.title + " (" + ((now - it.startedAt) / 1000) + "s)"
+                            } ?: "none")
+                    )
+                }
+                done
+            }
+        }.isSuccess
+        if (!answered) {
+            val messages = Graph.chat.messages.value
+            val state = "messages=${messages.size}" +
+                ", streaming=${messages.count { it.streaming }}" +
+                ", status=${Graph.chat.status.value::class.simpleName}" +
+                ", approvals=$approvals" +
+                ", cardWaiting=${hasText(ALLOW_ONCE)}" +
+                ", last=${messages.lastOrNull()?.role}:${messages.lastOrNull()?.content?.take(120)}"
+            capture(messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }, -1)
+            shoot("live-$skill-no-answer")
+            throw AssertionError("the turn never finished: $state")
+        }
+        return Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
+    }
+
+    // ---- what the run leaves behind -----------------------------------------------------------
+
+    /**
+     * Writes what the checks read: the answer as the app stored it, the turn's own record of every
+     * tool call with its duration and arguments, and this test's step log.
+     *
+     * The answer text is the artifact for a skill whose output is a chat deliverable - six of the
+     * eight say so in their own Output section - so it is captured for every skill, and a skill that
+     * also writes a file has that file copied out beside it.
+     */
+    private fun capture(answer: ChatMessage?, tookMs: Long) {
+        runCatching {
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
+            val messages = Graph.chat.messages.value
+            val body = buildString {
+                appendLine("# skill: $skill")
+                appendLine("# request: $request")
+                appendLine("# fixtures: ${fixtures.joinToString(", ")}")
+                appendLine("# turn_ms: $tookMs")
+                appendLine("# tool_calls: ${Graph.audit.entries.value.size}")
+                appendLine()
+                messages.forEach { message ->
+                    appendLine("## ${message.role}")
+                    appendLine(message.content)
+                    appendLine()
+                }
+            }
+            File(target, "turn.txt").writeText(body)
+            File(target, "turn-$skill.txt").writeText(body)
+            File(target, "steps-$skill.log").writeText(stepLog.joinToString("\n"))
+        }
+        dumpSteps()
+    }
+
+    /**
+     * The turn's own record of what it did, one line per tool call in the order it ran: every call
+     * with its name, its arguments, whether it errored and how long it took. The report's numbers
+     * come from this file, not from memory.
+     */
+    private fun dumpSteps() {
+        runCatching {
+            val calls = Graph.audit.entries.value.sortedBy { it.at }
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
+            File(target, "live-steps-$skill.jsonl").writeText(
+                calls.joinToString("\n") { e ->
+                    """{"at":${e.at},"tool":"${e.tool}","connector":"${e.connector}","ms":${e.durationMs},"error":${e.isError},"decision":"${e.decision}","args":${quote(e.argumentsJson)},"result":${quote(e.result)}}"""
+                }
+            )
+            step("tool calls in this turn: ${calls.size}")
+            calls.forEachIndexed { i, e ->
+                step(
+                    "call ${i + 1}: ${e.tool} ${e.durationMs}ms error=${e.isError}" +
+                        " decision=${e.decision} args=${e.argumentsJson.take(120)}"
+                )
+            }
+        }
+    }
+
+    /** A JSON string literal, so a tool's own arguments cannot break the line format. */
+    private fun quote(raw: String): String {
+        val b = StringBuilder("\"")
+        raw.forEach { c ->
+            when (c) {
+                '"' -> b.append("\\\"")
+                '\\' -> b.append("\\\\")
+                '\n' -> b.append("\\n")
+                '\r' -> b.append("\\r")
+                '\t' -> b.append("\\t")
+                else -> if (c < ' ') b.append(" ") else b.append(c)
+            }
+        }
+        return b.append('"').toString()
+    }
+
+    private fun exportArtifacts() {
+        val source = File(app.filesDir, "artifacts")
+        val target = File(app.filesDir, "exports").apply { mkdirs() }
+        source.listFiles()?.filter { it.isFile }?.forEach { file ->
+            runCatching { file.copyTo(File(target, "${skill}-${file.name}"), overwrite = true) }
+        }
+    }
+
+    // ---- the plumbing shared with the reconciliation test -------------------------------------
+
+    private val stepLog = mutableListOf<String>()
+
+    private fun step(name: String) {
+        Log.i("MusaedLive", "step: $name")
+        println("MUSAED_STEP $name")
+        stepLog.add(name)
+    }
+
+    private companion object {
+        /** The approval card's allow-once button: the turn does not run code until it is tapped. */
+        const val ALLOW_ONCE = "السماح مرة"
+    }
+
+    private fun artifactCount(): Int =
+        File(app.filesDir, "artifacts").listFiles()?.count { it.isFile } ?: 0
+
+    private fun artifactListing(): String =
+        File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }
+            ?.joinToString(", ") { "${it.name} ${it.length()} bytes" }.orEmpty()
+
+    private fun clickOnDevice(label: String): Boolean {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.findObject(By.text(label))?.let { node ->
+            node.click()
+            return true
+        }
+        repeat(4) {
+            val list = device.findObject(By.scrollable(true)) ?: return false
+            list.scroll(Direction.DOWN, 0.9f)
+            device.wait(Until.findObject(By.text(label)), 1_500)?.let { node ->
+                node.click()
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun attachFromDownloads(name: String, expected: Int) {
+        step("attach: $name")
+        tapDescExact("مرفق")
+        pickFromDownloads(name)
+        awaitTrue(45_000) { attachedCount() >= expected }
+    }
+
+    private fun attachedCount(): Int =
+        compose.onAllNodesWithContentDescription("شيل المرفق", substring = true).fetchSemanticsNodes().size
+
+    private fun pickFromDownloads(name: String) {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        // The picker's rows are one line and this emulator's screen is narrow, so a long file name
+        // is ellipsised: match a prefix that still tells two similar files apart.
+        val probe = name.take(10)
+        val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 15_000)
+        step("picker: open = $opened, waiting for $probe")
+        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
+            device.findObject(By.descContains("Show roots"))?.click()
+            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+            device.findObject(By.text("Downloads"))?.click()
+            device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
+        }
+        val file = device.findObject(By.textStartsWith(probe))
+        assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
+        file.click()
+        val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
+        step("picker: closed, app in front = $back")
+    }
+
+    private fun openImportScreen() {
+        val hint = "الصق لينك ريبو GitHub"
+        for (attempt in 1..3) {
+            if (hasText(hint)) return
+            step("import screen: attempt $attempt")
+            if (hasText("تسجيل الخروج") || hasText("بحث في المحادثات")) {
+                back()
+                if (manualClock) compose.mainClock.advanceTimeBy(600)
+                compose.waitForIdle()
+            }
+            openDrawer()
+            if (manualClock) compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            tapLast("استيراد من GitHub")
+            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val up = runCatching { awaitTrue(20_000) { hasText(hint) } }.isSuccess
+            step("import screen attempt $attempt up=$up")
+            if (up) return
+        }
+        throw AssertionError("the import screen never came up; on screen: " + screenText())
+    }
+}
