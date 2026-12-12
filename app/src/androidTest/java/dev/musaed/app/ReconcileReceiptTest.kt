@@ -78,6 +78,10 @@ class ReconcileReceiptTest {
         )
 
         assertFalse("the tool reported an error: ${result.text.take(300)}", result.isError)
+        assertTrue(
+            "the call has to return the artifact id the chat persists",
+            !result.artifactId.isNullOrBlank()
+        )
         val added = artifacts.artifacts.value.drop(before)
         assertEquals("exactly one workbook has to be written", 1, added.size)
         val artifact = added.single()
@@ -85,6 +89,7 @@ class ReconcileReceiptTest {
         assertEquals(xlsx, artifact.mime)
         assertTrue("the workbook has to hold bytes", artifact.sizeBytes > 0)
         assertEquals("receipt-test-conversation", artifact.conversationId)
+        assertEquals("the id the tool returned is the one in the store", artifact.id, result.artifactId)
 
         // The receipt is what the model may quote: the store's own name, and never the instruction
         // to build the file again.

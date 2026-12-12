@@ -122,7 +122,9 @@ object ReconcileTool {
             truthful + "\n\n" + written.text +
                 if (written.isError) "" else
                     "\nIt holds the four sheets already; there is nothing to pass to write_file.",
-            written.isError
+            written.isError,
+            // The chat draws the file card from this id, so it never has to read the prose.
+            artifactId = written.artifactId
         )
     }
 

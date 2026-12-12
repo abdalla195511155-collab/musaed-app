@@ -118,7 +118,8 @@ object ArtifactWriter {
             return McpToolResult(
                 "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files " +
                     "screen under the assistant's outputs, and can be opened or saved from there.",
-                false
+                false,
+                artifactId = artifact.id
             )
         }
 
