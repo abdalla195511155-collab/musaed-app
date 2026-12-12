@@ -204,6 +204,10 @@ class LiveReconciliationTest : AppUiTest() {
 
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
+        // The comparison against Claude's run is per turn, and the emulator keeps files between
+        // runs, so the tool log starts empty: every call counted from here belongs to this turn.
+        Graph.audit.clear()
+        step("tool log cleared before the turn")
         step("send the turn")
         val sentAt = System.currentTimeMillis()
         tapDesc("إرسال")
@@ -279,6 +283,7 @@ class LiveReconciliationTest : AppUiTest() {
                 ", approvals=$approvals" +
                 ", cardWaiting=" + hasText(ALLOW_ONCE) +
                 ", last=${messages.lastOrNull()?.role}:${messages.lastOrNull()?.content?.take(120)}"
+            dumpSteps()
             step("no answer: $state")
             shoot("no-answer")
             throw AssertionError("the turn never finished: $state")
@@ -301,6 +306,7 @@ class LiveReconciliationTest : AppUiTest() {
             // workbook. The picture comes first so it is in the artifact even though this throws.
             shoot("no-artifact")
             dumpTurn()
+            dumpSteps()
             val last = Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
             val said = last?.content.orEmpty()
             step("no artifact: artifacts=[${artifactListing()}] answer=${said.take(700)}")
@@ -313,6 +319,7 @@ class LiveReconciliationTest : AppUiTest() {
         // the send to the file existing, and what the file is called and how big it is.
         val took = (System.currentTimeMillis() - sentAt) / 1000
         step("artifact written after ${took}s: ${artifactListing()}")
+        dumpSteps()
 
         // 6. A device screenshot of the answer, saved where the workflow pulls from.
         shoot("live-reconciliation-answer")
@@ -376,6 +383,46 @@ class LiveReconciliationTest : AppUiTest() {
     }
 
     /** Every message of the turn, tool results included, where the workflow can pull it. */
+    /**
+     * The turn's own record of what it did, one line per tool call in the order it ran.
+     *
+     * The comparison against Claude's run has to be made from this, not from memory: every call
+     * with its name, its arguments, whether it errored and how long it took. The audit store keeps
+     * the newest 500 calls in filesDir, and this writes the same list as JSONL next to the artifact
+     * so the pull gets it either way.
+     */
+    private fun dumpSteps() {
+        runCatching {
+            val calls = Graph.audit.entries.value.sortedBy { it.at }
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
+            File(target, "live-steps.jsonl").writeText(
+                calls.joinToString("\n") { e ->
+                    """{"at":${e.at},"tool":"${e.tool}","connector":"${e.connector}","ms":${e.durationMs},"error":${e.isError},"decision":"${e.decision}","args":${quote(e.argumentsJson)},"result":${quote(e.result)}}"""
+                }
+            )
+            step("tool calls in this turn: ${calls.size}")
+            calls.forEachIndexed { i, e ->
+                step("call ${i + 1}: ${e.tool} ${e.durationMs}ms error=${e.isError} decision=${e.decision} args=${e.argumentsJson.take(120)}")
+            }
+        }
+    }
+
+    /** A JSON string literal, so a tool's own arguments cannot break the line format. */
+    private fun quote(raw: String): String {
+        val b = StringBuilder("\"")
+        raw.forEach { c ->
+            when (c) {
+                '"' -> b.append("\\\"")
+                '\\' -> b.append("\\\\")
+                '\n' -> b.append("\\n")
+                '\r' -> b.append("\\r")
+                '\t' -> b.append("\\t")
+                else -> if (c < ' ') b.append(" ") else b.append(c)
+            }
+        }
+        return b.append('"').toString()
+    }
+
     private fun dumpTurn() {
         runCatching {
             val target = File(app.filesDir, "exports").apply { mkdirs() }
