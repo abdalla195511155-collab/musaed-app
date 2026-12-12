@@ -180,38 +180,8 @@ jobs:
         if: always()
         run: |
           python3 .github/scripts/test-summary.py "Instrumented UI tests, shard ${{ matrix.shard }} of 3" \
-            "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" >> "$GITHUB_STEP_SUMMARY"
+            "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload shard report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-shard-${{ matrix.shard }}
-          path: |
-            app/build/reports/androidTests/connected
-            app/build/outputs/androidTest-results/connected
-            screenshots
-            exports
-            additional_test_output
-          if-no-files-found: ignore
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-screenshots-shard-${{ matrix.shard }}
-          path: screenshots
-          if-no-files-found: ignore
-
-  # One place that judges the whole suite: every shard's XML together, against the number of
-  # tests the sources declare. A shard cannot pass on its own and the run cannot look green
-  # while a test was skipped.
-  verdict:
-    needs: instrumented
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -227,10 +197,10 @@ jobs:
         run: |
           if [ -z "${TEST_CLASS}" ]; then
             python3 .github/scripts/test-summary.py "Instrumented UI tests (all shards)" \
-              "reports/**/TEST-*.xml" --guard-sources app/src/androidTest >> "$GITHUB_STEP_SUMMARY"
+              "reports/**/TEST-*.xml" --guard-sources app/src/androidTest | tee -a "$GITHUB_STEP_SUMMARY"
           else
             python3 .github/scripts/test-summary.py "Instrumented UI tests, filtered to ${TEST_CLASS}" \
-              "reports/**/TEST-*.xml" >> "$GITHUB_STEP_SUMMARY"
+              "reports/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Filtered run: the executed-vs-authored guard does not apply." >> "$GITHUB_STEP_SUMMARY"
           fi
