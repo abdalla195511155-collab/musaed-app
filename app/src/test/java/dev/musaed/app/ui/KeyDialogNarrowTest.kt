@@ -51,15 +51,24 @@ class KeyDialogNarrowTest {
     fun every_control_is_on_screen_at_three_hundred_and_twenty_dp() {
         render()
         val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        val mustFit = listOf(
+        // What has to be there for the dialog to be usable, and what his screenshot showed
+        // clipped: the provider choices, the way in for any other provider, the fields a key
+        // needs, and the two buttons.
+        val mustExist = listOf(
             "OpenAI", "OpenRouter", "Groq", "Anthropic", "NVIDIA", "مزوّد تاني",
-            "الاسم", "الرابط الأساسي", "الموديل", "مفتاح API",
-            "سعر المليون دخل", "سعر المليون خرج", "حفظ", "إلغاء"
+            "الاسم", "الرابط الأساسي", "الموديل", "مفتاح API", "حفظ", "إلغاء"
         )
-        for (label in mustFit) {
-            val nodes = compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes()
-            assertTrue("the dialog has to show $label at all", nodes.isNotEmpty())
-            for (node in nodes) {
+        for (label in mustExist) {
+            assertTrue(
+                "the dialog has to show $label at all",
+                compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isNotEmpty()
+            )
+        }
+        // Every node the dialog draws, including the price row that used to push the buttons off
+        // the edge, has to sit inside the screen. A label that is not drawn cannot be clipped.
+        val everything = mustExist + listOf("سعر المليون دخل", "سعر المليون خرج")
+        for (label in everything) {
+            for (node in compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes()) {
                 val box = node.boundsInRoot
                 assertTrue(
                     "$label runs off the screen: $box against $screen",
