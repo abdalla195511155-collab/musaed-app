@@ -24,13 +24,54 @@ because a fixture that is easy to parse proves nothing:
 Run from the repository root:  python3 .github/scripts/make-live-fixtures.py
 """
 
+import io
 import random
+import re
+import zipfile
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
 from openpyxl import Workbook
+from reportlab import rl_config
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+
+# The same seed has to produce the same bytes, or every diff of a fixture is noise and a real change
+# hides in it. reportlab stamps a creation time and a document id into every PDF unless it is told
+# to be invariant, so it is told.
+rl_config.invariant = 1
+
+# An xlsx carries the same kind of stamp in its own properties.
+FIXTURE_TIME = datetime(2026, 8, 1, 0, 0, 0)
+
+
+def save_workbook(book, path):
+    """Save an xlsx with every archive entry stamped at the fixture's own time.
+
+    openpyxl writes the zip with the wall clock in each entry, so two runs of the same seed produce
+    two different files for no reason. Rewriting the archive with one fixed timestamp is what makes
+    the same seed produce the same bytes.
+    """
+    buffer = io.BytesIO()
+    book.save(buffer)
+    buffer.seek(0)
+    with zipfile.ZipFile(buffer) as source:
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+            for item in source.infolist():
+                info = zipfile.ZipInfo(item.filename, date_time=(2026, 8, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                body = source.read(item.filename)
+                if item.filename == "docProps/core.xml":
+                    # openpyxl stamps the wall clock into dcterms:modified on the way out, whatever
+                    # the workbook's own properties say, so the stamp is replaced here.
+                    body = re.sub(
+                        rb"<dcterms:modified[^>]*>[^<]*</dcterms:modified>",
+                        b'<dcterms:modified xsi:type="dcterms:W3CDTF">2026-08-01T00:00:00Z'
+                        b"</dcterms:modified>",
+                        body,
+                    )
+                target.writestr(info, body)
 
 ASSETS = Path("app/src/androidTest/assets")
 TESTS = Path("app/src/test/resources/reconciliation")
@@ -143,6 +184,8 @@ def write_statement(path, pages, account, title):
 
 def write_ledger(path, opening, postings):
     book = Workbook()
+    book.properties.created = FIXTURE_TIME
+    book.properties.modified = FIXTURE_TIME
     sheet = book.active
     sheet.title = "GL"
     sheet.append(
@@ -179,7 +222,7 @@ def write_ledger(path, opening, postings):
                 entry_type,
             ]
         )
-    book.save(str(path))
+    save_workbook(book, str(path))
 
 
 def main():

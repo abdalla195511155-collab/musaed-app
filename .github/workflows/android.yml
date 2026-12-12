@@ -55,6 +55,14 @@ jobs:
       - name: Test the retry rule
         run: bash .github/scripts/gradle-retry-selftest.sh
 
+      # The fixtures come from one seed, so the same seed has to produce the same bytes: a fixture
+      # that changes on every run turns every diff into noise, and noise is where a real change
+      # hides. Runs the generator twice from clean copies and compares.
+      - name: Fixtures are byte-stable
+        run: |
+          python3 -m pip install --quiet openpyxl reportlab
+          python3 .github/scripts/check-fixtures-stable.py .
+
       - name: Unit tests
         run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
