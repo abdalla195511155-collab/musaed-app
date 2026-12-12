@@ -238,7 +238,7 @@ abstract class LiveSkillTest : AppUiTest() {
      * navigation and the report should say which one happened.
      */
     private fun reachTheChat() {
-        if (hasText(CHAT_PROMPT)) {
+        if (runCatching { hasText(CHAT_PROMPT) }.getOrDefault(false)) {
             step("the chat is already up")
             return
         }
@@ -253,13 +253,23 @@ abstract class LiveSkillTest : AppUiTest() {
             compose.mainClock.autoAdvance = false
             compose.mainClock.advanceTimeBy(1_000)
         }
-        compose.waitForIdle()
-        awaitWindowFocus()
-        val up = runCatching { awaitTrue(30_000) { hasText(CHAT_PROMPT) } }.isSuccess
+        runCatching { compose.waitForIdle() }
+        runCatching { awaitWindowFocus() }
+        // The device's own accessibility tree, not the Compose rule: after the activity is replaced
+        // the rule can hold no hierarchy at all, and then a Compose query throws instead of
+        // answering, which is exactly how three runs died with "No compose hierarchies found".
+        val device = androidx.test.uiautomator.UiDevice
+            .getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+        var up = device.wait(androidx.test.uiautomator.Until.hasObject(
+            androidx.test.uiautomator.By.text(CHAT_PROMPT)), 30_000)
+        if (!up) {
+            up = runCatching { awaitTrue(10_000) { hasText(CHAT_PROMPT) } }.isSuccess
+        }
         step("relaunched, chat up=$up")
         if (!up) {
-            shoot("no-chat")
-            throw AssertionError("the chat never came up after a relaunch; on screen: " + screenText())
+            runCatching { shoot("no-chat") }
+            val described = runCatching { screenText() }.getOrElse { "the screen could not be read" }
+            throw AssertionError("the chat never came up after a relaunch; on screen: " + described)
         }
     }
 
@@ -416,6 +426,12 @@ abstract class LiveSkillTest : AppUiTest() {
         Log.i("MusaedLive", "step: $name")
         println("MUSAED_STEP $name")
         stepLog.add(name)
+        // Written as it happens, not at the end: three runs died before the capture and left no
+        // record of how far they got, which made the failure a guess about the wrong screen.
+        runCatching {
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
+            File(target, "steps-$skill.log").appendText(name + "\n")
+        }
     }
 
     private companion object {
