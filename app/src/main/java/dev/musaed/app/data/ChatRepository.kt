@@ -815,7 +815,7 @@ class ChatRepository(
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
             if (call.tool == PythonTool.TOOL) {
-                return PythonTool.run(
+                return PythonTool.runOffThread(
                     files = fileRecords,
                     artifacts = artifacts,
                     conversationId = _currentId.value,

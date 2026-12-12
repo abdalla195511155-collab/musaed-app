@@ -7,6 +7,8 @@ import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.FileStatus
 import dev.musaed.app.data.McpTool
 import dev.musaed.app.data.McpToolResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,6 +126,26 @@ object PythonTool {
             // the script wrote, so nothing of value lives in the run folder.
             runCatching { runDir.deleteRecursively() }
         }
+    }
+
+    /**
+     * The same call, off the thread that asked for it.
+     *
+     * [run] blocks until the script finishes, and a script may hold the interpreter for the tool's
+     * whole five minutes. The turn that asks for it starts on the main thread, so calling [run]
+     * there freezes the app: no tap is delivered, the card that is waiting for an answer cannot be
+     * answered, and the screen stays on the step it was on. From outside that looks like a stuck
+     * turn, not a blocked thread, which is why every caller goes through here.
+     */
+    suspend fun runOffThread(
+        files: FileRecordStore,
+        artifacts: ArtifactStore,
+        conversationId: String?,
+        argumentsJson: String,
+        runner: CodeRunner,
+        root: File
+    ): McpToolResult = withContext(Dispatchers.IO) {
+        run(files, artifacts, conversationId, argumentsJson, runner, root)
     }
 
     /** Copies the conversation's files into `inputs/`, skipping anything too large to be worth it. */
