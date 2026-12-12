@@ -177,6 +177,20 @@ jobs:
           disable-animations: true
           script: bash .github/scripts/run-instrumented.sh
 
+      # The workbook and the pictures live in the app's own external files, and on API 30 the
+      # shell cannot read another app's files: every run until now uploaded an empty exports
+      # folder while the test said the file was written. run-as reads them as the app itself.
+      - name: Pull the app's pictures and the workbook it wrote
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p screenshots exports
+          base=/storage/emulated/0/Android/data/dev.musaed.app/files
+          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
+            | tar -xf - -C . || true
+          echo "--- pulled ---"
+          ls -l screenshots exports 2>/dev/null || true
+
       - name: Shard summary
         if: always()
         run: |
