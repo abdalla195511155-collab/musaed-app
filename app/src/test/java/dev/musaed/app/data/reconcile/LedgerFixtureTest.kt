@@ -32,8 +32,12 @@ class LedgerFixtureTest {
         )
         val table = extraction.tables.firstOrNull()
         val shape = if (table == null) "no table (${extraction.reason})"
-        else "${table.rows.size} rows x ${table.rows.firstOrNull()?.size ?: 0} cols; " +
-            "first three rows: ${table.rows.take(3)}"
+        else "${table.rowCount} rows x ${table.columnCount} cols; first cells: " +
+            (1..3).joinToString(" | ") { r ->
+                (0 until minOf(table.columnCount, 7)).joinToString(",") { c ->
+                    table.cell(r, c)?.text ?: "-"
+                }
+            }
 
         val built = LedgerTableBuilder.build(extraction)
         assertTrue(
