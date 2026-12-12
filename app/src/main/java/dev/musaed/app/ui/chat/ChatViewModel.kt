@@ -10,6 +10,7 @@ import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentKind
 import dev.musaed.app.data.AttachmentReader
+import dev.musaed.app.data.scale.Limits
 import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.ChatStatus
@@ -106,7 +107,10 @@ class ChatViewModel(
                             ingestor.ingest(
                                 context.applicationContext,
                                 uri,
-                                maxBytes = AttachmentReader.MAX_DOC_BYTES
+                                // What the phone will store, not what one request can carry: a
+                                // 60 MB ledger cannot go into a message as text, but the tools can
+                                // read it from disk, so it is kept and described, not refused.
+                                maxBytes = Limits.INTAKE_BYTES
                             )
                         )
                     }.getOrElse { error ->

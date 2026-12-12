@@ -128,6 +128,47 @@ class ArtifactStore(context: Context) {
         return artifact
     }
 
+    /**
+     * Saves a file that is already on disk, by moving it into the artifacts folder.
+     *
+     * The alternative, [saveBytes], takes a ByteArray: fine for an image, wrong for a workbook
+     * written from 200,000 rows, because it would read the whole output back into memory to store
+     * it. This moves the file (or copies it in 64 KB blocks when the rename crosses a filesystem),
+     * so an output of any size costs one block of memory.
+     */
+    fun saveFile(
+        name: String,
+        kind: ArtifactKind,
+        mime: String,
+        source: File,
+        conversationId: String? = null
+    ): Artifact {
+        val safeName = name.trim().ifBlank { "artifact" }.take(60)
+            .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
+        val id = UUID.randomUUID().toString()
+        val fileName = "$id-$safeName"
+        val target = File(folder, fileName)
+        val moved = runCatching { source.renameTo(target) }.getOrDefault(false)
+        if (!moved) {
+            runCatching {
+                source.inputStream().use { input ->
+                    target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                }
+            }
+        }
+        val artifact = Artifact(
+            id = id,
+            name = safeName,
+            kind = kind,
+            mime = mime,
+            sizeBytes = target.length(),
+            conversationId = conversationId,
+            fileName = fileName
+        )
+        write(_artifacts.value + artifact)
+        return artifact
+    }
+
     /** Absolute path of the stored file, for viewers that need the bytes rather than the text. */
     fun pathOf(artifact: Artifact): String = File(folder, artifact.fileName).absolutePath
 

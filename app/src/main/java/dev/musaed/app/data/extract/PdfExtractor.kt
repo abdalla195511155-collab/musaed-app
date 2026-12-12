@@ -106,6 +106,60 @@ internal object PdfExtractor {
         return if (reorderedScore >= writtenScore) reordered else asWritten
     }
 
+    /**
+     * The same reader, rendering only the pages in [from]..[to].
+     *
+     * A statement that runs to hundreds of pages is asked about a few of them at a time, and
+     * rendering every page to answer about one is how a preview turns into an out-of-memory kill.
+     * The page tree is still parsed whole (that is cheap: it is object references, not text), but
+     * only the requested pages have their content streams decoded and their text built.
+     */
+    fun extractRange(bytes: ByteArray, from: Int, to: Int): ExtractionResult {
+        val document = PdfDocument(bytes)
+        val pages = document.pages()
+        if (pages.isEmpty()) return extract(bytes)
+        val first = from.coerceIn(1, pages.size)
+        val last = to.coerceIn(first, pages.size)
+        val warnings = ArrayList<String>()
+        val unmappedFonts = LinkedHashSet<String>()
+        var undecoded = 0
+        val blocks = ArrayList<Block>(last - first + 1)
+        for (index in (first - 1)..(last - 1)) {
+            val parsed = pages[index].extractLines()
+            undecoded += parsed.undecoded
+            unmappedFonts.addAll(parsed.unmappedFonts)
+            if (parsed.undecoded > 0) {
+                warnings.add(
+                    "page ${index + 1}: ${parsed.undecoded} characters came from fonts without a " +
+                        "usable encoding map (${parsed.unmappedFonts.joinToString(", ")})"
+                )
+            }
+            blocks.add(Block.Page(index + 1, TextUtil.tidy(parsed.text(reordered = true))))
+        }
+        val text = blocks.filterIsInstance<Block.Page>().joinToString("\n\n") { it.text }
+        val status = when {
+            text.isBlank() -> ExtractionStatus.PARTIAL
+            undecoded > 0 -> ExtractionStatus.PARTIAL
+            else -> ExtractionStatus.OK
+        }
+        val reason = when {
+            undecoded > 0 ->
+                "$undecoded characters could not be decoded and were dropped: " +
+                    "${unmappedFonts.joinToString(", ")} has no ToUnicode map"
+            text.isBlank() -> "the requested pages have no text layer (they are probably a scan)"
+            else -> null
+        }
+        return ExtractionResult(
+            type = DocumentType.PDF,
+            status = status,
+            text = text,
+            blocks = blocks,
+            pageCount = pages.size,
+            reason = reason,
+            warnings = warnings
+        )
+    }
+
     // ---------------------------------------------------------------------------------------
     // PDF values
     // ---------------------------------------------------------------------------------------
