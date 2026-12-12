@@ -246,17 +246,17 @@ class AddOnInstaller(private val github: GitHubClient) {
 
         if (folder.isBlank()) {
             manifest = readManifest(ref, branch, "")
-            skills = collectSkillPaths(ref, branch, "")
+            skills = readSkills(ref, branch, "")
             if (skills.isEmpty() && manifest == null) {
                 // Not a single component at the root. A Claude plugin repository keeps each plugin
                 // in its own folder, so one plugin is read from its folder and several are offered.
                 folder = resolvePluginFolder(ref, branch)
                 manifest = readManifest(ref, branch, folder)
-                skills = collectSkillPaths(ref, branch, folder)
+                skills = readSkills(ref, branch, folder)
             }
         } else {
             manifest = readManifest(ref, branch, folder)
-            skills = collectSkillPaths(ref, branch, folder)
+            skills = readSkills(ref, branch, folder)
         }
 
         if (skills.isEmpty() && manifest == null) {
@@ -324,6 +324,13 @@ class AddOnInstaller(private val github: GitHubClient) {
         }
         return null
     }
+
+    /** The skill bodies themselves: the paths are only where to read them from. */
+    private suspend fun readSkills(ref: RepoRef, branch: String, folder: String): List<AddOnSkill> =
+        collectSkillPaths(ref, branch, folder).mapNotNull { path ->
+            runCatching { github.file(ref, path, branch) }.getOrNull()
+                ?.let { AddOnParser.parseSkill(path, it.text, MAX_SKILL_CHARS) }
+        }
 
     private suspend fun collectSkillPaths(ref: RepoRef, branch: String, folder: String): List<String> {
         val paths = mutableListOf<String>()
