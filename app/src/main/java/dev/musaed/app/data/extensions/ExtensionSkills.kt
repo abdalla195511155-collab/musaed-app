@@ -19,19 +19,33 @@ class ExtensionSkills(
      * so the model can choose a skill from its description and then read the file itself instead
      * of waiting for the user to type the name.
      */
-    fun catalog(maxChars: Int = 4_000): String {
-        val builder = StringBuilder()
-        for (record in enabled()) {
-            for (skill in record.skills) {
+    fun catalog(maxChars: Int = 8_000): String {
+        // Every installed skill has to appear. A budget that silently stops halfway leaves the
+        // model unable to choose the skills it was never told about, and the plugin's own order
+        // decides which ones vanish. So the budget shortens descriptions, never the list.
+        val entries = enabled().flatMap { record ->
+            record.skills.map { skill ->
                 // entryPath is the path as installed, which is what read_skill_file resolves and
                 // what the model has to be given: the plugin's own folder is already part of it.
-                val line = "- ${skill.name}: ${skill.description.ifBlank { record.description }}" +
-                    " (read ${skill.entryPath})"
-                if (builder.length + line.length > maxChars) return builder.toString().trim()
-                builder.append(line).append('\n')
+                listOf(
+                    skill.name,
+                    skill.description.ifBlank { record.description },
+                    skill.entryPath
+                )
             }
         }
-        return builder.toString().trim()
+        if (entries.isEmpty()) return ""
+        fun render(description: (String) -> String): String = entries.joinToString("\n") {
+            "- ${it[0]}: ${description(it[1])} (read ${it[2]})"
+        }
+        val full = render { it }
+        if (full.length <= maxChars) return full
+        val firstSentence = render { text ->
+            val cut = text.indexOf(". ")
+            if (cut > 0) text.take(cut + 1) else text
+        }
+        if (firstSentence.length <= maxChars) return firstSentence
+        return entries.joinToString("\n") { "- ${it[0]} (read ${it[2]})" }
     }
 
     /** Bodies for the skills this message named, within a character budget. */
