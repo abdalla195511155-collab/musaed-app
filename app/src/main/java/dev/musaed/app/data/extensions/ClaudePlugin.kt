@@ -28,7 +28,13 @@ data class ClaudePlugin(
     val author: String = "",
     val homepage: String = "",
     val license: String = "",
-    val keywords: List<String> = emptyList()
+    val keywords: List<String> = emptyList(),
+    /**
+     * Where the manifest says its components live, when it says so: `skills`, `commands`,
+     * `agents`, `hooks`, `mcpServers`. A string or a list of strings; an inline object is a
+     * different thing and is not read here.
+     */
+    val declared: Map<String, List<String>> = emptyMap()
 )
 
 /** One skill inside a plugin: its folder, its entry file, and the files that belong to it. */
@@ -111,6 +117,9 @@ object ClaudePluginReader {
     const val MCP_DESCRIPTOR = ".mcp.json"
     const val CONNECTORS_DOC = "CONNECTORS.md"
 
+    /** The manifest keys that can name where a component lives. */
+    val COMPONENT_KEYS = listOf("skills", "commands", "agents", "hooks", "mcpServers")
+
     /** Ignored when counting code, so a vendored folder cannot decide the classification. */
     private val SKIP_DIRS = listOf("node_modules/", ".git/", "dist/", "build/")
 
@@ -136,7 +145,16 @@ object ClaudePluginReader {
             author = author.trim(),
             homepage = obj.str("homepage").orEmpty().trim(),
             license = obj.str("license").orEmpty().trim(),
-            keywords = keywords
+            keywords = keywords,
+            declared = COMPONENT_KEYS.mapNotNull { key ->
+                val paths = when (val value = obj[key]) {
+                    is JsonArray -> value.mapNotNull {
+                        runCatching { it.jsonPrimitive.content }.getOrNull()?.trim()
+                    }
+                    else -> obj.str(key).orEmpty().trim().let { if (it.isEmpty()) emptyList() else listOf(it) }
+                }.filter { it.isNotEmpty() }
+                if (paths.isEmpty()) null else key to paths
+            }.toMap()
         )
     }
 
@@ -156,6 +174,32 @@ object ClaudePluginReader {
     }
 
     /**
+     * The paths a manifest declares for one kind, resolved against the plugin root.
+     *
+     * A declared path is relative to the plugin, so `../shared/skills` is a real thing a plugin
+     * may say. It is clamped to the repository: a path that climbs out of the tree is refused
+     * rather than followed, and the caller is told by getting an empty list back.
+     */
+    fun declaredPaths(root: String, declared: List<String>, allPaths: Collection<String>): List<String> {
+        val base = root.trim('/').split('/').filter { it.isNotEmpty() }
+        return declared.mapNotNull { raw ->
+            val parts = base.toMutableList()
+            var escaped = false
+            for (segment in raw.trim().trim('/').split('/')) {
+                when (segment) {
+                    "", "." -> Unit
+                    ".." -> if (parts.isEmpty()) escaped = true else parts.removeAt(parts.size - 1)
+                    else -> parts.add(segment)
+                }
+            }
+            if (escaped) return@mapNotNull null
+            val resolved = parts.joinToString("/")
+            // A declared folder is real when something in the tree lives under it.
+            if (allPaths.any { it == resolved || it.startsWith("$resolved/") }) resolved else null
+        }.distinct()
+    }
+
+    /**
      * Everything the plugin holds under [root], from the tree alone. Resources are attached to
      * the skill whose folder they sit in, so the folder structure survives the install.
      */
@@ -172,7 +216,15 @@ object ClaudePluginReader {
         val byPath = scoped.associateBy { it.path }
         val code = scoped.filter { isCode(it.path) }.map { it.path }.take(20)
 
-        val skillEntries = scoped
+        // A manifest may put its skills somewhere other than `skills/`, including outside the
+        // plugin's own folder. Those files are in the tree all the same, and a plugin whose skills
+        // are declared elsewhere used to install with none.
+        val declaredSkills = declaredPaths(root, plugin.declared["skills"].orEmpty(), files.map { it.path })
+        val declaredSkillFiles = files.filter { file ->
+            declaredSkills.any { file.path.startsWith("$it/") }
+        }
+        val considered = (scoped + declaredSkillFiles).distinctBy { it.path }
+        val skillEntries = considered
             .filter { it.path.substringAfterLast('/').equals("SKILL.md", ignoreCase = true) }
             .sortedBy { it.path }
         val folders = skillEntries.map { it.path.substringBeforeLast('/') }
@@ -181,7 +233,7 @@ object ClaudePluginReader {
         // with that skill instead of being pooled at the plugin level.
         val skills = skillEntries.map { entry ->
             val folder = entry.path.substringBeforeLast('/')
-            val resources = scoped.filter { file ->
+            val resources = considered.filter { file ->
                 file.path != entry.path &&
                     file.path.startsWith("$folder/") &&
                     folders.none { other -> other != folder && file.path.startsWith("$other/") } &&
@@ -201,7 +253,10 @@ object ClaudePluginReader {
             .filter { it.path.substringAfterLast('/') in setOf("README.md", CONNECTORS_DOC, "LICENSE") }
             .map { it.path }
         val manifestPath = scoped.firstOrNull { it.path == prefix + PLUGIN_MANIFEST }?.path
-        val mcpPath = scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
+        // `mcpServers` may be a path to a file rather than the default `.mcp.json`.
+        val declaredMcp = declaredPaths(root, plugin.declared["mcpServers"].orEmpty(), files.map { it.path })
+            .firstOrNull { it.endsWith(".json", ignoreCase = true) }
+        val mcpPath = declaredMcp ?: scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
 
         val ordered = buildList {
             skills.forEach { skill ->
