@@ -366,7 +366,7 @@ class LiveReconciliationTest : AppUiTest() {
     /** Every message of the turn, tool results included, where the workflow can pull it. */
     private fun dumpTurn() {
         runCatching {
-            val target = File(app.getExternalFilesDir(null), "exports").apply { mkdirs() }
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
             File(target, "turn.txt").writeText(
                 Graph.chat.messages.value.joinToString("\n\n") { "${it.role}: ${it.content}" }
             )
@@ -436,7 +436,7 @@ class LiveReconciliationTest : AppUiTest() {
 
     private fun exportArtifacts() {
         val source = File(app.filesDir, "artifacts")
-        val target = File(app.getExternalFilesDir(null), "exports").apply { mkdirs() }
+        val target = File(app.filesDir, "exports").apply { mkdirs() }
         source.listFiles()?.filter { it.isFile }?.forEach { file ->
             runCatching { file.copyTo(File(target, file.name), overwrite = true) }
         }

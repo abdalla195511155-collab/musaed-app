@@ -185,7 +185,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p screenshots exports
-          base=/storage/emulated/0/Android/data/dev.musaed.app/files
+          base=/data/data/dev.musaed.app/files
           adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
             | tar -xf - -C . || true
           echo "--- pulled ---"

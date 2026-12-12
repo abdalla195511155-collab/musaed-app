@@ -146,7 +146,7 @@ fi
 # so the files are streamed out as the app's own uid with run-as and untarred here. That is the
 # only path that works for both the tour's pictures and the live turn's workbook.
 adb exec-out run-as dev.musaed.app tar -cf - \
-  -C /storage/emulated/0/Android/data/dev.musaed.app/files screenshots exports \
+  -C /data/data/dev.musaed.app/files screenshots exports \
   > device-files.tar 2>/dev/null || true
 tar -xf device-files.tar 2>/dev/null || true
 for dir in screenshots exports; do
