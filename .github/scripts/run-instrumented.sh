@@ -139,7 +139,15 @@ for pair in $FIXTURES; do
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
     -d "file:///sdcard/Download/$dst" >/dev/null 2>&1 || true
 done
+# The picker reads MediaStore, not the directory listing: a file can be on disk and still absent
+# from the list the picker shows. The per-file broadcast above is deprecated on API 30 and did not
+# do it for ten files pushed in a row - a run reported "staged in Downloads: ... gl.xlsx ..." and
+# the picker then listed nothing matching. Ask MediaStore to scan the directory itself, and prove
+# it answered by counting what the provider knows about.
+adb shell cmd media scan /sdcard/Download >/dev/null 2>&1 || true
 echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
+echo "media store knows: $(adb shell content query --uri content://media/external/file \
+  --projection _display_name 2>/dev/null | grep -c _display_name || echo 0) file(s)"
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
 # wholesale, and the first version of this silently dropped the key whenever a class was chosen.
