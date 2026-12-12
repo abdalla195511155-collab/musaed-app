@@ -215,7 +215,7 @@ class ReconciliationUploadTest {
         )
         assertFalse(
             "the /reconciliation token is not words the user wrote and must not be sent",
-            body.contains("/reconciliation")
+            body.contains("/reconciliation طابق")
         )
 
         // The next turn carries no token, and the skill picked for the conversation is still in

@@ -1015,9 +1015,13 @@ class ChatRepository(
             pluginSkills.catalog().takeIf { it.isNotBlank() }?.let { add(it) }
         }.joinToString("\n")
         if (catalog.isNotBlank()) {
-            parts += "## Available skills\n$catalog\n\nInvoke one by starting your message with " +
-                "/skill-name. If a skill points at a reference file, read that one file with " +
-                "${SkillFiles.qualifiedName()}."
+            parts += "## Available skills\n$catalog\n\n" +
+                "A skill is a set of instructions for one kind of work. Each line gives its name, " +
+                "what it does, and the file that holds it. When the request matches what a skill " +
+                "does, read that file with ${SkillFiles.qualifiedName()} and follow it before you " +
+                "start. If a skill points at a reference file, read that one file the same way. " +
+                "The user can also name a skill directly with /skill-name, which loads it for the " +
+                "turn."
         }
 
         val lower = userText.lowercase()
@@ -1035,17 +1039,16 @@ class ChatRepository(
             if (block != null) loaded += block
         }
 
-        // A skill named in the text with no token: by name, across every source, as before.
+        // A skill whose name happens to appear in the text is not a skill the user asked for:
+        // choosing is the model's job now, from the description, by reading the file. Add-ons are
+        // the exception because their skill bodies live in memory with no file to read, so a name
+        // in the message is still the only way to reach one.
         if (lower.isNotBlank()) {
-            skills.enabledSkills().forEach { skill ->
-                if (lower.contains(skill.name.lowercase())) loaded += skill.promptBlock()
-            }
             addOns.enabledSkillBodies().forEach { skill ->
                 if (lower.contains(skill.name.lowercase())) {
                     loaded += "## Skill: ${skill.name}\n${skill.body}"
                 }
             }
-            pluginSkills.bodies(lower, null).forEach { loaded += it }
         }
 
         val distinct = loaded.distinct()
