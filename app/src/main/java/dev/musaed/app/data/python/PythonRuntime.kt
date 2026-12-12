@@ -84,10 +84,19 @@ class PythonRuntime(private val context: Context) : CodeRunner {
             busy = true
         }
         val task = executor.submit(Callable { execute(request) })
+        var abandoned = false
         return try {
             task.get(request.timeoutMs + GRACE_MS, TimeUnit.MILLISECONDS)
         } catch (timeout: TimeoutException) {
             task.cancel(true)
+            abandoned = true
+            // A thread inside a C call does not take an interrupt, so the interpreter can still be
+            // running after its deadline. Keep it marked busy until that thread really unwinds: the
+            // single-thread executor runs the marker below only once the runaway has returned, so a
+            // second call is refused in words instead of starting on top of a live interpreter and
+            // hanging on the same interpreter with no deadline of its own. The class comment
+            // promised exactly this and the finally block used to undo it.
+            runCatching { executor.execute { busy = false } }
             CodeOutcome(
                 timedOut = true,
                 failure = "Stopped after ${request.timeoutMs / 1000} seconds: the script did not reach a " +
@@ -96,7 +105,7 @@ class PythonRuntime(private val context: Context) : CodeRunner {
         } catch (failure: Exception) {
             CodeOutcome(failure = "Python failed to run this script: ${failure.message ?: failure.javaClass.simpleName}")
         } finally {
-            busy = false
+            if (!abandoned) busy = false
         }
     }
 
