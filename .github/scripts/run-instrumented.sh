@@ -71,8 +71,8 @@ echo "animation scales: $(adb shell settings get global window_animation_scale |
 # debug key. The install then dies with INSTALL_FAILED_UPDATE_INCOMPATIBLE and not one test runs,
 # which reads like a suite failure and is not one. Remove the stale copy first, and say so.
 #
-# Retried, because one attempt is not enough: a run logged "adb: device offline" twice during the
-# single uninstall, the stale package survived, and the run died at the install with
+# Retried, because one attempt is not enough: run 48969307444 logged "adb: device offline" twice
+# during the single uninstall, the stale package survived, and the run died at the install with
 # INSTALL_FAILED_UPDATE_INCOMPATIBLE before a test existed. And an offline device answers nothing,
 # which the first version read as "not installed" - an empty answer is not an empty device.
 remove_package() {
@@ -81,6 +81,9 @@ remove_package() {
   for attempt in $(seq 1 40); do
     adb wait-for-device >/dev/null 2>&1 || true
     listing="$(adb shell pm list packages 2>/dev/null | tr -d '\r')"
+    # An offline device answers nothing, and an empty answer is not an empty device: the first
+    # version of this took "no match" for "not installed", the package stayed, and the run died at
+    # the install with INSTALL_FAILED_UPDATE_INCOMPATIBLE again. Wait for a real listing.
     if [ -z "$listing" ]; then
       echo "the device is not answering package manager yet (attempt $attempt)"
       sleep 3
