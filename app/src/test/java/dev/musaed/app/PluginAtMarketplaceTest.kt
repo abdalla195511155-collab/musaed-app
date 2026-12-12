@@ -110,7 +110,7 @@ class PluginAtMarketplaceTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
-                val other = elsewhere.values.firstOrNull { path.contains("/repos/${it.repo}/") }
+                val other = elsewhere.values.firstOrNull { path.contains("/repos/${it.repo}") }
                 if (other != null) {
                     val otherTree = """{"truncated":false,"tree":[
                         {"path":"${other.prefix}/.claude-plugin/plugin.json","type":"blob","size":10,"sha":"sha"},
@@ -197,11 +197,11 @@ class PluginAtMarketplaceTest {
     @Test
     fun `a name the catalog does not have is refused with the names it does have`() = runBlocking {
         serve()
-        val plan = installer.analyse("audit@anthropics/knowledge-work-plugins")
+        val plan = installer.analyse("ledger@anthropics/knowledge-work-plugins")
 
         val refusal = plan.refusal
         assertNotNull("the import is refused", refusal)
-        assertTrue("the missing name is quoted: ${refusal!!.title}", refusal.title.contains("audit"))
+        assertTrue("the missing name is quoted: ${refusal!!.title}", refusal.title.contains("ledger"))
         assertTrue("and what is there is listed: ${refusal.reason}", refusal.reason.contains("finance"))
     }
 
