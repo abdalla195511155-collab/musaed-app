@@ -40,9 +40,18 @@ object SkillFiles {
         return candidate.takeIf { it.isFile }
     }
 
-    /** The text of that file, cut to [maxChars], or null when it cannot be read. */
+    /**
+     * The text of that file, or null when it cannot be read.
+     *
+     * A file longer than [maxChars] is cut, and the cut is said in the text: a reference file that
+     * ends mid-sentence with no word about it reads as the whole file, and the model then answers
+     * from a part of it without knowing there was more.
+     */
     fun read(root: File, path: String, maxChars: Int = MAX_CHARS): String? {
         val file = resolve(root, path) ?: return null
-        return runCatching { file.readText() }.getOrNull()?.take(maxChars)
+        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        if (text.length <= maxChars) return text
+        return text.take(maxChars) + "\n\n[The file is longer than one read: " +
+            "$maxChars of ${text.length} characters are shown here. Ask before assuming the rest.]"
     }
 }

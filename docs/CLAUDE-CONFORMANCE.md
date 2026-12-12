@@ -64,7 +64,7 @@ row.
 | The model chooses a skill from its description | Yes, and reads the body itself | Yes, since the catalog names each skill's file and the prompt says to read it | `ChatRepository.kt:995-1066`, `ExtensionSkills.kt:22`, `SkillsRepository.kt:160` | `finance/skills/reconciliation/SKILL.md` | matching |
 | The user can invoke a skill directly | `/skill-name` | `/skill-name` in the composer | `ChatRepository.resolveSkillBlock` | Docs, skills | matching |
 | A skill name in ordinary text loads it | No: the model decides | No longer: removed with the description-driven selection | `ChatRepository.kt:1038-1050` | - | matching |
-| Name and description are always in context; the body only when used | Yes | Yes. A plugin's list keeps every skill and shortens descriptions to their first sentence before it shortens anything away; the app's own list is capped at 4,000 characters and still drops its tail | `SkillsRepository.kt:160`, `ExtensionSkills.kt:22` | Docs, plugins overview | different - only the app's own list can still lose a skill silently |
+| Name and description are always in context; the body only when used | Yes | Yes. Every list keeps every skill: a budget shortens descriptions to their first sentence and then to names and files, and never drops a skill. A reference file longer than one read says in its own text how much of it is shown | `SkillsRepository.kt:160-190`, `AddOns.kt:107-130`, `ExtensionSkills.kt:52`, `SkillFiles.kt:44-58` | Docs, plugins overview | matching - `SkillCatalogCapTest`, proved with sixty skills that do not fit and a file cut mid-way |
 | Arguments (`$ARGUMENTS`) substituted into the body | Yes | Not supported | - | `product-management/skills/sprint-planning/SKILL.md:17` | missing |
 
 ## Commands, agents and hooks

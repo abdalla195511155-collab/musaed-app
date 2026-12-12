@@ -104,17 +104,26 @@ class AddOnStore(context: Context) {
     fun find(source: String): AddOn? =
         _addOns.value.firstOrNull { it.source.equals(source, ignoreCase = true) }
 
-    /** One line per skill in every enabled add-on. */
+    /** One line per skill in every enabled add-on. No skill is dropped to fit the budget. */
     fun catalog(maxChars: Int = 4_000): String {
-        val builder = StringBuilder()
-        for (addOn in _addOns.value.filter { it.enabled && it.kind == AddOnKind.SKILL }) {
-            for (skill in addOn.skills) {
-                val line = "- ${skill.name}: ${skill.description.ifBlank { addOn.description }}"
-                if (builder.length + line.length > maxChars) return builder.toString().trim()
-                builder.append(line).append('\n')
+        val lines = _addOns.value
+            .filter { it.enabled && it.kind == AddOnKind.SKILL }
+            .flatMap { addOn ->
+                addOn.skills.map { skill ->
+                    listOf(skill.name, skill.description.ifBlank { addOn.description })
+                }
             }
+        if (lines.isEmpty()) return ""
+        fun render(describe: (String) -> String): String =
+            lines.joinToString("\n") { "- ${it[0]}: ${describe(it[1])}" }
+        val full = render { it }
+        if (full.length <= maxChars) return full
+        val firstSentence = render { text ->
+            val cut = text.indexOf(". ")
+            if (cut > 0) text.take(cut + 1) else text
         }
-        return builder.toString().trim()
+        if (firstSentence.length <= maxChars) return firstSentence
+        return lines.joinToString("\n") { "- ${it[0]}" }
     }
 
     fun enabledSkillBodies(maxChars: Int = 8_000): List<AddOnSkill> =

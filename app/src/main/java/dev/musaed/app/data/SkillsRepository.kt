@@ -158,15 +158,27 @@ class SkillsRepository(
      * name, which is the shortcut, not the mechanism.
      */
     fun catalog(maxChars: Int = 4_000): String {
-        val builder = StringBuilder()
-        for (skill in all().filter { isEnabled(it) }) {
+        // Every enabled skill has to appear. A budget that stops halfway leaves the model unable
+        // to choose the skills it was never told about, and the skill that vanishes is the one at
+        // the end of the list - silently, so nothing looks wrong. The budget shortens the
+        // description instead, and never the list.
+        val lines = all().filter { isEnabled(it) }.map { skill ->
             val folder = skill.id.substringAfter(':')
-            val line = "- ${skill.name}: ${skill.description.ifBlank { "no description" }}" +
-                " (read $folder/SKILL.md)"
-            if (builder.length + line.length > maxChars) break
-            builder.append(line).append('\n')
+            val description = skill.description.ifBlank { "no description" }
+            listOf(skill.name, description, "$folder/SKILL.md")
         }
-        return builder.toString().trim()
+        if (lines.isEmpty()) return ""
+        fun render(describe: (String) -> String): String = lines.joinToString("\n") {
+            "- ${it[0]}: ${describe(it[1])} (read ${it[2]})"
+        }
+        val full = render { it }
+        if (full.length <= maxChars) return full
+        val firstSentence = render { text ->
+            val cut = text.indexOf(". ")
+            if (cut > 0) text.take(cut + 1) else text
+        }
+        if (firstSentence.length <= maxChars) return firstSentence
+        return lines.joinToString("\n") { "- ${it[0]} (read ${it[2]})" }
     }
 
     fun enabledSkills(): List<Skill> = all().filter { isEnabled(it) }

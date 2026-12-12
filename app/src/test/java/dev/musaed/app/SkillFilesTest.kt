@@ -50,8 +50,12 @@ class SkillFilesTest {
     @Test
     fun longFilesAreCut() {
         val dir = root()
-        val text = SkillFiles.read(dir, "arabic-style/references/words.md", maxChars = 4)
-        assertEquals("كلمات".take(4), text)
+        val text = SkillFiles.read(dir, "arabic-style/references/words.md", maxChars = 4)!!
+        assertTrue("the file's own text comes first", text.startsWith("كلمات".take(4)))
+        assertTrue(
+            "and the cut is said out loud, so a part is never read as the whole: $text",
+            text.contains("The file is longer than one read")
+        )
     }
 
     @Test
