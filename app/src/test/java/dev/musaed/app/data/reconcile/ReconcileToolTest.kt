@@ -1,5 +1,6 @@
 package dev.musaed.app.data.reconcile
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,29 @@ class ReconcileToolTest {
         ledgerType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         windowDays = windowDays
     )
+
+    @Test
+    fun `the daily sheet's running difference is the sum of its own rows`() {
+        val text = run().text
+        val block = text.substringAfter("## المطابقة اليومية\n")
+        val rows = block.lines().filter { it.isNotBlank() && !it.startsWith("[") }
+        val body = rows.drop(1).map { it.split(",") }.filter { it.size >= 10 }
+        assertTrue("the daily sheet has rows", body.isNotEmpty())
+
+        var running = 0.0
+        body.forEach { cells ->
+            val net = cells[7].toDouble()
+            running = Money.round2(running + net)
+            assertEquals(
+                "the cumulative column is the sum of the days above it",
+                running,
+                cells[8].toDouble(),
+                0.005
+            )
+        }
+        // the last cumulative figure is the difference the summary reports
+        assertEquals(-230782.38, running, 0.005)
+    }
 
     @Test
     fun `the real statement against the real ledger gives the counts and the difference`() {
@@ -62,9 +86,9 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("## دفتر الأستاذ"))
         assertTrue(text, text.contains("تاريخ الكشف,بيان الكشف,مبلغ الكشف,تاريخ الدفتر"))
         assertTrue(text, text.contains("## كشف البنك"))
-        assertTrue(text, text.contains("الصفحة,التاريخ,الوصف/المرجع (كما في الكشف),المبلغ"))
+        assertTrue(text, text.contains("م,التاريخ,الوقت,دائن (إيداع),مدين (سحب),الصافي"))
         assertTrue(text, text.contains("## المطابقة اليومية"))
-        assertTrue(text, text.contains("التاريخ,عدد المطابق,إجمالي المطابق,عدد الكشف فقط"))
+        assertTrue(text, text.contains("التاريخ,قبض - الدفتر,دفع - الدفتر,قبض - البنك,سحب - البنك"))
 
         // The unmatched rows carry the matcher's reason, so the classification that follows is
         // about categories, not about guessing why a row did not match.

@@ -311,11 +311,14 @@ object ReconcileReport {
 
         // 3. Every statement row with the running balance the statement printed, and whether the
         //    balance follows from the row above it: the check that says the rows were read right.
+        //    His nine columns, in his order: the row number, the date, the time, the money split
+        //    into the two sides the bank prints it on, the net, the balance, the chain check, and
+        //    the description with its reference lines.
         val extract = StringBuilder()
         extract.append("## كشف البنك\n")
         extract.append(
-            "الصفحة,التاريخ,الوصف/المرجع (كما في الكشف),المبلغ,الرصيد بالكشف,فحص تسلسل " +
-                "الرصيد,سبب عدم المطابقة\n"
+            "م,التاريخ,الوقت,دائن (إيداع),مدين (سحب),الصافي,الرصيد بالكشف,فحص تسلسل " +
+                "الرصيد,الوصف/المرجع (كما في الكشف)\n"
         )
         val reasons = result.bankOnly.associate { it.row.index to it.reason }
         val matchedBank = result.pairs.map { it.bank.index }.toHashSet()
@@ -328,15 +331,25 @@ object ReconcileReport {
             } else {
                 "لا"
             }
+            val reference = if (item.index in matchedBank) "" else reasons[item.index].orEmpty()
+            val described = if (reference.isNotBlank()) {
+                item.description.trim() + " - " + reference
+            } else if (item.reference.isNotBlank()) {
+                item.description.trim() + " " + item.reference.trim().replace("\n", " ")
+            } else {
+                item.description.trim()
+            }
             extract.append(
                 row(
-                    item.page.toString(),
+                    item.index.toString(),
                     item.date,
-                    item.description,
+                    item.time,
+                    if (item.amount > 0) Money.format(item.amount) else "",
+                    if (item.amount < 0) Money.format(-item.amount) else "",
                     Money.format(item.amount),
                     Money.format(item.balance),
                     chain,
-                    if (item.index in matchedBank) "" else reasons[item.index].orEmpty()
+                    described
                 )
             ).append('\n')
         }
@@ -348,22 +361,40 @@ object ReconcileReport {
         ledger.rows.forEach { days += it.date }
         val daily = StringBuilder()
         daily.append("## المطابقة اليومية\n")
-        daily.append("التاريخ,عدد المطابق,إجمالي المطابق,عدد الكشف فقط,إجمالي الكشف فقط,")
-            .append("عدد الدفتر فقط,إجمالي الدفتر فقط\n")
+        // His ten columns: what each side took in and paid out that day, the two differences, the
+        // day's net, and the running total. The differences and the running total are computed
+        // here, once, from the rows on the other two sheets - not left to the model and not left
+        // unchecked: the test adds the sheet's own rows up and compares.
+        daily.append(
+            "التاريخ,قبض - الدفتر,دفع - الدفتر,قبض - البنك,سحب - البنك,فرق القبض " +
+                "(بنك-دفتر),فرق الدفع (بنك-دفتر),صافي الفرق اليومي,الفرق التراكمي,ملاحظة\n"
+        )
+        var cumulative = 0.0
         days.sorted().forEach { day ->
-            val pairsToday = result.pairs.filter { it.bank.date == day }
-            val bankOnlyToday = result.bankOnly.filter { it.row.date == day }
-            val ledgerOnlyToday = result.ledgerOnly.filter { it.row.date == day }
-            if (pairsToday.isEmpty() && bankOnlyToday.isEmpty() && ledgerOnlyToday.isEmpty()) return@forEach
+            val ledgerIn = ledger.rows.filter { it.date == day }.sumOf { it.debit }
+            val ledgerOut = ledger.rows.filter { it.date == day }.sumOf { it.credit }
+            val bankIn = statement.rows.filter { it.date == day && it.amount > 0 }.sumOf { it.amount }
+            val bankOut = statement.rows.filter { it.date == day && it.amount < 0 }.sumOf { -it.amount }
+            if (ledgerIn == 0.0 && ledgerOut == 0.0 && bankIn == 0.0 && bankOut == 0.0) {
+                return@forEach
+            }
+            val inGap = Money.round2(bankIn - ledgerIn)
+            val outGap = Money.round2(bankOut - ledgerOut)
+            val dayGap = Money.round2(inGap - outGap)
+            cumulative = Money.round2(cumulative + dayGap)
+            val note = if (inGap == 0.0 && outGap == 0.0) "لا فرق" else "فرق من حركات بلا مقابل"
             daily.append(
                 row(
                     day,
-                    pairsToday.size.toString(),
-                    Money.format(Money.round2(pairsToday.sumOf { it.bank.amount })),
-                    bankOnlyToday.size.toString(),
-                    Money.format(Money.round2(bankOnlyToday.sumOf { it.row.amount })),
-                    ledgerOnlyToday.size.toString(),
-                    Money.format(Money.round2(ledgerOnlyToday.sumOf { it.row.signed }))
+                    Money.format(Money.round2(ledgerIn)),
+                    Money.format(Money.round2(ledgerOut)),
+                    Money.format(Money.round2(bankIn)),
+                    Money.format(Money.round2(bankOut)),
+                    Money.format(inGap),
+                    Money.format(outGap),
+                    Money.format(dayGap),
+                    Money.format(cumulative),
+                    note
                 )
             ).append('\n')
         }
