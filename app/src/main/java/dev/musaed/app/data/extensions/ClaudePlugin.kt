@@ -262,23 +262,16 @@ object ClaudePluginReader {
         val invocable = meta["user-invocable"] ?: meta["user_invocable"]
         skill.copy(
             name = meta["name"]?.takeIf { it.isNotBlank() } ?: skill.name,
-            description = meta["description"].orEmpty(),
+            // A skill that declares no description is described by the first thing its body says,
+            // the same way the app's own skills are, instead of by the whole plugin's description.
+            description = meta["description"]?.takeIf { it.isNotBlank() }
+                ?: contents[skill.entryPath]?.let { FrontMatter.firstLine(it) }.orEmpty(),
             userInvocable = !invocable.orEmpty().trim().equals("false", ignoreCase = true)
         )
     }
 
-    /** YAML front matter of a SKILL.md, for the name and description only. */
-    fun frontMatter(raw: String): Map<String, String> {
-        val normalized = raw.replace("\r\n", "\n")
-        if (!normalized.startsWith("---")) return emptyMap()
-        val end = normalized.indexOf("\n---", startIndex = 3)
-        if (end <= 0) return emptyMap()
-        return normalized.substring(3, end).lineSequence().mapNotNull { line ->
-            val index = line.indexOf(':')
-            if (index <= 0) null
-            else line.substring(0, index).trim() to line.substring(index + 1).trim().trim('"', '\'')
-        }.toMap()
-    }
+    /** YAML front matter of a SKILL.md: quoted values, block scalars, lists, nested keys. */
+    fun frontMatter(raw: String): Map<String, String> = FrontMatter.parse(raw)
 
     private fun JsonObject.str(key: String): String? {
         val element = this[key] ?: return null
