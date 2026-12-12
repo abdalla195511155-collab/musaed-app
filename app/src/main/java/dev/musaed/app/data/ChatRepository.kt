@@ -848,12 +848,12 @@ class ChatRepository(
      * page, a count or a path: never the rows. The model's context stays the same size whether the
      * file is 600 rows or 600,000.
      */
-    private fun scaleTool(tool: String, argumentsJson: String): McpToolResult {
+    private fun scaleTool(tool: String, argumentsJson: String, callId: String = ""): McpToolResult {
         val answer = ScaleTools.run(
             tool = tool,
             argumentsJson = argumentsJson,
             lookup = { name -> sourceFile(name) },
-            artifacts = { name, written, mime -> saveWritten(name, written, mime) }
+            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) }
         )
         return McpToolResult(answer.text, answer.isError)
     }
@@ -877,14 +877,17 @@ class ChatRepository(
     }
 
     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
-    private fun saveWritten(name: String, written: File, mime: String): String {
+    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String {
         val extension = if (mime == "text/csv") "csv" else "xlsx"
+        // The store hands back the record it wrote, so the binding here is the file's own id and
+        // not a name matched later.
         val artifact = artifacts.saveFile(
             name = ArtifactWriter.safeName(name, extension),
             kind = ArtifactKind.DOCUMENT,
             mime = mime,
             source = written,
-            conversationId = _currentId.value
+            conversationId = _currentId.value,
+            callId = callId.ifBlank { null }
         )
         return artifact.name
     }
@@ -1047,7 +1050,7 @@ class ChatRepository(
                 )
             }
             if (ScaleTools.handles(call.tool)) {
-                return scaleTool(call.tool, call.arguments.toString())
+                return scaleTool(call.tool, call.arguments.toString(), use.callId)
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.

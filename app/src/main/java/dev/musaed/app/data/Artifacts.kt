@@ -174,7 +174,8 @@ class ArtifactStore(context: Context) {
         kind: ArtifactKind,
         mime: String,
         source: File,
-        conversationId: String? = null
+        conversationId: String? = null,
+        callId: String? = null
     ): Artifact {
         val safeName = name.trim().ifBlank { "artifact" }.take(60)
             .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
@@ -196,6 +197,7 @@ class ArtifactStore(context: Context) {
             mime = mime,
             sizeBytes = target.length(),
             conversationId = conversationId,
+            callId = callId,
             fileName = fileName
         )
         write(_artifacts.value + artifact)
