@@ -16,6 +16,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
+import dev.musaed.app.data.python.CodeRequest
+import dev.musaed.app.data.python.PythonRuntime
 import java.io.File
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -183,6 +185,11 @@ class LiveReconciliationTest : AppUiTest() {
         attachFromDownloads("gl.xlsx", 1)
         attachFromDownloads("sep.pdf", 2)
         attachFromDownloads("aug.pdf", 3)
+        // Before the turn: can the shipped interpreter read a statement at all? A live run once
+        // ended with the model saying the statements were scans with no text layer, which was not
+        // true of the fixture and not something the log could settle. This asks the phone directly.
+        step("python can read the statement: " + pythonReadCheck())
+
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
         step("send the turn")
@@ -281,6 +288,7 @@ class LiveReconciliationTest : AppUiTest() {
             // only the answer says which: it is what the model told him instead of writing the
             // workbook. The picture comes first so it is in the artifact even though this throws.
             shoot("no-artifact")
+            dumpTurn()
             val last = Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
             val said = last?.content.orEmpty()
             step("no artifact: artifacts=[${artifactListing()}] answer=${said.take(700)}")
@@ -324,6 +332,45 @@ class LiveReconciliationTest : AppUiTest() {
             }
         }
         return false
+    }
+
+    /**
+     * Runs one script through the app's own interpreter, on a copy of the statement, and returns
+     * what it printed in one line. Not through run_python: this is about the interpreter and the
+     * libraries, not about the turn.
+     */
+    private fun pythonReadCheck(): String {
+        val copy = File(app.cacheDir, "check-statement.pdf")
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().context.assets
+                .open("statement-september-2026.pdf").use { input ->
+                    copy.outputStream().use { output -> input.copyTo(output) }
+                }
+        }
+        val outcome = PythonRuntime(app).run(
+            CodeRequest(
+                code = "import pdfplumber\n" +
+                    "with pdfplumber.open(r'${copy.absolutePath}') as pdf:\n" +
+                    "    print('pages', len(pdf.pages))\n" +
+                    "    print('chars', len(pdf.pages[1].extract_text() or ''))\n",
+                workDir = app.cacheDir.absolutePath,
+                timeoutMs = 120_000,
+                maxOutputChars = 4_000,
+                allowNetwork = false
+            )
+        )
+        return (outcome.stdout + outcome.stderr + outcome.failure)
+            .trim().replace("\n", " | ").take(400)
+    }
+
+    /** Every message of the turn, tool results included, where the workflow can pull it. */
+    private fun dumpTurn() {
+        runCatching {
+            val target = File(app.getExternalFilesDir(null), "exports").apply { mkdirs() }
+            File(target, "turn.txt").writeText(
+                Graph.chat.messages.value.joinToString("\n\n") { "${it.role}: ${it.content}" }
+            )
+        }
     }
 
     /** The system file picker is a different app: only the device UI can reach it. */
