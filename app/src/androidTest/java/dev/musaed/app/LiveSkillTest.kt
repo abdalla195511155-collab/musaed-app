@@ -392,9 +392,18 @@ abstract class LiveSkillTest : AppUiTest() {
                     }
                 }
                 val messages = Graph.chat.messages.value
+                val status = Graph.chat.status.value
                 val done = messages.isNotEmpty() && messages.none { it.streaming } &&
-                    Graph.chat.status.value is ChatStatus.Idle
+                    status is ChatStatus.Idle
                 val now = System.currentTimeMillis()
+
+                // A turn that failed is over. Run 49001758902 failed at once - two messages, no
+                // rounds, no tool calls - and the wait sat on it for fifteen minutes because it only
+                // knew one way for a turn to end. The failure's own words are what says why.
+                if (status is ChatStatus.Failed) {
+                    step("the turn failed: " + status.message.take(400))
+                    return@awaitTrue true
+                }
 
                 // A card that is not on screen is still a card waiting for an answer. Run
                 // 48998823211 proved it: the chat held 24 messages of query output, the xlsx write
@@ -447,6 +456,11 @@ abstract class LiveSkillTest : AppUiTest() {
             capture(messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }, -1)
             shoot("live-$skill-no-answer")
             throw AssertionError("the turn never finished: $state")
+        }
+        val status = Graph.chat.status.value
+        if (status is ChatStatus.Failed) {
+            capture(null, -1, null)
+            throw AssertionError("the turn failed before it answered: " + status.message.take(400))
         }
         return Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
     }
