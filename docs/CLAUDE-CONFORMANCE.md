@@ -86,7 +86,7 @@ row.
 | `oauth` (clientId, callbackPort) | The server signs the user in | Dropped; imported as a plain http url | `ClaudePlugin.kt:117-130` | `finance/.mcp.json` (`slack`) | missing |
 | `headers` on a server | Sent with each request | Dropped | `ClaudePlugin.kt:117-130` | Docs, MCP | missing |
 | `command`/`args` (stdio servers) | Supported | Dropped: the app only speaks http | `ClaudePlugin.kt:117-130` | Docs, MCP | missing - deliberate, there is no process to run one |
-| `CONNECTORS.md` and the `~~category` placeholders | The category is replaced by the server the user connected | Imported as a document; the placeholder reaches the model unresolved | `ExtensionInstaller.kt:349` | `finance/CONNECTORS.md:5-12`, `finance/skills/journal-entry/SKILL.md:35` | missing - see the fix list |
+| `CONNECTORS.md` and the `~~category` placeholders | The category is replaced by the server the user connected | Read from the plugin's own table and answered under each file that uses one: the server that is set up, or plainly that nothing is and what the plugin offers | `ConnectorPlaceholders.kt`, `ExtensionSkills.kt:20-45` | `finance/CONNECTORS.md:13-19`, `finance/skills/journal-entry/SKILL.md:35`, `product-management/skills/stakeholder-update/SKILL.md:38` | matching - `ConnectorPlaceholderTest`, proved on finance (a category with no server) and product-management (five) |
 | A connector's tools go through an approval | Permission modes per tool | A card per call, with a policy per tool | `ChatRepository.runTool`, `ToolBridge.needsApproval` | Docs, plugin security | different - the app's approval is per call by default |
 
 ## Files and references
