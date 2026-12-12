@@ -211,5 +211,19 @@ fun InstallPlan.dependencyLines(installed: Set<String>): List<String> {
     }
 }
 
+/**
+ * One line per server that expects headers this app cannot send.
+ *
+ * A server behind `Authorization` is a server that answers 401 here, so the review says which
+ * ones before the install rather than letting the first tool call be the discovery. The values
+ * themselves are never read: a header value in a repository is a published secret.
+ */
+fun InstallPlan.headerLines(): List<String> = connectors
+    .filter { it.headerNames.isNotEmpty() }
+    .map { connector ->
+        "المخدم ${connector.name} بيطلب هيدرز (${connector.headerNames.joinToString("، ")}) " +
+            "والتطبيق مش بيبعتها، فممكن يرفض الاتصال"
+    }
+
 /** The lines for every kind the plugin brings and the app does not run. */
 fun InstallPlan.notImportedLines(): List<String> = notImported.map { it.line() }
