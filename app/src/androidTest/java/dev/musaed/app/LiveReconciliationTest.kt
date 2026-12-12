@@ -268,12 +268,18 @@ class LiveReconciliationTest : AppUiTest() {
      */
     private fun clickOnDevice(label: String): Boolean {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        device.findObject(By.text(label))?.let { return it.click() }
+        val onScreen = device.findObject(By.text(label))
+        if (onScreen != null) {
+            onScreen.click()
+            return true
+        }
         device.swipe(
             device.displayWidth / 2, (device.displayHeight * 3) / 4,
             device.displayWidth / 2, device.displayHeight / 4, 20
         )
-        return device.wait(Until.findObject(By.text(label)), 2_000)?.click() ?: false
+        val afterSwipe = device.wait(Until.findObject(By.text(label)), 2_000) ?: return false
+        afterSwipe.click()
+        return true
     }
 
     /** The system file picker is a different app: only the device UI can reach it. */
