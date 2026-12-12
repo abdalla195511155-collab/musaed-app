@@ -89,6 +89,21 @@ class ToolsTest {
     }
 
     @Test
+    fun `a full page keeps its continuation after the transcript ceiling cuts the rows`() {
+        prepare()
+        // The live emulator run in 48973220397 failed here: a 200-row page is longer than the
+        // 20,000-character ceiling, the answer was cut, and the "next page" line was at the end of
+        // it, so the model was told to page but not how.
+        val answer = call(ScaleTools.READ_ROWS, """{"file":"statement.csv","offset":2401,"limit":200}""")
+        assertFalse(answer.isError)
+        assertTrue(answer.text.length <= Limits.RESULT_CHARS)
+        assertTrue(
+            "the way to the next page has to survive the cut: ${answer.text.take(200)}",
+            answer.text.contains("next page: offset 2601")
+        )
+    }
+
+    @Test
     fun `query_rows answers with the exact count`() {
         prepare()
         val answer = call(

@@ -233,15 +233,20 @@ object ScaleTools {
             out.append(found.name).append(" · rows ")
             out.append(grouped(page.rows.first().number)).append('-')
             out.append(grouped(page.rows.last().number)).append(" of ")
-            out.append(grouped(page.matched)).append(" · ")
+            out.append(grouped(page.matched))
+            // The way to the rest of the file goes first. A 200-row page is longer than the
+            // transcript ceiling, and a continuation line at the end was the first thing the cap
+            // ate: the live run in 48973220397 failed on exactly that, after the model had
+            // correctly asked for rows 2401 onward.
+            val next = offset + page.rows.size
+            if (next <= page.matched) out.append(" · next page: offset ").append(next)
+            out.append('\n')
             out.append(indexes.joinToString(" | ") { cut(columns[it], 24) }).append('\n')
             page.rows.forEach { row ->
                 out.append(row.number).append(" | ")
                 out.append(indexes.joinToString(" | ") { cut(row.cell(it), Limits.CELL_CHARS) })
                 out.append('\n')
             }
-            val next = offset + page.rows.size
-            if (next <= page.matched) out.append("next page: offset $next\n")
             Answer(capped(out.toString()))
         }
     }
@@ -263,6 +268,10 @@ object ScaleTools {
             out.append(grouped(page.scanned)).append(" rows read from ").append(found.name)
             out.append(" · ").append(grouped(page.matched)).append(" matched")
             if (!where.isNullOrBlank()) out.append(" `").append(where.trim()).append('`')
+            val nextPage = offset + page.rows.size
+            if (page.rows.isNotEmpty() && nextPage <= page.matched) {
+                out.append(" · next page: offset ").append(nextPage)
+            }
             out.append('\n')
             if (page.rows.isEmpty()) {
                 out.append("No row matched, so there is nothing to show.")
@@ -275,10 +284,7 @@ object ScaleTools {
                 out.append('\n')
             }
             out.append("showing ").append(page.rows.size).append(" of ")
-            out.append(grouped(page.matched)).append(" matched rows")
-            val next = offset + page.rows.size
-            if (next <= page.matched) out.append("; next page: offset $next")
-            out.append('\n')
+            out.append(grouped(page.matched)).append(" matched rows\n")
             Answer(capped(out.toString()))
         }
     }
