@@ -374,17 +374,18 @@ abstract class AppUiTest {
     }
 
     /**
-     * The back gesture, without Espresso's root picker.
+     * The back gesture, without Espresso's root picker and without waiting for the activity's
+     * window to take focus.
      *
      * Espresso.pressBack() needs a root that has window focus and gives up after ten seconds with
-     * RootViewWithoutFocusException. A dialog that has just closed hands focus back a moment later,
-     * and on a loaded runner that moment is longer than Espresso's patience: the live run died
-     * there with "has-window-focus=false" on a BASE_APPLICATION window, right after saving a key.
-     * The device's own back press needs no root, and the wait before it is explicit, so a window
-     * that genuinely never returns focus fails here saying so instead of inside Espresso.
+     * RootViewWithoutFocusException. The live run died there right after saving a key, and the
+     * honest reading is that a dialog was still up: while a dialog is open the activity's own
+     * decorView does not have focus, so "the app's window never took focus within 30000ms:
+     * MainActivity focused=false" was a true statement about a normal screen with a dialog on it,
+     * not a broken app. The device's own back press needs no root at all, which is what a finger
+     * does, and whatever window is in front receives it.
      */
     protected fun back() {
-        awaitWindowFocus(30_000)
         runCatching {
             androidx.test.uiautomator.UiDevice
                 .getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())

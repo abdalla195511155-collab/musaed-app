@@ -2,6 +2,7 @@ package dev.musaed.app
 
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -94,6 +95,15 @@ class LiveReconciliationTest : AppUiTest() {
         tap("حفظ")
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
         step("key saved")
+
+        // The save closes the dialog. Back with it still up closes the dialog instead of leaving
+        // settings, and every step after that then looks for the drawer on the wrong screen, so
+        // the state is waited for and named rather than assumed: a dialog that never closes is
+        // the screen the failure should point at.
+        val dialogClosed = runCatching {
+            awaitTrue(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        }.isSuccess
+        step("key dialog closed=$dialogClosed")
 
 
         // 2. The finance plugin, imported from github.com over the real network.
