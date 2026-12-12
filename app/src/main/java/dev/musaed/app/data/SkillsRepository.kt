@@ -149,11 +149,20 @@ class SkillsRepository(
         prefs.edit().putStringSet(KEY_DISABLED, current).apply()
     }
 
-    /** One line per enabled skill: what it is, so the model knows it exists. */
+    /**
+     * One line per enabled skill: what it is, and the file that holds it.
+     *
+     * The path is the part that makes the model able to choose. Claude lists each skill's name and
+     * description and loads the body only when it decides the skill applies; the model reads the
+     * file itself. Without the path in the line, the only way in was for the user to type the
+     * name, which is the shortcut, not the mechanism.
+     */
     fun catalog(maxChars: Int = 4_000): String {
         val builder = StringBuilder()
         for (skill in all().filter { isEnabled(it) }) {
-            val line = "- ${skill.name}: ${skill.description.ifBlank { "no description" }}"
+            val folder = skill.id.substringAfter(':')
+            val line = "- ${skill.name}: ${skill.description.ifBlank { "no description" }}" +
+                " (read $folder/SKILL.md)"
             if (builder.length + line.length > maxChars) break
             builder.append(line).append('\n')
         }

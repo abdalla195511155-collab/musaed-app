@@ -1,0 +1,104 @@
+{
+ "sha": "pm-tree",
+ "truncated": false,
+ "tree": [
+  {
+   "path": "product-management/.claude-plugin/plugin.json",
+   "type": "blob",
+   "size": 264,
+   "sha": "24de60b98b80d9b5383aa038bc7c002f8ccb79d7",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/.mcp.json",
+   "type": "blob",
+   "size": 1528,
+   "sha": "94a32b2ab2fed348b4e2a3d7a08b118032d09585",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/CONNECTORS.md",
+   "type": "blob",
+   "size": 1429,
+   "sha": "3658a3aadd00f4bfc1955adafe087040b33c1061",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/LICENSE",
+   "type": "blob",
+   "size": 11358,
+   "sha": "2b8b815229aa8a61e483fb4ba0588b8b6c491890",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/README.md",
+   "type": "blob",
+   "size": 6546,
+   "sha": "4a96a78861d6155f11d4487ef154c77d499082fd",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/commands/brainstorm.md",
+   "type": "blob",
+   "size": 7157,
+   "sha": "3f7ae1eae14d5b414f4f399330f931f4bc11cd96",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/competitive-brief/SKILL.md",
+   "type": "blob",
+   "size": 14774,
+   "sha": "0f07d67751ddb79b298549d87531609766e13055",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/metrics-review/SKILL.md",
+   "type": "blob",
+   "size": 18038,
+   "sha": "88508a23a7e4a48cec8090e74798e36898d5b2f5",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/product-brainstorming/SKILL.md",
+   "type": "blob",
+   "size": 15944,
+   "sha": "d9fb8a49f623f54e1753a1b984556b996cd83275",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/roadmap-update/SKILL.md",
+   "type": "blob",
+   "size": 12372,
+   "sha": "71fbb6275bd5ac6c5d8b03a6ef7dc78d19c3cdc2",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/sprint-planning/SKILL.md",
+   "type": "blob",
+   "size": 4144,
+   "sha": "a1e4ae67bdf94eeb5dcf78aff74795f2728e673e",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/stakeholder-update/SKILL.md",
+   "type": "blob",
+   "size": 14677,
+   "sha": "688ba6f76ec58379d78dc11596fd905cfe892cd0",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/synthesize-research/SKILL.md",
+   "type": "blob",
+   "size": 16135,
+   "sha": "4ba7188eb58d3186c2ca50e45f3ab1c9c20d75dd",
+   "mode": "100644"
+  },
+  {
+   "path": "product-management/skills/write-spec/SKILL.md",
+   "type": "blob",
+   "size": 12326,
+   "sha": "2ea435510e8e1979f7f35c8bee09e0868f63e037",
+   "mode": "100644"
+  }
+ ]
+}

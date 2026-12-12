@@ -12,11 +12,19 @@ class ExtensionSkills(
     private val readFile: (InstallRecord, String) -> String? = { _, _ -> null }
 ) {
 
+    /**
+     * One line per skill of every enabled component: what it is, and how to read it.
+     *
+     * The path is `<component>/<path inside it>`, which is the form `read_skill_file` resolves,
+     * so the model can choose a skill from its description and then read the file itself instead
+     * of waiting for the user to type the name.
+     */
     fun catalog(maxChars: Int = 2_000): String {
         val builder = StringBuilder()
         for (record in enabled()) {
             for (skill in record.skills) {
-                val line = "- ${skill.name}: ${skill.description.ifBlank { record.description }}"
+                val line = "- ${skill.name}: ${skill.description.ifBlank { record.description }}" +
+                    " (read ${record.name}/${skill.entryPath})"
                 if (builder.length + line.length > maxChars) return builder.toString().trim()
                 builder.append(line).append('\n')
             }
