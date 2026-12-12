@@ -429,6 +429,15 @@ fun ReviewContent(
                         )
                     }
                     InfoLine("الأذونات", plan.permissions.size.toString())
+                    // Said before the install, not after it: these files are read and kept, but
+                    // they do not run here, and a review that stayed quiet would promise them.
+                    plan.notImportedLines().forEach { line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             if (plan.skills.isNotEmpty()) {
