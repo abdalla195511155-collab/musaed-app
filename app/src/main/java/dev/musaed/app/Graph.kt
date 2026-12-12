@@ -42,7 +42,9 @@ object Graph {
     val extensionSkills: ExtensionSkills by lazy {
         ExtensionSkills(
             records = { extensions.records.value },
-            readFile = { record, path -> extensions.readInstalledFile(record, path) }
+            readFile = { record, path -> extensions.readInstalledFile(record, path) },
+            // What the user has actually set up, so a plugin's `~~category` can be answered.
+            connected = { mcp.servers().map { it.name } }
         )
     }
     val skills: SkillsRepository by lazy { SkillsRepository(app(), extensionSkills) }

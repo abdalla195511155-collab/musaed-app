@@ -9,8 +9,32 @@ package dev.musaed.app.data.extensions
  */
 class ExtensionSkills(
     private val records: () -> List<InstallRecord> = { emptyList() },
-    private val readFile: (InstallRecord, String) -> String? = { _, _ -> null }
+    private val readFile: (InstallRecord, String) -> String? = { _, _ -> null },
+    /**
+     * The servers this user has set up, by name. A plugin's files talk about categories
+     * (`~~data warehouse`), and the model has to be told which of them exist here.
+     */
+    private val connected: () -> Set<String> = { emptySet() }
 ) {
+
+    /**
+     * A plugin file with the connector note it needs, when it uses `~~category`.
+     *
+     * The text is handed over as the plugin wrote it and the note follows it, so nothing in the
+     * plugin's own instructions is rewritten and nothing is claimed on its behalf.
+     */
+    private fun withConnectors(record: InstallRecord, text: String): String {
+        if (!text.contains("~~")) return text
+        val doc = listOf("CONNECTORS.md", record.sourcePath.trim('/') + "/CONNECTORS.md")
+            .filter { it.isNotBlank() }
+            .firstNotNullOfOrNull { readFile(record, it) }
+        val footer = ConnectorPlaceholders.footer(
+            text = text,
+            connectorsDoc = doc,
+            connected = connected().map { it.trim().lowercase() }.toSet()
+        ) ?: return text
+        return text.trimEnd() + "\n\n" + footer + "\n"
+    }
 
     /**
      * One line per skill of every enabled component: what it is, and how to read it.
@@ -94,7 +118,8 @@ class ExtensionSkills(
         val record = records().firstOrNull { it.id == recordId } ?: return null
         if (!record.enabled) return null
         if (record.skills.none { it.entryPath == entryPath }) return null
-        return readFile(record, entryPath)
+        val text = readFile(record, entryPath) ?: return null
+        return withConnectors(record, text)
     }
 
     /**
@@ -117,7 +142,7 @@ class ExtensionSkills(
         val candidates = listOf(rest, record.sourcePath.trim('/') + "/" + rest, clean)
         for (candidate in candidates) {
             if (candidate.isBlank()) continue
-            readFile(record, candidate)?.let { return it }
+            readFile(record, candidate)?.let { return withConnectors(record, it) }
         }
         return null
     }
