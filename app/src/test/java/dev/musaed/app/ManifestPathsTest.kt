@@ -19,7 +19,7 @@ import org.junit.Test
  */
 class ManifestPathsTest {
 
-    private fun file(path: String) = TreeFile(path = path, size = 10, sha = "0")
+    private fun file(path: String) = TreeFile(path = path, bytes = 10, sha = "0")
 
     private val manifest = """{
       "name": "custom",
