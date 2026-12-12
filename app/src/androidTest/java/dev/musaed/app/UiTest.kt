@@ -286,6 +286,10 @@ abstract class AppUiTest {
         }
         // A timeout that only says "a condition" costs a twenty minute run to understand. What was
         // on the screen when it gave up is the difference between a guess and a cause.
+        // A picture is worth more than any description here: an empty screen has no text to quote.
+        runCatching { shoot("timeout-${timeoutMs}ms") }
+        val roots = runCatching { compose.onAllNodes(isRoot()).fetchSemanticsNodes().size }
+            .getOrElse { -1 }
         val onScreen = runCatching {
             compose.onAllNodes(isRoot())
                 .fetchSemanticsNodes()
@@ -294,6 +298,7 @@ abstract class AppUiTest {
                 }
                 .joinToString(" | ")
         }.getOrElse { "the tree could not be read: ${it.message}" }
+        Log.i("MusaedUi", "awaitTrue gave up with $roots root(s) and ${onScreen.length} characters of text")
         Log.i("MusaedUi", "awaitTrue gave up after ${timeoutMs}ms; on screen: $onScreen")
         throw AssertionError("condition never held within ${timeoutMs}ms; on screen: $onScreen")
     }
