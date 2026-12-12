@@ -114,7 +114,7 @@ class ReviewHonestyTest {
         val lines = plan.notImportedLines()
         assertTrue(
             "the review says it in words the user reads: $lines",
-            lines.any { it.contains("الأوامر: 1") && it.contains("مش بتشتغل كأوامر لسه") }
+            lines.any { it.contains("الأوامر: 1") && it.contains("مش بتتستورد لسه") }
         )
     }
 

@@ -151,9 +151,9 @@ data class NotImported(
 ) {
     /** The line the review screen shows, and the test asserts. */
     fun line(): String = when (kind) {
-        COMMANDS -> "الأوامر: $count — بتتقرا كملفات، ومش بتشتغل كأوامر لسه"
-        AGENTS -> "الوكلاء: $count — مش بيتشغّلوا لسه"
-        HOOKS -> "الهوكس: $count — مش بيتنفّذوا لسه"
+        COMMANDS -> "الأوامر: $count — مش بتتستورد لسه"
+        AGENTS -> "الوكلاء: $count — مش بيتستوردوا لسه"
+        HOOKS -> "الهوكس: $count — مش بيتستوردوا لسه"
         else -> "$kind: $count — مش مدعوم لسه"
     }
 

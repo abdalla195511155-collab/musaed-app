@@ -376,11 +376,16 @@ class ExtensionInstaller(
 
         // What the plugin brings and this app does not run. Counted from the files it actually
         // has, and named on the review before anything is written.
+        // Counted from the plugin's own tree, not from the files the scan selected: commands,
+        // agents and hooks are not among the files this app installs at all, which is exactly what
+        // the review has to say before the install rather than after.
+        val pluginPrefix = rootPrefix.trim('/').let { if (it.isEmpty()) "" else "$it/" }
+        val inPlugin = byPath.keys.filter { it.startsWith(pluginPrefix) }
         val notImported = listOf(NotImported.COMMANDS, NotImported.AGENTS, NotImported.HOOKS)
             .mapNotNull { kind ->
-                val hits = scan.files
-                    .map { it.path }
-                    .filter { path -> path.split('/').any { it.equals(kind, ignoreCase = true) } }
+                val hits = inPlugin.filter { path ->
+                    path.removePrefix(pluginPrefix).startsWith("$kind/")
+                }
                 if (hits.isEmpty()) null else NotImported(kind, hits.size, hits.first())
             }
 
