@@ -168,7 +168,15 @@ class PythonToolLoopTest {
             "and it saw the file it now has",
             bodies[1].contains("reconciliation.xlsx")
         )
-        assertEquals("import openpyxl\nprint('rows 314')", python.requests.single().code)
+        // One request, and the message says how many there were when it is not one: ".single()"
+        // on a list of two only says "List has more than one element", which names neither the
+        // count nor the code that was run.
+        assertEquals(
+            "the loop has to run the model's code once: ${python.requests.map { it.code }}",
+            1,
+            python.requests.size
+        )
+        assertEquals("import openpyxl\nprint('rows 314')", python.requests.first().code)
 
         val step = chat.progress.value.steps.single { it.source == StepSource.TOOL }
         assertTrue("the panel names the step: ${step.title}", step.title.contains("بايثون"))
