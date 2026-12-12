@@ -17,6 +17,7 @@ Exit code is 0 only when every assertion passed, so a CI step cannot go green on
 """
 import argparse
 import json
+import decimal
 import re
 import sys
 from pathlib import Path
@@ -36,16 +37,39 @@ def normalise(text):
     return text.lower()
 
 
+SCALED = re.compile(r"(-?\d[\d,]*\.?\d*)\s*([kKmMbB])\b")
+
+
 def amounts_in(text):
-    """Every number in the text, as a Decimal-safe string with no separators."""
+    """Every number in the text, as a Decimal-safe string with no separators.
+
+    A figure written in thousands is the same figure: run 49001984505 answered the variance case
+    as "$1,205K", "$1,233,930K" and "$28,930K", and a checker that only read plain digits called
+    all three missing. The scaled value is added alongside the digits as they were written.
+    """
+    text = normalise(text)
     found = set()
-    for match in NUMBER.finditer(normalise(text)):
+    for match in NUMBER.finditer(text):
         raw = match.group(0).rstrip(".")
         if raw in ("", "-"):
             continue
         found.add(raw)
         if raw.endswith(".00"):
             found.add(raw[:-3])
+    for match in SCALED.finditer(text):
+        raw = match.group(1).rstrip(".")
+        if raw in ("", "-"):
+            continue
+        try:
+            value = decimal.Decimal(raw.replace(",", ""))
+        except decimal.InvalidOperation:
+            continue
+        scale = {"k": 1000, "m": 1000000, "b": 1000000000}[match.group(2).lower()]
+        scaled = format((value * scale).normalize(), "f")
+        if "." in scaled:
+            scaled = scaled.rstrip("0").rstrip(".")
+        found.add(scaled)
+        found.add(scaled + ".00")
     return found
 
 

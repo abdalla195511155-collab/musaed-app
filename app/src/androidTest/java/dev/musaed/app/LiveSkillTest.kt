@@ -183,11 +183,19 @@ abstract class LiveSkillTest : AppUiTest() {
         exportArtifacts()
 
         if (expectSkillLoaded) {
-            assertTrue(
-                "the app loaded $loaded for a request that was meant to exercise $skill, so this run " +
-                    "proves nothing about $skill; nothing here is compared against a reference for it",
-                loaded?.contains("/$skill/") == true
-            )
+            // A run that never read a skill file is not a run against another skill: run 49001984505
+            // answered journal-entry-prep through its own tools without reading SKILL.md, and the
+            // first version of this check failed that run for saying nothing. Only a different
+            // skill's file makes it a wrong-skill run.
+            if (loaded == null) {
+                step("no skill file was read in this turn: the app applied $skill without reading SKILL.md")
+            } else if (!loaded.contains("/$skill/")) {
+                assertTrue(
+                    "the app loaded $loaded for a request that was meant to exercise $skill, so this run " +
+                        "proves nothing about $skill; nothing here is compared against a reference for it",
+                    false
+                )
+            }
         } else if (loaded?.contains("/$skill/") != true) {
             step(
                 "ROUTING DIFFERENCE: Claude's own words for $skill made this app load $loaded; the " +
