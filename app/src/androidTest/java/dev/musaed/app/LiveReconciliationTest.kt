@@ -121,11 +121,7 @@ class LiveReconciliationTest : AppUiTest() {
             step("already off settings, no back press")
         }
         step("import screen")
-        drawer("استيراد من GitHub")
-        // The field's placeholder is not in the merged semantics tree, so waiting for
-        // "github.com/owner/repo" waited for text that a person cannot see either: the screen was
-        // up the whole time. Wait for the sentence the screen prints and for the field itself.
-        waitForText("الصق لينك ريبو GitHub")
+        openImportScreen()
         awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
         // The scan reaches github.com from a shared runner, so it can be slow, refused, or hang
@@ -214,6 +210,11 @@ class LiveReconciliationTest : AppUiTest() {
         // ended with the model saying the statements were scans with no text layer, which was not
         // true of the fixture and not something the log could settle. This asks the phone directly.
         step("python can read the statement: " + pythonReadCheck())
+        // And can the app's own reader read it, on this device, from the same bytes the picker
+        // hands it? The turn's reconcile_files said "no page objects and no text streams" while the
+        // JVM test reads the identical bytes as 63 pages, so the difference is the device, not the
+        // file. Asking here makes that a fact in the log instead of a suspicion.
+        step("app reader on the statement: " + kotlinReadCheck())
 
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
@@ -375,6 +376,28 @@ class LiveReconciliationTest : AppUiTest() {
      * what it printed in one line. Not through run_python: this is about the interpreter and the
      * libraries, not about the turn.
      */
+
+    /**
+     * The app's own PDF reader, on the device, over the fixture the picker stages.
+     *
+     * The unit test reads this file as 63 pages and tens of thousands of characters. If the device
+     * says something else, the reader behaves differently under Android and that is the bug to
+     * chase; if it says the same, then what reconcile_files was handed was not these bytes.
+     */
+    private fun kotlinReadCheck(): String {
+        val bytes = runCatching {
+            InstrumentationRegistry.getInstrumentation().context.assets
+                .open("statement-september-2026.pdf").use { it.readBytes() }
+        }.getOrElse { return "could not read the asset: ${it.message}" }
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        val result = runCatching {
+            dev.musaed.app.data.extract.TextExtraction.extract(bytes, "pdf", "sep.pdf")
+        }.getOrElse { return "the reader threw: ${it::class.java.simpleName}: ${it.message}" }
+        return "bytes=${bytes.size} sha256=${sha.take(16)} pages=${result.pageCount} " +
+            "chars=${result.text.length} usable=${result.isUsable} reason=${result.reason}"
+    }
+
     private fun pythonReadCheck(): String {
         val copy = File(app.cacheDir, "check-statement.pdf")
         runCatching {
@@ -452,9 +475,54 @@ class LiveReconciliationTest : AppUiTest() {
     /** The system file picker is a different app: only the device UI can reach it. */
     // Also on stdout: logcat is not in the job log, so a run that died at a step named only
     // there left the log with no way to say where it stopped.
+
+    /**
+     * Get to the import screen from whatever is on it.
+     *
+     * This screen is reached from a drawer whose row is the same words as the screen's own title,
+     * and the app keeps whatever was open last: a run arrived here with the drawer and the account
+     * sheet both up, tapped the row, and stayed exactly where it was while the test waited for the
+     * import screen and then blamed it. So each attempt closes whatever is on top, opens the drawer
+     * again, taps the row, advances the clock so the navigation actually renders, and waits. The
+     * screen is quoted if all three attempts fail, because "text never appeared" alone cost several
+     * runs that would have been one.
+     */
+    private fun openImportScreen() {
+        val hint = "الصق لينك ريبو GitHub"
+        for (attempt in 1..3) {
+            if (hasText(hint)) return
+            step("import screen: attempt $attempt")
+            // The account sheet and the open drawer both sit over the row that is wanted.
+            if (hasText("تسجيل الخروج") || hasText("بحث في المحادثات")) {
+                back()
+                if (manualClock) compose.mainClock.advanceTimeBy(600)
+                compose.waitForIdle()
+            }
+            openDrawer()
+            if (manualClock) compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            tapLast("استيراد من GitHub")
+            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val up = runCatching { awaitTrue(20_000) { hasText(hint) } }.isSuccess
+            step("import screen attempt $attempt up=$up")
+            if (up) return
+        }
+        throw AssertionError("the import screen never came up; on screen: " + screenText())
+    }
+
     private fun step(name: String) {
         Log.i("MusaedLive", "step: $name")
         println("MUSAED_STEP $name")
+        // Logcat is not in the job log and the instrumentation's stdout is not either, so a run
+        // that died at a step named only there left nothing to read. This file is pulled with the
+        // workbook and the pictures.
+        runCatching {
+            File(app.filesDir, "live-steps.log").appendText(
+                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                    .format(java.util.Date()) + " " + name + "\n"
+            )
+        }
     }
 
     private companion object {
