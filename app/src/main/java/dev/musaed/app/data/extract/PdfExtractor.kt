@@ -469,10 +469,80 @@ internal object PdfExtractor {
             for (filter in filters) {
                 data = when (filter) {
                     "FlateDecode", "Fl" -> inflate(data) ?: return null
+                    // reportlab writes every content stream as ASCII85 then Flate. Without this
+                    // every page decoded to nothing, the document was reported as having no text
+                    // layer, and a live run spent 28 Python calls trying to read it by hand.
+                    "ASCII85Decode", "A85" -> ascii85(data) ?: return null
+                    "ASCIIHexDecode", "AHx" -> asciiHex(data) ?: return null
                     else -> return null // An image or an unsupported filter: not text.
                 }
             }
             return data
+        }
+
+        /**
+         * ASCII85, as PDF writes it: "z" is four zero bytes, a trailing "~>" ends the data, and a
+         * last group of fewer than five characters is padded with "u" before decoding.
+         */
+        private fun ascii85(input: ByteArray): ByteArray? {
+            val out = java.io.ByteArrayOutputStream(input.size)
+            val group = IntArray(5)
+            var count = 0
+            var i = 0
+            while (i < input.size) {
+                val c = input[i].toInt() and 0xFF
+                i++
+                if (c == 0x7E) break
+                if (c == 32 || c == 10 || c == 13 || c == 9 || c == 0) continue
+                if (c == 122) {
+                    if (count != 0) return null
+                    repeat(4) { out.write(0) }
+                    continue
+                }
+                if (c < 33 || c > 117) return null
+                group[count++] = c - 33
+                if (count == 5) {
+                    var value = 0L
+                    for (k in 0 until 5) value = value * 85 + group[k]
+                    out.write((value shr 24).toInt() and 0xFF)
+                    out.write((value shr 16).toInt() and 0xFF)
+                    out.write((value shr 8).toInt() and 0xFF)
+                    out.write(value.toInt() and 0xFF)
+                    count = 0
+                }
+            }
+            if (count > 0) {
+                for (k in count until 5) group[k] = 84
+                var value = 0L
+                for (k in 0 until 5) value = value * 85 + group[k]
+                val bytes = intArrayOf(
+                    (value shr 24).toInt() and 0xFF,
+                    (value shr 16).toInt() and 0xFF,
+                    (value shr 8).toInt() and 0xFF,
+                    value.toInt() and 0xFF
+                )
+                for (k in 0 until count - 1) out.write(bytes[k])
+            }
+            return out.toByteArray()
+        }
+
+        /** ASCIIHex: pairs of hex digits up to ">", an odd last digit meaning a trailing zero. */
+        private fun asciiHex(input: ByteArray): ByteArray? {
+            val out = java.io.ByteArrayOutputStream(input.size / 2)
+            var high = -1
+            for (b in input) {
+                val c = b.toInt() and 0xFF
+                if (c == 62) break
+                if (c == 32 || c == 10 || c == 13 || c == 9) continue
+                val digit = Character.digit(c, 16)
+                if (digit < 0) return null
+                if (high < 0) high = digit else {
+                    out.write((high shl 4) or digit)
+                    high = -1
+                }
+            }
+            if (high >= 0) out.write(high shl 4)
+            return out.toByteArray()
         }
 
         private fun streamOf(value: PdfValue?): ByteArray? {
