@@ -89,14 +89,28 @@ abstract class AppUiTest {
      */
     protected fun awaitWindowFocus(timeoutMs: Long = 60_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
+        var answers = 0
+        var attempts = 0
         while (System.currentTimeMillis() < deadline) {
+            attempts++
             val focused = runCatching {
                 var hasFocus = false
                 scenario.onActivity { hasFocus = it.window?.decorView?.hasWindowFocus() == true }
                 hasFocus
-            }.getOrElse { false }
-            if (focused) return
+            }.getOrElse { null }
+            // An answer of "no" and no answer at all are different facts: a device that has stopped
+            // talking must not read as a window that is merely slow, or the failure says the wrong
+            // thing and the next person looks in the wrong place.
+            if (focused != null) answers++
+            if (focused == true) return
             Thread.sleep(100)
+        }
+        if (answers == 0) {
+            Log.i("MusaedUi", "no window focus after ${timeoutMs}ms: the device never answered in $attempts attempts")
+            throw AssertionError(
+                "the app's window never answered within ${timeoutMs}ms over $attempts attempts, so " +
+                    "focus could not be judged: the device or the activity is not responding"
+            )
         }
         runCatching { shoot("no-window-focus") }
         val state = runCatching {
