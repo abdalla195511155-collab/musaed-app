@@ -118,9 +118,9 @@ object ReconcileTool {
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
         return McpToolResult(
             figures.trimEnd() + "\n\n" + written.text +
-                if (written.failed) "" else
+                if (written.isError) "" else
                     "\nIt holds the four sheets already; there is nothing to pass to write_file.",
-            written.failed
+            written.isError
         )
     }
 
