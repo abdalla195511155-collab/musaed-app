@@ -132,7 +132,7 @@ class AddOnImportInputTest {
     }
 
     @Test
-    fun `a full github link without .git still imports`() = runBlocking {
+    fun `a full github link without a suffix still imports`() = runBlocking {
         serve(
             "acme", "addons",
             mapOf(
@@ -150,7 +150,7 @@ class AddOnImportInputTest {
     // ---- the input the user pasted, and the repository it points at -----------------
 
     @Test
-    fun `the clone url with .git reaches the one plugin in the repository`() = runBlocking {
+    fun `the clone url with the git suffix reaches the one plugin in the repository`() = runBlocking {
         serve(
             "anthropics", "knowledge-work-plugins",
             mapOf(
