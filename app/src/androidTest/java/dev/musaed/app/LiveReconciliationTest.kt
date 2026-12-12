@@ -210,6 +210,11 @@ class LiveReconciliationTest : AppUiTest() {
         // ended with the model saying the statements were scans with no text layer, which was not
         // true of the fixture and not something the log could settle. This asks the phone directly.
         step("python can read the statement: " + pythonReadCheck())
+        // And can the app's own reader read it, on this device, from the same bytes the picker
+        // hands it? The turn's reconcile_files said "no page objects and no text streams" while the
+        // JVM test reads the identical bytes as 63 pages, so the difference is the device, not the
+        // file. Asking here makes that a fact in the log instead of a suspicion.
+        step("app reader on the statement: " + kotlinReadCheck())
 
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
@@ -371,6 +376,28 @@ class LiveReconciliationTest : AppUiTest() {
      * what it printed in one line. Not through run_python: this is about the interpreter and the
      * libraries, not about the turn.
      */
+
+    /**
+     * The app's own PDF reader, on the device, over the fixture the picker stages.
+     *
+     * The unit test reads this file as 63 pages and tens of thousands of characters. If the device
+     * says something else, the reader behaves differently under Android and that is the bug to
+     * chase; if it says the same, then what reconcile_files was handed was not these bytes.
+     */
+    private fun kotlinReadCheck(): String {
+        val bytes = runCatching {
+            InstrumentationRegistry.getInstrumentation().context.assets
+                .open("statement-september-2026.pdf").use { it.readBytes() }
+        }.getOrElse { return "could not read the asset: ${it.message}" }
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        val result = runCatching {
+            dev.musaed.app.data.extract.TextExtraction.extract(bytes, "pdf", "sep.pdf")
+        }.getOrElse { return "the reader threw: ${it::class.java.simpleName}: ${it.message}" }
+        return "bytes=${bytes.size} sha256=${sha.take(16)} pages=${result.pageCount} " +
+            "chars=${result.text.length} usable=${result.isUsable} reason=${result.reason}"
+    }
+
     private fun pythonReadCheck(): String {
         val copy = File(app.cacheDir, "check-statement.pdf")
         runCatching {
@@ -487,6 +514,15 @@ class LiveReconciliationTest : AppUiTest() {
     private fun step(name: String) {
         Log.i("MusaedLive", "step: $name")
         println("MUSAED_STEP $name")
+        // Logcat is not in the job log and the instrumentation's stdout is not either, so a run
+        // that died at a step named only there left nothing to read. This file is pulled with the
+        // workbook and the pictures.
+        runCatching {
+            File(app.filesDir, "live-steps.log").appendText(
+                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                    .format(java.util.Date()) + " " + name + "\n"
+            )
+        }
     }
 
     private companion object {
