@@ -380,7 +380,17 @@ class ExtensionInstaller(
         // agents and hooks are not among the files this app installs at all, which is exactly what
         // the review has to say before the install rather than after.
         val pluginPrefix = rootPrefix.trim('/').let { if (it.isEmpty()) "" else "$it/" }
-        val inPlugin = byPath.keys.filter { it.startsWith(pluginPrefix) }
+        val declaredOther = (listOf(NotImported.COMMANDS, NotImported.AGENTS, NotImported.HOOKS))
+            .flatMap { kind ->
+                ClaudePluginReader.declaredPaths(
+                    root = rootPrefix,
+                    declared = plugin.declared[kind].orEmpty(),
+                    allPaths = byPath.keys
+                )
+            }
+        val inPlugin = (byPath.keys.filter { it.startsWith(pluginPrefix) } + byPath.keys.filter { path ->
+            declaredOther.any { path.startsWith("$it/") }
+        }).distinct()
         val notImported = listOf(NotImported.COMMANDS, NotImported.AGENTS, NotImported.HOOKS)
             .mapNotNull { kind ->
                 val hits = inPlugin.filter { path ->
