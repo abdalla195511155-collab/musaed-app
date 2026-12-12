@@ -115,4 +115,39 @@ class ArtifactReceiptTest {
         )
         assertEquals(emptyList<String>(), ChatArtifacts.forTurn(turn, store.artifacts.value).map { it.id })
     }
+
+    @Test
+    fun `a file that cannot be written gives no receipt`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        // The store keeps its files in files/artifacts. Put a plain file where that folder goes,
+        // so every write inside it fails the way a full disk or a bad volume would.
+        val folder = java.io.File(context.filesDir, "artifacts")
+        folder.deleteRecursively()
+        folder.parentFile?.mkdirs()
+        folder.writeText("not a folder")
+
+        val store = ArtifactStore(context)
+        val saved = store.saveBytes("x.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-1")
+
+        assertNull("no receipt when the file did not land", saved)
+        assertTrue("and nothing is listed", store.artifacts.value.isEmpty())
+    }
+
+    @Test
+    fun `a file whose index cannot be written gives no receipt and leaves nothing behind`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val index = java.io.File(context.filesDir, "artifacts.json")
+        index.deleteRecursively()
+        // A directory where the index file goes makes the atomic write fail.
+        index.mkdirs()
+
+        val store = ArtifactStore(context)
+        val saved = store.saveBytes("y.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-1")
+
+        assertNull("no receipt when the index did not land", saved)
+        assertTrue("and nothing is listed", store.artifacts.value.isEmpty())
+        val leftovers = java.io.File(context.filesDir, "artifacts").listFiles()?.size ?: 0
+        assertEquals("the written file is not left behind", 0, leftovers)
+        index.deleteRecursively()
+    }
 }

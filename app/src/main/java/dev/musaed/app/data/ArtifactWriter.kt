@@ -120,6 +120,10 @@ object ArtifactWriter {
                 mime = "text/csv",
                 conversationId = conversationId,
                 callId = callId.ifBlank { null }
+            ) ?: return McpToolResult(
+                "The file could not be saved on this phone, so nothing was written. Tell the user " +
+                    "it did not save rather than that it did.",
+                true
             )
             return McpToolResult(
                 "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files " +
@@ -141,11 +145,16 @@ object ArtifactWriter {
             bytes = bytes,
             conversationId = conversationId,
             callId = callId.ifBlank { null }
+        ) ?: return McpToolResult(
+            "The workbook could not be saved on this phone, so nothing was written. Tell the user " +
+                "it did not save rather than that it did.",
+            true
         )
         return McpToolResult(
             "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files screen " +
                 "under the assistant's outputs, and can be opened or saved from there.",
-            false
+            false,
+            artifactId = artifact.id
         )
     }
 

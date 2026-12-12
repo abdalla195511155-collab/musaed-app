@@ -884,7 +884,7 @@ class ChatRepository(
             conversationId = _currentId.value,
             callId = callId.ifBlank { null }
         )
-        return artifact.name
+        return artifact?.name.orEmpty()
     }
 
     /**
