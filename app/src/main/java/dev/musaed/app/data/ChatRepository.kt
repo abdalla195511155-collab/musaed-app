@@ -8,6 +8,7 @@ import dev.musaed.app.data.composer.SkillArguments
 import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
+import dev.musaed.app.data.extensions.ForkedSkill
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.SkillPolicy
 import dev.musaed.app.data.python.CodeRunner
@@ -498,13 +499,16 @@ class ChatRepository(
             // the user blocked is not offered at all, whichever side it comes from.
             ToolBridge.offered(
                 mapOf(
-                    SkillFiles.SERVER to listOf(
-                        SkillFiles.declaration,
-                        ArtifactWriter.declaration,
-                        ReconcileTool.declaration,
-                        PlanSteps.declaration,
-                        PythonTool.declaration
-                    )
+                    SkillFiles.SERVER to buildList {
+                        add(SkillFiles.declaration)
+                        add(ArtifactWriter.declaration)
+                        add(ReconcileTool.declaration)
+                        add(PlanSteps.declaration)
+                        add(PythonTool.declaration)
+                        // Offered only when a skill actually asked to run in its own context, so a
+                        // tool the app cannot serve is never dangled in front of the model.
+                        if (pluginSkills.forked().isNotEmpty()) add(ForkedSkill.declaration)
+                    }
                 ),
                 settings.settings.value.toolPolicies
             )
@@ -826,6 +830,55 @@ class ChatRepository(
      * they answer in the sheet; a decline is returned to the model as a tool error so it can
      * explain instead of silently pretending the tool worked.
      */
+    /**
+     * A skill that asked to run in its own context: one nested completion, and one result back.
+     *
+     * The nested request carries the skill's own body and the caller's request and nothing else -
+     * no conversation, no attachments it was not given, and no tools, which is also what stops a
+     * forked skill from forking again. Its answer is the tool result, so the conversation gains one
+     * line and not a second transcript.
+     */
+    private suspend fun runForkedSkill(argumentsJson: String): McpToolResult {
+        val parsed = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement(argumentsJson).jsonObject
+        }.getOrNull() ?: return McpToolResult("run_skill needs a skill name and a request.", true)
+        val wanted = parsed["skill"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val request = parsed["request"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (wanted.isEmpty() || request.isEmpty()) {
+            return McpToolResult("run_skill needs both a skill name and a request.", true)
+        }
+        val forked = pluginSkills.forked().firstOrNull { (_, skill) ->
+            skill.name.equals(wanted, ignoreCase = true)
+        } ?: return McpToolResult(
+            "No skill called \"$wanted\" runs in its own context. The skills that do are: " +
+                pluginSkills.forked().joinToString(", ") { it.second.name } + ".",
+            true
+        )
+        val (record, skill) = forked
+        val body = pluginSkills.body(record.id, skill.entryPath)
+            ?: return McpToolResult("The skill \"${skill.name}\" could not be read.", true)
+        val key = orderedKeys().firstOrNull()
+            ?: return McpToolResult("No key is set up, so the skill could not run.", true)
+
+        val systemPrompt = "## Skill: ${skill.name}\n$body"
+        val answer = StringBuilder()
+        client.stream(
+            key,
+            systemPrompt,
+            listOf(ChatMessage(role = ChatMessage.Role.USER, content = request)),
+            emptyMap(),
+            skill.model.takeIf { it.isNotBlank() }
+        ).collect { event ->
+            if (event is StreamEvent.Delta) answer.append(event.text)
+        }
+        val text = answer.toString().trim()
+        return if (text.isEmpty()) {
+            McpToolResult("The skill \"${skill.name}\" returned nothing.", true)
+        } else {
+            McpToolResult(text, false)
+        }
+    }
+
     private suspend fun runTool(
         use: StreamEvent.ToolUse,
         tools: Map<String, List<McpTool>>
@@ -904,6 +957,9 @@ class ChatRepository(
         if (call.server == SkillFiles.SERVER) {
             // The plan is the model's own task list: it is applied to the panel and answered in
             // words, and it never reaches the network.
+            if (call.tool == ForkedSkill.TOOL) {
+                return runForkedSkill(call.arguments.toString())
+            }
             if (call.tool == PlanSteps.TOOL) {
                 val items = PlanSteps.parse(call.arguments.toString())
                     ?: return McpToolResult(
