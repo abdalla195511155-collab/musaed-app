@@ -397,7 +397,24 @@ fun ReviewContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(choice.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(choice.shownName, style = MaterialTheme.typography.bodyLarge)
+                            if (choice.description.isNotBlank()) {
+                                Text(
+                                    choice.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2
+                                )
+                            }
+                            // A catalog entry can point at another repository. Saying so here is
+                            // the difference between a plugin that can be imported and a name
+                            // that leads nowhere when tapped.
+                            if (choice.elsewhere.isNotBlank()) {
+                                Text(
+                                    "ملفاته في ريبو تاني: ${choice.elsewhere}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                             Text(
                                 "${choice.skills} مهارة · ${choice.files} ملف" +
                                     if (choice.hasScripts) " · فيه سكربتات" else "",

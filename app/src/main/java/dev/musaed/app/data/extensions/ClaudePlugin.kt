@@ -115,6 +115,21 @@ data class DeclaredConnector(
     val host: String get() = if (configured) Hashing.hostOf(url) else ""
 }
 
+/** Where a repository that publishes plugins keeps its own catalog. */
+const val MARKETPLACE_CATALOG = ".claude-plugin/marketplace.json"
+
+/** A repository's own catalog of the plugins it publishes. */
+data class Marketplace(val name: String = "", val plugins: List<MarketplaceEntry> = emptyList())
+
+/** One plugin in that catalog: what it is called, and where its files are. */
+data class MarketplaceEntry(
+    val name: String,
+    val displayName: String = "",
+    val description: String = "",
+    val path: String = "",
+    val elsewhere: String = ""
+)
+
 /** One plugin a repository holds, as the picker shows it before anything is fetched. */
 @Serializable
 data class PluginChoice(
@@ -122,9 +137,18 @@ data class PluginChoice(
     val name: String,
     val skills: Int,
     val files: Int,
-    val hasScripts: Boolean
+    val hasScripts: Boolean,
+    /** What the marketplace's own catalog calls it, when the repository ships one. */
+    val displayName: String = "",
+    val description: String = "",
+    /**
+     * Where the plugin really lives, when the catalog points at another repository at a pinned
+     * sha. Empty means its files are in this repository.
+     */
+    val elsewhere: String = ""
 ) {
-    val installable: Boolean get() = skills > 0 && !hasScripts
+    val installable: Boolean get() = elsewhere.isBlank() && skills > 0 && !hasScripts
+    val shownName: String get() = displayName.ifBlank { name }
 }
 
 /** What the importer found in a plugin folder, counted from the tree, not from the manifest. */
@@ -437,6 +461,71 @@ object ClaudePluginReader {
 
     /** YAML front matter of a SKILL.md: quoted values, block scalars, lists, nested keys. */
     fun frontMatter(raw: String): Map<String, String> = FrontMatter.parse(raw)
+
+    /**
+     * `.claude-plugin/marketplace.json`: the repository's own list of the plugins it publishes.
+     *
+     * A plugin entry's `source` is either a folder in this repository (`./finance`) or another
+     * repository pinned to a sha (`git-subdir` with url, path, ref and sha). The catalog says what
+     * the repository intends, which is more than folder names can: a display name, a description,
+     * and which of the entries are not here at all.
+     */
+    fun parseMarketplace(text: String): Marketplace? {
+        val obj = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return null
+        val plugins = (obj["plugins"] as? JsonArray)?.mapNotNull { item ->
+            val entry = item as? JsonObject ?: return@mapNotNull null
+            val name = entry.str("name").orEmpty().trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val source = entry["source"]
+            val local = when (source) {
+                is JsonObject -> ""
+                else -> runCatching { source?.jsonPrimitive?.content }.getOrNull().orEmpty().trim()
+            }
+            val git = source as? JsonObject
+            MarketplaceEntry(
+                name = name,
+                displayName = entry.str("displayName").orEmpty().trim(),
+                description = entry.str("description").orEmpty().trim(),
+                path = local.removePrefix("./").trimEnd('/'),
+                elsewhere = if (git != null && git.str("source").orEmpty() == "git-subdir") {
+                    val url = git.str("url").orEmpty()
+                    val path = git.str("path").orEmpty()
+                    val sha = git.str("sha").orEmpty().ifBlank { git.str("ref").orEmpty() }
+                    listOf(url, path, sha).filter { it.isNotBlank() }.joinToString(" ")
+                } else {
+                    ""
+                }
+            )
+        }.orEmpty()
+        return Marketplace(name = obj.str("name").orEmpty().trim(), plugins = plugins)
+    }
+
+    /**
+     * The picker's list, from the catalog when the repository ships one and from the tree when it
+     * does not. Counts always come from the tree, because the catalog is a claim and the tree is
+     * what will actually be fetched.
+     */
+    fun catalog(files: List<TreeFile>, marketplace: Marketplace?): List<PluginChoice> {
+        val scanned = choices(files).associateBy { it.root }
+        if (marketplace == null || marketplace.plugins.isEmpty()) return choices(files)
+        val fromCatalog = marketplace.plugins.map { entry ->
+            val here = scanned[entry.path]
+            PluginChoice(
+                root = entry.path.ifBlank { entry.name },
+                name = entry.name,
+                skills = here?.skills ?: 0,
+                files = here?.files ?: 0,
+                hasScripts = here?.hasScripts ?: false,
+                displayName = entry.displayName,
+                description = entry.description,
+                elsewhere = entry.elsewhere
+            )
+        }
+        // A folder the catalog never mentions is still in the repository, so it is still offered.
+        val named = fromCatalog.map { it.root }.toSet()
+        val rest = scanned.values.filter { it.root !in named }
+        return fromCatalog + rest
+    }
 
     private fun JsonObject.str(key: String): String? {
         val element = this[key] ?: return null

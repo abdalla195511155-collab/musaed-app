@@ -38,7 +38,7 @@ row.
 
 | Behaviour | Claude | Musaed | Our code | Reference | Status |
 | --- | --- | --- | --- | --- | --- |
-| `.claude-plugin/marketplace.json` as a catalog | Added once, then plugins install by name | No marketplace concept: one tree URL per install | no occurrence of "marketplace" in `app/src/main` | `.claude-plugin/marketplace.json` | missing |
+| `.claude-plugin/marketplace.json` as a catalog | Added once, then plugins install by name | Read when a repository root is pasted: its entries become the picker, with the display name and description the repository intends, the folder each one lives in, and the ones whose files are in another repository at a pinned sha named as such and not offered. Counts still come from the tree, because the tree is what would be fetched. There is no "add a marketplace" step and no install by name | `ClaudePlugin.kt:120-160, 380-440`, `ExtensionInstaller.kt:64-71`, `ExtensionImportScreen.kt:400-420` | `.claude-plugin/marketplace.json` | different - read as the catalog for a pasted repo, not a marketplace you add |
 | `plugin@marketplace` install | The install unit | Not supported | - | `README.md` install block | missing |
 | `git-subdir` sources pinned to a sha | Fetched from another repository at that sha | Not supported | - | `.claude-plugin/marketplace.json` (`noibu`) | missing |
 | Install scopes (user, project, local) | Three scopes | One install per app | `ExtensionStore.kt` | Docs, plugins overview | missing - one device, one install |
