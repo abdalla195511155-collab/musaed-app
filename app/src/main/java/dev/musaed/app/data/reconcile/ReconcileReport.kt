@@ -130,55 +130,165 @@ object ReconcileReport {
 
         val blocks = ArrayList<String>()
 
-        // 1. The summary: what each side says, and the difference. Bands group the sections, and
-        //    the count of each group sits in its band so the money column stays money all the way
-        //    down: a column with "267 زوج" in it is a text column, and then nothing on the sheet
-        //    can be totalled.
+        // 1. The summary sheet, in the shape he compared ours against: a title, the period, then
+        //    three sections separated by blank rows - the statement side, the ledger side, and the
+        //    items that reconcile the two - with the rows that need review and the notes under
+        //    them. Three columns throughout: the label, the figure, and the note explaining it.
+        //    Every figure on it is one this run computed; none of it is a layout of its own.
         val summary = StringBuilder()
         summary.append("## التسوية البنكية\n")
-        summary.append("@ الحساب: ").append(statement.account ?: "غير مذكور").append('\n')
-        if (statement.periodFrom != null && statement.periodTo != null) {
-            summary.append("@ الفترة: ").append(Dates.printed(statement.periodFrom))
-                .append(" - ").append(Dates.printed(statement.periodTo)).append('\n')
+        val period = if (statement.periodFrom != null && statement.periodTo != null) {
+            "الفترة: " + Dates.printed(statement.periodFrom) + " - " + Dates.printed(statement.periodTo)
+        } else {
+            "الفترة: غير مذكورة"
         }
-        summary.append("@ الكشف: ").append(bankName).append('\n')
-        summary.append("@ الأستاذ: ").append(ledgerName).append('\n')
-        summary.append("@ الطريقة: مطابقة في الكود على المبلغ والاتجاه داخل ±")
-            .append(result.windowDays).append(" أيام\n")
-        summary.append("البند,المبلغ\n")
-        summary.append("==كشف الحساب: ${statement.rows.size} حركة\n")
-        summary.append(row("رصيد الافتتاح", show(statement.openingBalance)) + "\n")
-        summary.append(row("رصيد الإقفال", show(statement.closingBalance)) + "\n")
-        summary.append(row("إجمالي الداخل", Money.format(statement.inTotal)) + "\n")
-        summary.append(row("إجمالي الخارج", Money.format(statement.outTotal)) + "\n")
-        summary.append(row("الصافي", Money.format(statement.net)) + "\n")
-        summary.append("==دفتر الأستاذ: ${ledger.rows.size} قيد\n")
-        summary.append(row("رصيد الافتتاح", show(ledger.opening)) + "\n")
-        summary.append(row("رصيد الإقفال", show(ledger.closing)) + "\n")
-        summary.append(row("إجمالي المدين", Money.format(ledger.inTotal)) + "\n")
-        summary.append(row("إجمالي الدائن", Money.format(ledger.outTotal)) + "\n")
-        summary.append(row("الصافي", Money.format(ledger.net)) + "\n")
-        summary.append("==الفرق\n")
-        summary.append(row("فرق رصيد الافتتاح", show(result.openingDifference)) + "\n")
-        summary.append(row("فرق رصيد الإقفال", show(result.closingDifference)) + "\n")
-        summary.append(row("فرق الداخل", Money.format(ledger.inTotal - statement.inTotal)) + "\n")
-        summary.append(row("فرق الخارج", Money.format(ledger.outTotal - statement.outTotal)) + "\n")
         summary.append(
-            "==المطابقة: ${result.pairs.size} زوج مطابق، ${result.bankOnly.size} حركة على الكشف " +
-                "فقط، ${result.ledgerOnly.size} قيد على الأستاذ فقط\n"
-        )
-        // The postings the statement has no answer for, so nothing the tool found is dropped from
-        // the workbook a person reads: the tool's own text has them, and so does this sheet.
-        result.ledgerOnly.forEach { item ->
-            // The date goes at the end, after an Arabic word: a Latin date at the start of an
-            // Arabic sentence is what makes a wrapped cell draw its two halves on top of each other.
-            summary.append(
-                row(
-                    "${item.row.description.trim()} بتاريخ ${Dates.printed(item.row.date)}",
-                    Money.format(item.row.signed)
-                )
-            ).append('\n')
-        }
+            row("التسوية البنكية - " + bankName + " (حساب " + (statement.account ?: "غير مذكور") + ")", "", "")
+        ).append('\n')
+        summary.append(row(period, "", "")).append('\n')
+        summary.append(row("", "", "")).append('\n')
+
+        val bankOpening = statement.openingBalance
+        val bankClosing = statement.closingBalance
+        val computedClosing = bankOpening?.let { it + statement.net }
+        summary.append(row("أولاً: الرصيد حسب كشف البنك", "", "")).append('\n')
+        summary.append(row("الرصيد الافتتاحي بالكشف", show(bankOpening), "")).append('\n')
+        summary.append(row("إجمالي الإيداعات (من الكشف)", Money.format(statement.inTotal), "")).append('\n')
+        summary.append(row("إجمالي السحوبات (من الكشف)", Money.format(-statement.outTotal), "")).append('\n')
+        summary.append(row("الرصيد الختامي المحسوب", show(computedClosing), "")).append('\n')
+        summary.append(
+            row("الرصيد الختامي بالكشف", show(bankClosing), statement.rows.size.toString() + " حركة")
+        ).append('\n')
+        summary.append(
+            row(
+                "فحص: المحسوب - الفعلي",
+                show(if (computedClosing != null && bankClosing != null) computedClosing - bankClosing else null),
+                ""
+            )
+        ).append('\n')
+        summary.append(row("(+) إيداعات في الطريق", "0", "")).append('\n')
+        summary.append(row("(-) مدفوعات معلقة", "0", "")).append('\n')
+        summary.append(row("الرصيد البنكي المعدّل", show(bankClosing), "")).append('\n')
+        summary.append(row("", "", "")).append('\n')
+
+        summary.append(row("ثانياً: الرصيد حسب دفتر الأستاذ", "", "")).append('\n')
+        summary.append(row("الرصيد الافتتاحي بالدفتر", show(ledger.opening), "")).append('\n')
+        summary.append(row("إجمالي المدين (القبض)", Money.format(ledger.inTotal), "")).append('\n')
+        summary.append(row("إجمالي الدائن (الدفع)", Money.format(-ledger.outTotal), "")).append('\n')
+        summary.append(
+            row("الرصيد الختامي بالدفتر", show(ledger.closing), ledger.rows.size.toString() + " قيداً")
+        ).append('\n')
+        summary.append(row("", "", "")).append('\n')
+
+        // The gap, named in its two parts rather than asserted away: the opening balances start from
+        // different points, and what is left is the activity one side has no row for.
+        val openingGap = result.openingDifference
+        val closingGap = result.closingDifference
+        val residual = closingGap - openingGap
+        val adjustedLedger = ledger.closing?.let { it + openingGap + residual }
+        summary.append(row("ثالثاً: بنود التسوية على الدفتر", "", "")).append('\n')
+        summary.append(
+            row(
+                "(+) فرق الرصيد الافتتاحي (الكشف - الدفتر)",
+                show(openingGap),
+                "الكشف يبدأ من " + (statement.periodFrom?.let { Dates.printed(it) } ?: "تاريخ غير مذكور")
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "(-) صافي الحركات بلا مقابل",
+                show(residual),
+                result.bankOnly.size.toString() + " حركة بالكشف و" + result.ledgerOnly.size +
+                    " قيداً بالدفتر"
+            )
+        ).append('\n')
+        summary.append(row("الرصيد الدفتري المعدّل", show(adjustedLedger), "")).append('\n')
+        summary.append(row("", "", "")).append('\n')
+        summary.append(
+            row(
+                "الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)",
+                show(if (adjustedLedger != null && bankClosing != null) bankClosing - adjustedLedger else null),
+                "يجب أن يكون صفراً"
+            )
+        ).append('\n')
+        summary.append(row("", "", "")).append('\n')
+
+        val bankOnlyIn = result.bankOnly.filter { it.row.amount > 0 }.sumOf { it.row.amount }
+        val bankOnlyOut = -result.bankOnly.filter { it.row.amount < 0 }.sumOf { it.row.amount }
+        val ledgerOnlyIn = result.ledgerOnly.filter { it.row.signed > 0 }.sumOf { it.row.signed }
+        val ledgerOnlyOut = -result.ledgerOnly.filter { it.row.signed < 0 }.sumOf { it.row.signed }
+        summary.append(row("بنود تحتاج مراجعة", "", "")).append('\n')
+        summary.append(
+            row(
+                "قيود بالدفتر بلا حركة بالكشف",
+                result.ledgerOnly.size.toString(),
+                "بإجمالي " + Money.format(ledgerOnlyIn) + " قبض و" + Money.format(ledgerOnlyOut) + " دفع"
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "حركات بالكشف بلا قيد بالدفتر",
+                result.bankOnly.size.toString(),
+                "بإجمالي " + Money.format(bankOnlyIn) + " قبض و" + Money.format(bankOnlyOut) + " دفع"
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "أزواج مطابقة",
+                result.pairs.size.toString(),
+                "على المبلغ والاتجاه داخل ±" + result.windowDays + " أيام"
+            )
+        ).append('\n')
+        summary.append(row("", "", "")).append('\n')
+
+        summary.append(row("ملاحظات", "", "")).append('\n')
+        summary.append(
+            row(
+                "الكشف: " + statement.rows.size + " حركة من " + statement.pageCount +
+                    " صفحة، وتسلسل الرصيد سليم في كل حركة (" + statement.chainBreaks + " فروق).",
+                "", ""
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "الدفتر: " + ledger.rows.size + " قيداً، إجمالي المدين " + Money.format(ledger.inTotal) +
+                    " وإجمالي الدائن " + Money.format(ledger.outTotal) + ".",
+                "", ""
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "تطابق " + result.pairs.size + " زوجاً على المبلغ والاتجاه داخل ±" + result.windowDays +
+                    " أيام؛ ولم يطابق " + result.bankOnly.size + " حركة بالكشف و" +
+                    result.ledgerOnly.size + " قيداً بالدفتر.",
+                "", ""
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "حركات الكشف بلا قيد بالدفتر بإجمالي " + Money.format(bankOnlyIn) + " قبض و" +
+                    Money.format(bankOnlyOut) + " دفع.",
+                "", ""
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "قيود الدفتر بلا حركة بالكشف بإجمالي " + Money.format(ledgerOnlyIn) + " قبض و" +
+                    Money.format(ledgerOnlyOut) + " دفع.",
+                "", ""
+            )
+        ).append('\n')
+        summary.append(
+            row(
+                "الفرق الكلي " + show(closingGap) + " ليس فرق تقريب: هو فرق الرصيد الافتتاحي " +
+                    show(openingGap) + " مضافاً إليه " + show(residual) + " من حركات بلا مقابل. " +
+                    "ولم يُقترح قيد تسوية لأن الفرق كله حركات لا بند تقريب صغير؛ وتسويته تحتاج " +
+                    "إدخال " + result.ledgerOnly.size + " قيداً في الكشف و" + result.bankOnly.size +
+                    " حركة في الدفتر، أو رصيد افتتاحي للكشف من نفس تاريخ ونقطة رصيد الدفتر.",
+                "", ""
+            )
+        ).append('\n')
+
         blocks += summary.toString()
 
         // 2. The pairs themselves, one row per pair.

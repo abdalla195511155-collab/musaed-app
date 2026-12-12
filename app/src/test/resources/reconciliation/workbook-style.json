@@ -1,11 +1,12 @@
 {
+ "_provenance": "Read cell by cell out of the reference reconciliation workbook, which is not in this repository: it holds the account holder's own statement. Regenerate with .github/scripts/claude-workbook-style.py against a copy held outside the repository. It records presentation only - no cell values - and it is what the workbook test holds the generated file to.",
  "التسوية البنكية": {
   "dims": [
    39,
    3
   ],
   "freeze": null,
-  "rtl": true,
+  "right_to_left": true,
   "autofilter": null,
   "widths": {
    "A": [
@@ -29,7 +30,7 @@
    "A35:C35",
    "A38:C38"
   ],
-  "rowheights": {
+  "row_heights": {
    "34": 32.0,
    "35": 32.0,
    "36": 32.0,
@@ -37,7 +38,7 @@
    "38": 32.0,
    "39": 32.0
   },
-  "cells": [
+  "styles": [
    {
     "at": "A1",
     "font": [
@@ -47,7 +48,7 @@
      null
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -67,7 +68,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -87,7 +88,7 @@
      null
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -107,7 +108,7 @@
      null
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -127,7 +128,7 @@
      "000000FF"
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -147,7 +148,7 @@
      null
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -167,7 +168,7 @@
      null
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -187,7 +188,7 @@
      null
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      "top",
@@ -206,7 +207,7 @@
    13
   ],
   "freeze": "A2",
-  "rtl": true,
+  "right_to_left": true,
   "autofilter": null,
   "widths": {
    "A": [
@@ -263,8 +264,8 @@
    ]
   },
   "merges": [],
-  "rowheights": {},
-  "cells": [
+  "row_heights": {},
+  "styles": [
    {
     "at": "A1",
     "font": [
@@ -274,7 +275,7 @@
      "00FFFFFF"
     ],
     "fill": "001F3864",
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      "center",
      "center",
@@ -294,7 +295,7 @@
      null
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -314,7 +315,7 @@
      null
     ],
     "fill": null,
-    "fmt": "yyyy-mm-dd",
+    "number_format": "yyyy-mm-dd",
     "align": [
      null,
      null,
@@ -334,7 +335,7 @@
      "000000FF"
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -354,7 +355,7 @@
      null
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -373,7 +374,7 @@
    9
   ],
   "freeze": "A2",
-  "rtl": true,
+  "right_to_left": true,
   "autofilter": null,
   "widths": {
    "A": [
@@ -414,8 +415,8 @@
    ]
   },
   "merges": [],
-  "rowheights": {},
-  "cells": [
+  "row_heights": {},
+  "styles": [
    {
     "at": "A1",
     "font": [
@@ -425,7 +426,7 @@
      "00FFFFFF"
     ],
     "fill": "001F3864",
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      "center",
      "center",
@@ -445,7 +446,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -465,7 +466,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "yyyy-mm-dd",
+    "number_format": "yyyy-mm-dd",
     "align": [
      null,
      null,
@@ -485,7 +486,7 @@
      "000000FF"
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -505,7 +506,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -524,7 +525,7 @@
    10
   ],
   "freeze": "A2",
-  "rtl": true,
+  "right_to_left": true,
   "autofilter": null,
   "widths": {
    "A": [
@@ -569,8 +570,8 @@
    ]
   },
   "merges": [],
-  "rowheights": {},
-  "cells": [
+  "row_heights": {},
+  "styles": [
    {
     "at": "A1",
     "font": [
@@ -580,7 +581,7 @@
      "00FFFFFF"
     ],
     "fill": "001F3864",
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      "center",
      "center",
@@ -600,7 +601,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "yyyy-mm-dd",
+    "number_format": "yyyy-mm-dd",
     "align": [
      null,
      null,
@@ -620,7 +621,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
@@ -640,7 +641,7 @@
      "Values must be of type <class 'str'>"
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -660,7 +661,7 @@
      null
     ],
     "fill": null,
-    "fmt": "General",
+    "number_format": "General",
     "align": [
      null,
      null,
@@ -680,7 +681,7 @@
      null
     ],
     "fill": null,
-    "fmt": "#,##0.00;[Red](#,##0.00);-",
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
     "align": [
      null,
      null,
