@@ -1,0 +1,439 @@
+name: Candidate r8f - focused Finance flow
+
+# Its own workflow on purpose. A push to main must not cancel an emulator run that is halfway
+# through the suite. Runs on the same ref queue behind each other (cancel-in-progress: false).
+on:
+  push:
+    branches: [ candidate-verify-r8f ]
+  # Deliberately not on pull_request. Three shards of up to an hour per branch filled the queue and
+  # delayed the fast gate that is the actual PR gate. The emulator suite is a release condition
+  # instead (GOVERNANCE.md): nothing is built, released or handed over unless this suite is green
+  # on that exact main commit, so a UI break lands on main and blocks the release rather than the
+  # merge. A branch can still be checked by hand with the dispatch below.
+  workflow_dispatch:
+    inputs:
+      test_class:
+        description: 'Optional: run only this test class (e.g. dev.musaed.app.ExtensionReviewTest). Leave empty for the whole suite.'
+        required: false
+        default: ''
+      num_shards:
+        description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
+        required: false
+        default: '3'
+      live_test:
+        description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
+        required: false
+        default: 'false'
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The shard list is computed here because a job cannot read matrix values in its own `if`.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.set.outputs.shards }}
+    steps:
+      - id: set
+        run: |
+          n="1"
+          if [ "$n" = "1" ]; then
+            echo 'shards=[0]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'shards=[0,1,2]' >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          NUM_SHARDS_INPUT: ${{ github.event.inputs.num_shards }}
+
+  instrumented:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    name: UI tests shard ${{ matrix.shard }}
+    env:
+      SHARD_INDEX: 0
+      NUM_SHARDS: '1'
+      TEST_CLASS: 'dev.musaed.app.FinanceChatFlowTest'
+      # The live test types this key on the real add-key screen. Absent, that test skips and the
+      # gate stays green; present, it runs a real turn and leaves a screenshot behind.
+      # Only handed to the runner when a person asks for the live test. Passed unconditionally, the
+      # live test runs on every push to main: a real key, a real GitHub scan, a real model turn, on
+      # a suite that is supposed to be deterministic. That is how a gate becomes noise, and the
+      # noise is what hides a real failure. Absent, the test skips by design.
+      MUSAED_API_KEY: ${{ github.event.inputs.live_test == 'true' && secrets.MUSAED_API_KEY || '' }}
+      # The run's own token lifts the app's GitHub rate limit from 60 requests an hour per IP
+      # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it.
+      MUSAED_GITHUB_TOKEN: ${{ github.event.inputs.live_test == 'true' && secrets.GITHUB_TOKEN || '' }}
+      # The per-test ceiling the runner enforces. One run_python call is allowed five minutes by
+      # the app's own tool schema, so a live turn that reads a statement can legitimately outlast
+      # the five minute default: the run that hit it had the app still in RunningTool at 256
+      # seconds. Ordinary runs keep the default; a live run gets thirty minutes, which is what the
+      # live runs that produced the verified workbook used.
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '300000' }}
+      MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
+      MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply the exact candidate patch and prove the source identity
+        run: |
+          set -euo pipefail
+          patch_file=$(ls .github/patches/*.patch | head -1)
+          echo "applying $patch_file"
+          git apply --verbose "$patch_file"
+          failures=0
+          while read -r want path; do
+            [ -n "$want" ] || continue
+            got=$(git hash-object "$path")
+            if [ "$got" = "$want" ]; then echo "OK $path"; else echo "MISMATCH $path want=$want got=$got"; failures=$((failures+1)); fi
+          done <<'EOF'
+          d1ab8272f8f0c349830dbe8613520435bb1ab568 .github/scripts/run-instrumented.sh
+          969e336b8a549bbf320cde2b8fb194f524df0a66 .github/scripts/verify-finance-device-workbook.py
+          75e2d479edf2a2886612a432fc64187fda888914 app/src/androidTest/AndroidManifest.xml
+          b9caa3d54a9d4abb905055d4255868bad693847b app/src/androidTest/java/dev/musaed/app/ArtifactsTest.kt
+          1b85bfa3cf31df92b1c7b7abfa043dfee893e60f app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+          ce0d45098db01e5d6796f2ad8d9fbe7990abfd66 app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+          49538d4172432333b6d54a294e3a67eb533dbeeb app/src/androidTest/java/dev/musaed/app/FilesIngestTest.kt
+          1143586507ca6cf7a92e093c180ef556f317f23b app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+          cd742f9b2aedc46ed68a84a6d4fe535b4c227195 app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
+          01593fedd6ea152a0d2ac13324d9cc5b43e2787e app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.java
+          826d6fdcb2a8fb86b6d4ca91e3ed44bf64a1ee29 app/src/main/java/dev/musaed/app/data/Artifacts.kt
+          2d2e290260ad2776417e6763f67f8d105da38786 app/src/main/java/dev/musaed/app/data/Models.kt
+          179284365cf84a501b220762b81c88832aafd2a0 app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+          c0e0689846c1a5a01941b10686e4b6f27db3f815 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
+          50b3ac85f8cf655560d80265b57e69a581396c46 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+          2806d944761ec7394ae4757dffdfb1d55e572c21 app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+          d5f9eddbfda1edd9ba1ff6b7abdb67e6c8584eec app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+          f9cb3343f2f279c669fa712a609eaf02c6d4c46f app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+          9c98e968310ea4d3d350ae5a063183a294a1e4ab app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
+          9cdfb0b7a1772bf0953f7a41ab541a730a9c7ecf app/src/test/java/dev/musaed/app/ArtifactReceiptTest.kt
+          682bdaa1309e53e15083cc076e8d355868033165 app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+          2d12ec06a4af4ebb57f5d732c6c038564035bd68 app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt
+          ab144f6af0a023bf894b40c13c8fccc3383e1a76 app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+          da832e8e7bc9b4b5e13039c062efc72de5909573 app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
+          787e876e87a7e90ab927b6623eff8095f5d5e5dc app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+          86f275bfaf2cdcddb77325f28a51770573a7f6ee app/src/test/java/dev/musaed/app/ui/files/FilesViewModelTest.kt
+          EOF
+          test ! -e app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.kt || { echo "::error::the old Kotlin helper is still present"; exit 1; }
+          if [ "$failures" -ne 0 ]; then echo "::error::source mismatch"; exit 1; fi
+          echo "all 26 files match the confirmed candidate plus the repairs"
+          echo "repaired candidate tree: 4f5c5b56bb910ea74172253387014def05f81711"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0'
+
+      # Chaquopy builds the app's Python packages at build time with a Python of the same minor
+      # version, so this step is what makes the build reproducible instead of depending on
+      # whichever python3 the runner image happens to ship.
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      # Hardware acceleration: the repo is public, so /dev/kvm is available on the runner.
+      # The runner image carries several gigabytes of toolchains this job never uses, and with the
+      # Python runtime in the app plus a restored Gradle cache there is not enough room left for the
+      # system image: a run died on "Free space left: 3 MB" while installing it, after the build had
+      # already succeeded. This frees roughly fifteen gigabytes before anything needs it.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          df -h / | tail -1
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The debug keystore is cached with the AVD on purpose. The AVD snapshot carries the app
+      # installed (it is left installed so its files can be pulled), and the keystore is generated
+      # per runner, so a restored snapshot always held an APK signed by a key this runner does not
+      # have: every install then died with INSTALL_FAILED_UPDATE_INCOMPATIBLE before a test existed.
+      # Measured over four runs (48967842692, 48969307444, 48970626812, 48971885587), each one a
+      # different key against the same snapshot. One keystore for every run makes the install an
+      # update instead of a conflict. The v2 key starts from a snapshot with no app in it.
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+            ~/.android/debug.keystore
+          key: avd-api30-pixel5-x86_64-v2
+
+      - name: Create AVD and generate snapshot for caching
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          profile: pixel_5
+          target: default
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD created for the cache"
+
+      # Warm the cache once, with nothing else running, so the test run itself downloads nothing.
+      - name: Warm the Gradle cache
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+
+      # The suite is sharded by the AndroidJUnitRunner itself (numShards/shardIndex) and still
+      # selects by package, so discovery cannot drift. Each shard also compiles the app on the
+      # device first: the dex2oat stall on a cold AVD is what made unrelated tests sit until the
+      # per-test ceiling.
+      - name: UI tests (shard ${{ matrix.shard }})
+        # A hang should report itself in the time a person would wait, not the time a runner
+        # will tolerate. Boot plus install is about four minutes of this.
+        # Boot plus install is about four minutes of this, and a suite that reaches a real
+        # network operation then needs the time that operation takes. A 12 minute ceiling
+        # reported a timeout where the app was still working.
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          profile: pixel_5
+          target: default
+          arch: x86_64
+          force-avd-creation: false
+          # Boot cold. Restoring the cached snapshot makes sys.boot_completed answer "1" before
+          # the framework services exist, and the runner's own unlock (adb shell input keyevent)
+          # then dies on "No service published for: input" -- which fails the step before a single
+          # test runs. That is the emulator startup failure that kept this suite red.
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/run-instrumented.sh
+
+      # The workbook and the pictures live in the app's own external files, and on API 30 the
+      # shell cannot read another app's files: every run until now uploaded an empty exports
+      # folder while the test said the file was written. run-as reads them as the app itself.
+      - name: Pull the app's pictures and the workbook it wrote
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p screenshots exports
+          base=/data/data/dev.musaed.app/files
+          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
+            | tar -xf - -C . || true
+          echo "--- pulled ---"
+          ls -l screenshots exports 2>/dev/null || true
+          echo "--- the test's own steps ---"
+          cat exports/live-steps.log 2>/dev/null || echo "no step log was written"
+          shopt -s nullglob
+          for f in exports/*; do
+            [ -f "$f" ] || continue
+            echo "PULLED $(basename "$f") $(stat -c%s "$f") bytes"
+            base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
+            echo
+          done
+
+      # A failing test says which line failed only in the XML report, which nothing uploaded.
+      # Print the failures themselves, so the log names the line instead of leaving the next
+      # person to guess which of the steps above died.
+      - name: Say which test failed and where
+        if: always()
+        run: |
+          shopt -s nullglob
+          for f in app/build/outputs/androidTest-results/connected/**/TEST-*.xml; do
+            python3 - "$f" <<'PYEOF'
+          import sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          try:
+              root = ET.parse(path).getroot()
+          except Exception as e:
+              print(f"unreadable report {path}: {e}")
+              sys.exit(0)
+          for case in root.iter("testcase"):
+              for bad in list(case.findall("failure")) + list(case.findall("error")):
+                  print(f"FAILED {case.get('classname')}.{case.get('name')}")
+                  body = (bad.text or "").strip().splitlines()
+                  for line in body[:40]:
+                      print("    " + line)
+          PYEOF
+          done
+
+      - name: Check the workbook against figures computed outside the app
+        if: always()
+        env:
+          LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          books=(exports/*.xlsx)
+          if [ ${#books[@]} -eq 0 ]; then
+            # A live run was asked for a workbook and wrote none: that has proved nothing, and a
+            # green step here is the skip that reads like a pass - the next person sees the tick
+            # and believes a file exists. An ordinary run never asked for one, so it says so and
+            # moves on rather than going red for a file it was never going to produce.
+            if [ "${LIVE_TEST:-false}" = "true" ]; then
+              echo "this live run was asked for a workbook and wrote none, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::no workbook was written in this live run"
+              exit 1
+            fi
+            echo "not a live run: no workbook was asked for, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
+            echo "no workbook was asked for in this run"
+            exit 0
+          fi
+          python3 -m pip install --quiet openpyxl
+          failed=0
+          for b in "${books[@]}"; do
+            echo "== $b"
+            ls -l "$b"
+            if ! python3 .github/scripts/check-workbook.py "$b" | tee -a "$GITHUB_STEP_SUMMARY"; then
+              echo "WORKBOOK CHECK FAILED for $b"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: No document outside the fixture generator
+        if: always()
+        run: |
+          # piped into tee, the step's exit code is tee's, so a check that failed reported success.
+          set -uo pipefail
+          python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Shard summary
+        if: always()
+        run: |
+          set -uo pipefail
+          python3 .github/scripts/test-summary.py "Instrumented UI tests, shard ${{ matrix.shard }} of 3" \
+            "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The verdict job judges every shard together and downloads artifacts named
+      # instrumented-shard-*. Nothing ever uploaded them, so it collected nothing on every run,
+      # green ones included, and printed "the sources declare 58 tests and none ran" while the
+      # shards were passing. Only the small XML reports go up here: the pictures and the workbook
+      # stay in the log as base64, which is what kept the artifact store from filling.
+      - name: Upload the shard's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-shard-${{ matrix.shard }}
+          path: app/build/outputs/androidTest-results/connected/**/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 3
+
+      # What the test itself saw, in its own words. awaitTrue prints the screen it gave up on and
+      # AddOnInstallShotsTest prints what each scan attempt settled on; until now those lines lived
+      # only in logcat on a runner that was about to be thrown away.
+      - name: The test's own log lines
+        if: always()
+        run: adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300
+
+      # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
+      # that had proved everything died at its upload step; logs carry what we need, so the workbook
+      # and the tool log are printed into the log instead, base64 so nothing is mangled on the way.
+
+  # One place that judges the whole suite: every shard's XML together, against the number of
+  # tests the sources declare. A shard cannot pass on its own and the run cannot look green
+  # while a test was skipped.
+  verdict:
+    needs: instrumented
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply the exact candidate patch and prove the source identity
+        run: |
+          set -euo pipefail
+          patch_file=$(ls .github/patches/*.patch | head -1)
+          echo "applying $patch_file"
+          git apply --verbose "$patch_file"
+          echo "--- source identity ---"
+          failures=0
+          while read -r want path; do
+            [ -n "$want" ] || continue
+            got=$(git hash-object "$path")
+            if [ "$got" = "$want" ]; then echo "OK $path"; else echo "MISMATCH $path want=$want got=$got"; failures=$((failures+1)); fi
+          done <<'EOF'
+          969e336b8a549bbf320cde2b8fb194f524df0a66 .github/scripts/verify-finance-device-workbook.py
+          aaa990b8564d973b161f95ca50fc48297fbbc090 app/src/androidTest/AndroidManifest.xml
+          b9caa3d54a9d4abb905055d4255868bad693847b app/src/androidTest/java/dev/musaed/app/ArtifactsTest.kt
+          1b85bfa3cf31df92b1c7b7abfa043dfee893e60f app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+          ce0d45098db01e5d6796f2ad8d9fbe7990abfd66 app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+          49538d4172432333b6d54a294e3a67eb533dbeeb app/src/androidTest/java/dev/musaed/app/FilesIngestTest.kt
+          b7c16b71b1f463927e906cfb97cfe2b5a6c8f222 app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+          cd742f9b2aedc46ed68a84a6d4fe535b4c227195 app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
+          13b92ae6c5792d3da119d552b923da33b02f52c2 app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.kt
+          826d6fdcb2a8fb86b6d4ca91e3ed44bf64a1ee29 app/src/main/java/dev/musaed/app/data/Artifacts.kt
+          2d2e290260ad2776417e6763f67f8d105da38786 app/src/main/java/dev/musaed/app/data/Models.kt
+          179284365cf84a501b220762b81c88832aafd2a0 app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+          c0e0689846c1a5a01941b10686e4b6f27db3f815 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
+          50b3ac85f8cf655560d80265b57e69a581396c46 app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+          2806d944761ec7394ae4757dffdfb1d55e572c21 app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+          d5f9eddbfda1edd9ba1ff6b7abdb67e6c8584eec app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+          f9cb3343f2f279c669fa712a609eaf02c6d4c46f app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+          9c98e968310ea4d3d350ae5a063183a294a1e4ab app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
+          9cdfb0b7a1772bf0953f7a41ab541a730a9c7ecf app/src/test/java/dev/musaed/app/ArtifactReceiptTest.kt
+          682bdaa1309e53e15083cc076e8d355868033165 app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+          2d12ec06a4af4ebb57f5d732c6c038564035bd68 app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt
+          ab144f6af0a023bf894b40c13c8fccc3383e1a76 app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+          da832e8e7bc9b4b5e13039c062efc72de5909573 app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
+          787e876e87a7e90ab927b6623eff8095f5d5e5dc app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+          86f275bfaf2cdcddb77325f28a51770573a7f6ee app/src/test/java/dev/musaed/app/ui/files/FilesViewModelTest.kt
+          EOF
+          if [ "$failures" -ne 0 ]; then
+            echo "::error::$failures files do not match the confirmed candidate plus the repairs"
+            exit 1
+          fi
+          echo "all 25 files match the confirmed candidate plus the repairs"
+          echo "repaired candidate tree: b77e8abe367b6810c24fe6fbcbcacb3c2bae606e"
+
+      - name: Collect shard reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: instrumented-shard-*
+          path: reports
+
+      - name: Job summary and executed-vs-authored guard
+        env:
+          TEST_CLASS: 'dev.musaed.app.FinanceChatFlowTest'
+        run: |
+          # A report piped into tee hands the step tee's exit code, so the guard's own exit 1 was
+          # invisible and this job called itself green on a run where it had collected nothing.
+          set -uo pipefail
+          collected=$(find reports -name 'TEST-*.xml' 2>/dev/null | wc -l)
+          echo "collected $collected shard report file(s)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$collected" -eq 0 ]; then
+            echo "::error::no shard reports were collected, so this job cannot judge the suite"
+            exit 1
+          fi
+          if [ -z "${TEST_CLASS}" ]; then
+            python3 .github/scripts/test-summary.py "Instrumented UI tests (all shards)" \
+              "reports/**/TEST-*.xml" --guard-sources app/src/androidTest | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            python3 .github/scripts/test-summary.py "Instrumented UI tests, filtered to ${TEST_CLASS}" \
+              "reports/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Filtered run: the executed-vs-authored guard does not apply." >> "$GITHUB_STEP_SUMMARY"
+          fi
