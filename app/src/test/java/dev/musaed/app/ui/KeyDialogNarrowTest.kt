@@ -4,7 +4,8 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodes
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.ApiKey
 import dev.musaed.app.ui.settings.KeyEditorDialog
@@ -50,7 +51,10 @@ class KeyDialogNarrowTest {
     @Test
     fun every_control_is_on_screen_at_three_hundred_and_twenty_dp() {
         render()
-        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        // A dialog is its own window, so there is more than one root: the screen is the largest.
+        val screen = compose.onAllNodes(isRoot()).fetchSemanticsNodes()
+            .maxBy { it.boundsInRoot.width * it.boundsInRoot.height }
+            .boundsInRoot
         // What has to be there for the dialog to be usable, and what his screenshot showed
         // clipped: the provider choices, the way in for any other provider, the fields a key
         // needs, and the two buttons.
