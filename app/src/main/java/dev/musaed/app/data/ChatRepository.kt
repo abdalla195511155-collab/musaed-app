@@ -1008,7 +1008,7 @@ class ChatRepository(
         // Past this line the call runs. What the row records is the decision that let it, taken
         // here rather than inferred from the answer that comes back.
         val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
-        return ToolRun(runDecided(call), decided)
+        return ToolRun(runDecided(call, use.callId), decided)
     }
 
     /**
@@ -1018,7 +1018,7 @@ class ChatRepository(
      * connector's, a connector that failed - comes back through the one place that knows what
      * decision let it run.
      */
-    private suspend fun runDecided(call: ToolBridge.ToolCall): McpToolResult {
+    private suspend fun runDecided(call: ToolBridge.ToolCall, callId: String = ""): McpToolResult {
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
@@ -1050,7 +1050,7 @@ class ChatRepository(
                 )
             }
             if (ScaleTools.handles(call.tool)) {
-                return scaleTool(call.tool, call.arguments.toString(), use.callId)
+                return scaleTool(call.tool, call.arguments.toString(), callId)
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
