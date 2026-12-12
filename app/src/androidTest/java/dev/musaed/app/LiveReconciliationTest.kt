@@ -176,6 +176,7 @@ class LiveReconciliationTest : AppUiTest() {
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
         step("send the turn")
+        val sentAt = System.currentTimeMillis()
         tapDesc("إرسال")
 
         // 4. The answer, waited for by watching the app stop streaming. Not a sleep. A turn that
@@ -184,8 +185,19 @@ class LiveReconciliationTest : AppUiTest() {
         //    turn that is still working and a turn that died look identical from outside.
         val waitingFrom = System.currentTimeMillis()
         var lastNote = waitingFrom
+        var approvals = 0
         val answered = runCatching {
             awaitTrue(600_000) {
+                // Code execution asks before it runs: the turn stops and draws a card with
+                // allow-once on it, and nothing happens until a person taps it. Two runs waited
+                // out ten minutes here with one run_python call open and no answer, because the
+                // test never answered the card. Allow once, per card, never always: a test grants
+                // the call it is watching, not a standing permission.
+                if (hasText(ALLOW_ONCE) && approvals < 30) {
+                    approvals++
+                    step("approving the tool call: #$approvals")
+                    runCatching { tapExact(ALLOW_ONCE) }
+                }
                 val messages = Graph.chat.messages.value
                 val done = messages.isNotEmpty() && messages.none { it.streaming } &&
                     Graph.chat.status.value is ChatStatus.Idle
@@ -215,6 +227,8 @@ class LiveReconciliationTest : AppUiTest() {
             val state = "messages=${messages.size}" +
                 ", streaming=${messages.count { it.streaming }}" +
                 ", status=${Graph.chat.status.value::class.simpleName}" +
+                ", approvals=$approvals" +
+                ", cardWaiting=" + hasText(ALLOW_ONCE) +
                 ", last=${messages.lastOrNull()?.role}:${messages.lastOrNull()?.content?.take(120)}"
             step("no answer: $state")
             shoot("no-answer")
@@ -230,7 +244,10 @@ class LiveReconciliationTest : AppUiTest() {
         // 5. The turn has to leave a written artifact behind, not only an answer in the chat.
         step("waiting for the written artifact")
         awaitTrue(120_000) { artifactCount() > artifactsBefore }
-        step("artifact written: ${artifactNames()}")
+        // The three numbers the report needs, from the app itself: how long the turn took from
+        // the send to the file existing, and what the file is called and how big it is.
+        val took = (System.currentTimeMillis() - sentAt) / 1000
+        step("artifact written after ${took}s: ${artifactListing()}")
 
         // 6. A device screenshot of the answer, saved where the workflow pulls from.
         shoot("live-reconciliation-answer")
@@ -242,7 +259,17 @@ class LiveReconciliationTest : AppUiTest() {
     /** The system file picker is a different app: only the device UI can reach it. */
     private fun step(name: String) = Log.i("MusaedLive", "step: $name")
 
+    private companion object {
+        /** The approval card's allow-once button: the turn does not run code until it is tapped. */
+        const val ALLOW_ONCE = "السماح مرة"
+    }
+
     private fun artifactCount(): Int = File(app.filesDir, "artifacts").listFiles()?.count { it.isFile } ?: 0
+
+    /** Name and byte size of every artifact the turn wrote, so the report can quote them. */
+    private fun artifactListing(): String =
+        File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }
+            ?.joinToString(", ") { "${it.name} ${it.length()} bytes" }.orEmpty()
 
     private fun artifactNames(): String =
         File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }?.joinToString(",") { it.name }.orEmpty()
