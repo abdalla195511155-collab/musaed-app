@@ -98,4 +98,27 @@ class ChatArtifactCardTest {
     fun `an empty result says so instead of drawing an empty card`() {
         assertEquals("خلص من غير نتيجة", ChatToolSummary.line("   \n  \n"))
     }
+
+    @Test
+    fun `a step row keeps one line closed and the answer when opened`() {
+        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "قراءة الكشف", 1L).first
+        val step = steps.first()
+        val long = "السطر الأول\n" + "بيانات ".repeat(400)
+        val done = dev.musaed.app.data.TurnSteps.finish(steps, step.id, true, long, 2L).first()
+
+        assertTrue("the closed row is one line: ${done.detail}", !done.detail.contains("\n"))
+        assertTrue("and short enough for the panel", done.detail.length <= dev.musaed.app.data.TurnSteps.DETAIL_CHARS)
+        assertTrue("the opened row has more than the line", done.more.length > done.detail.length)
+        assertTrue(
+            "but never the whole two hundred thousand characters",
+            done.more.length <= dev.musaed.app.data.TurnSteps.OPENED_CHARS
+        )
+    }
+
+    @Test
+    fun `a short answer has nothing to open`() {
+        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "خطوة", 1L).first
+        val done = dev.musaed.app.data.TurnSteps.finish(steps, steps.first().id, true, "تم", 2L).first()
+        assertEquals("", done.more)
+    }
 }
