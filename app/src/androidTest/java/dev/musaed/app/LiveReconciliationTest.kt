@@ -108,7 +108,16 @@ class LiveReconciliationTest : AppUiTest() {
 
         // 2. The finance plugin, imported from github.com over the real network.
         // Settings is a full screen with a back arrow, not the drawer: back to the chat first.
-        back()
+        // Only from settings, though. A back press on the chat screen leaves the app, and the run
+        // then waits on an empty screen with no text at all - which is how it failed: zero
+        // characters on screen right after the key was saved, and nothing naming why.
+        if (hasText("المفاتيح والموديل")) {
+            back()
+            awaitTrue(15_000) { !hasText("المفاتيح والموديل") }
+            step("left settings")
+        } else {
+            step("already off settings, no back press")
+        }
         step("import screen")
         drawer("استيراد من GitHub")
         waitForText("github.com/owner/repo")
@@ -435,7 +444,12 @@ class LiveReconciliationTest : AppUiTest() {
     }
 
     /** The system file picker is a different app: only the device UI can reach it. */
-    private fun step(name: String) = Log.i("MusaedLive", "step: $name")
+    // Also on stdout: logcat is not in the job log, so a run that died at a step named only
+    // there left the log with no way to say where it stopped.
+    private fun step(name: String) {
+        Log.i("MusaedLive", "step: $name")
+        println("MUSAED_STEP $name")
+    }
 
     private companion object {
         /** The approval card's allow-once button: the turn does not run code until it is tapped. */
