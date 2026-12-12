@@ -73,6 +73,42 @@ abstract class AppUiTest {
             compose.mainClock.advanceTimeBy(1_000)
         }
         compose.waitForIdle()
+        awaitWindowFocus()
+    }
+
+    /**
+     * Wait until the app's window actually has focus before a test touches it.
+     *
+     * Two live runs on the same commit failed here, differently: one at a fifteen second wait for a
+     * condition, one with Espresso's "waited for the root of the view hierarchy to have window focus
+     * for 10 seconds". The activity had started in both cases; the window was not ready. On a loaded
+     * runner that gap outlasts Espresso's own patience, so it is waited for explicitly.
+     *
+     * If it never comes this does not retry its way to green and does not fail silently: it takes a
+     * picture, logs the activity and the window state, and fails saying what it saw.
+     */
+    protected fun awaitWindowFocus(timeoutMs: Long = 60_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val focused = runCatching {
+                var hasFocus = false
+                scenario.onActivity { hasFocus = it.window?.decorView?.hasWindowFocus() == true }
+                hasFocus
+            }.getOrElse { false }
+            if (focused) return
+            Thread.sleep(100)
+        }
+        runCatching { shoot("no-window-focus") }
+        val state = runCatching {
+            var described = "activity did not report"
+            scenario.onActivity {
+                described = it::class.java.simpleName + " focused=" +
+                    (it.window?.decorView?.hasWindowFocus())
+            }
+            described
+        }.getOrElse { "state unreadable: ${it.message}" }
+        Log.i("MusaedUi", "no window focus after ${timeoutMs}ms: $state")
+        throw AssertionError("the app's window never took focus within ${timeoutMs}ms: $state")
     }
 
     @After
