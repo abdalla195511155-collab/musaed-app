@@ -396,7 +396,15 @@ class ExtensionInstaller(
                 val hits = inPlugin.filter { path ->
                     path.removePrefix(pluginPrefix).startsWith("$kind/")
                 }
-                if (hits.isEmpty()) null else NotImported(kind, hits.size, hits.first())
+                // A definition written inside the manifest is as real as a file, and just as
+                // unrunnable here: it is counted with the rest rather than left out.
+                val inline = plugin.inline[kind] ?: 0
+                val total = hits.size + inline
+                when {
+                    total == 0 -> null
+                    hits.isEmpty() -> NotImported(kind, inline, "plugin.json")
+                    else -> NotImported(kind, total, hits.first())
+                }
             }
 
         val plan = basePlan(source, commit, detection, planned).copy(

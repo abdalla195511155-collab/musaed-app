@@ -66,6 +66,22 @@ class ManifestPathsTest {
     }
 
     @Test
+    fun `a component written inside the manifest is counted, not ignored`() {
+        val inline = """{
+          "name": "inline",
+          "commands": {"brief": {"description": "write a brief"}, "review": {"description": "review"}},
+          "agents": [{"name": "researcher"}]
+        }"""
+        val plugin = ClaudePluginReader.parsePlugin(inline)!!
+        assertEquals("two commands written in the manifest", 2, plugin.inline["commands"])
+        assertEquals("one agent", 1, plugin.inline["agents"])
+        assertTrue(
+            "and they are not mistaken for paths",
+            plugin.declared["commands"].orEmpty().isEmpty()
+        )
+    }
+
+    @Test
     fun `a declared path that climbs out of the repository is refused`() {
         val escaping = """{"name":"custom","skills":"../../../../etc"}"""
         val plugin = ClaudePluginReader.parsePlugin(escaping)!!

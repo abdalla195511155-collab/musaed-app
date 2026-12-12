@@ -34,7 +34,13 @@ data class ClaudePlugin(
      * `agents`, `hooks`, `mcpServers`. A string or a list of strings; an inline object is a
      * different thing and is not read here.
      */
-    val declared: Map<String, List<String>> = emptyMap()
+    val declared: Map<String, List<String>> = emptyMap(),
+    /**
+     * Components written inside the manifest itself rather than as files: a `commands` or `agents`
+     * object holding one definition per entry. Counted, because the review has to say how many
+     * there are, and this app does not run them either.
+     */
+    val inline: Map<String, Int> = emptyMap()
 )
 
 /** One skill inside a plugin: its folder, its entry file, and the files that belong to it. */
@@ -154,6 +160,14 @@ object ClaudePluginReader {
                     else -> obj.str(key).orEmpty().trim().let { if (it.isEmpty()) emptyList() else listOf(it) }
                 }.filter { it.isNotEmpty() }
                 if (paths.isEmpty()) null else key to paths
+            }.toMap(),
+            inline = COMPONENT_KEYS.mapNotNull { key ->
+                val count = when (val value = obj[key]) {
+                    is JsonObject -> value.size
+                    is JsonArray -> value.count { it is JsonObject }
+                    else -> 0
+                }
+                if (count == 0) null else key to count
             }.toMap()
         )
     }
