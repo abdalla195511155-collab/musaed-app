@@ -199,6 +199,7 @@ const val DEFAULT_SYSTEM_PROMPT =
         "writes the workbook itself, with real numbers, real dates and one sheet per block; when " +
         "it returns, the file exists and its name is in the result, so report that name and do " +
         "not call write_file to build it again, and never claim a file this tool did not name. " +
+        "write_file with format xlsx is for a file the reconciliation did not produce. " +
         "run_python is for " +
         "looking at a file whose shape you do not know yet - print the first rows, the page " +
         "count, the header, a traceback - and for nothing else: a workbook assembled by hand in " +

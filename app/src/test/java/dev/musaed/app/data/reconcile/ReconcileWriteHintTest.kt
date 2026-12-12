@@ -25,7 +25,11 @@ class ReconcileWriteHintTest {
 
         assertFalse(
             "the model must not be told to pass blocks to write_file once the file exists",
-            fixed.contains("pass them to write_file")
+            fixed.contains(ReconcileReport.BLOCKS_HINT)
+        )
+        assertTrue(
+            "the replacement has to warn against the second write too",
+            fixed.contains("do not pass them to write_file")
         )
         assertTrue("the replacement has to say the file exists", fixed.contains("already written"))
         assertTrue("the figures have to survive untouched", fixed.startsWith("figures"))
