@@ -101,6 +101,9 @@ fun ExtensionImportScreen(
         diff = null
         declined = emptySet()
         scope.launch {
+            // How long the scan took, and whether it ended at all. Without this line a scan that is
+            // still running and a scan that came back with nothing read the same in a test log.
+            val began = System.currentTimeMillis()
             runCatching { installer.analyse(url) }
                 .onSuccess { fresh ->
                     plan = fresh
@@ -113,6 +116,11 @@ fun ExtensionImportScreen(
                     }
                 }
             busy = false
+            android.util.Log.i(
+                "MusaedScan",
+                "analyse finished in ${System.currentTimeMillis() - began}ms, " +
+                    "plan=${plan != null}, error=$error"
+            )
         }
     }
 

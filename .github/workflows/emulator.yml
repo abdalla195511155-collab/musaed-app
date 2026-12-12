@@ -272,13 +272,38 @@ jobs:
 
       - name: No document outside the fixture generator
         if: always()
-        run: python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          # piped into tee, the step's exit code is tee's, so a check that failed reported success.
+          set -uo pipefail
+          python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Shard summary
         if: always()
         run: |
+          set -uo pipefail
           python3 .github/scripts/test-summary.py "Instrumented UI tests, shard ${{ matrix.shard }} of 3" \
             "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The verdict job judges every shard together and downloads artifacts named
+      # instrumented-shard-*. Nothing ever uploaded them, so it collected nothing on every run,
+      # green ones included, and printed "the sources declare 58 tests and none ran" while the
+      # shards were passing. Only the small XML reports go up here: the pictures and the workbook
+      # stay in the log as base64, which is what kept the artifact store from filling.
+      - name: Upload the shard's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-shard-${{ matrix.shard }}
+          path: app/build/outputs/androidTest-results/connected/**/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 3
+
+      # What the test itself saw, in its own words. awaitTrue prints the screen it gave up on and
+      # AddOnInstallShotsTest prints what each scan attempt settled on; until now those lines lived
+      # only in logcat on a runner that was about to be thrown away.
+      - name: The test's own log lines
+        if: always()
+        run: adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300
 
       # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
       # that had proved everything died at its upload step; logs carry what we need, so the workbook
@@ -306,6 +331,15 @@ jobs:
         env:
           TEST_CLASS: ${{ github.event.inputs.test_class }}
         run: |
+          # A report piped into tee hands the step tee's exit code, so the guard's own exit 1 was
+          # invisible and this job called itself green on a run where it had collected nothing.
+          set -uo pipefail
+          collected=$(find reports -name 'TEST-*.xml' 2>/dev/null | wc -l)
+          echo "collected $collected shard report file(s)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$collected" -eq 0 ]; then
+            echo "::error::no shard reports were collected, so this job cannot judge the suite"
+            exit 1
+          fi
           if [ -z "${TEST_CLASS}" ]; then
             python3 .github/scripts/test-summary.py "Instrumented UI tests (all shards)" \
               "reports/**/TEST-*.xml" --guard-sources app/src/androidTest | tee -a "$GITHUB_STEP_SUMMARY"

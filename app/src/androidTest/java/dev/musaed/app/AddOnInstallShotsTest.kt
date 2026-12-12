@@ -56,15 +56,34 @@ class AddOnInstallShotsTest : AppUiTest() {
         awaitTrue(20_000) { hasText("الصق لينك ريبو GitHub") }
         awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
-        var scanned = false
+        // Three things can happen after the tap, and they mean different things: the review screen
+        // (the scan worked), the app's own error banner or refusal (the scan failed and says why),
+        // or neither inside the ceiling (still scanning, or the tap did nothing). Waiting only for
+        // the review screen reported the same sentence for all three, so a run that sat there for
+        // 242 s looked exactly like a run the app refused, and the cause was a guess.
+        var reviewed = false
+        var lastSaid = "the scan was never tapped"
         for (attempt in 1..2) {
+            val attemptFrom = System.currentTimeMillis()
             tap("افحص")
-            scanned = runCatching {
-                awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+            val settled = runCatching {
+                awaitTrue(SCAN_CEILING_MS) { reviewShown() || failedShown() }
             }.isSuccess
-            if (scanned) break
+            lastSaid = when {
+                reviewShown() -> "the review screen"
+                failedShown() -> "a message from the app: ${saidSoFar()}"
+                !settled -> "still scanning after ${since(attemptFrom)}s, nothing said: ${saidSoFar()}"
+                else -> "something else on screen: ${saidSoFar()}"
+            }
+            step("scan attempt $attempt settled after ${since(attemptFrom)}s with $lastSaid")
+            reviewed = reviewShown()
+            if (reviewed) break
+            // A second tap only means something when the first one finished: while the scan is
+            // running the button ignores taps, and a blind retry buys another two minutes of the
+            // same silence.
+            if (!settled) break
         }
-        assertTrue("the scan never reached the review screen", scanned && hasText("تثبيت"))
+        assertTrue("the scan never reached the review screen; last attempt: $lastSaid", reviewed)
         step("scan took ${since(scanFrom)}s")
 
         val installFrom = System.currentTimeMillis()
@@ -139,4 +158,26 @@ class AddOnInstallShotsTest : AppUiTest() {
     private fun since(from: Long) = (System.currentTimeMillis() - from) / 1000
 
     private fun step(name: String) = Log.i("MusaedShots", "step: $name")
+
+    /** The review screen's own button, exactly: "التثبيت فشل" also contains the word as a substring. */
+    private fun reviewShown() = compose
+        .onAllNodesWithText("تثبيت", substring = false)
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+
+    /** The app said something back: an error banner, or its own refusal of the repository. */
+    private fun failedShown() = hasText("رفض") || hasText("خطأ") || hasText("فشل")
+
+    /** The sentence the app is showing, so a failure names the app's words and not the test's. */
+    private fun saidSoFar(): String {
+        val onScreen = screenText()
+        val line = onScreen.split(" | ")
+            .firstOrNull { it.contains("خطأ") || it.contains("رفض") || it.contains("فشل") }
+        return line ?: onScreen.take(400)
+    }
+
+    private companion object {
+        /** How long one scan may take before the test calls it stuck and says what it saw. */
+        const val SCAN_CEILING_MS = 120_000L
+    }
 }
