@@ -172,6 +172,10 @@ class SkillChoiceByDescriptionTest {
     private fun chat(): ChatRepository {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val addOns = AddOnStore(app)
+        val pluginSkills = ExtensionSkills(
+            records = { store.records.value },
+            readFile = { record, path -> store.readInstalledFile(record, path) }
+        )
         return ChatRepository(
             context = app,
             client = OpenAiClient(),
@@ -180,7 +184,8 @@ class SkillChoiceByDescriptionTest {
             addOns = addOns,
             mcp = McpRuntime(addOns, settings),
             projects = ProjectStore(app),
-            audit = AuditStore(app)
+            audit = AuditStore(app),
+            pluginSkills = pluginSkills
         )
     }
 
