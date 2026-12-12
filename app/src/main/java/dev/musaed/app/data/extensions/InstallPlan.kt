@@ -225,5 +225,19 @@ fun InstallPlan.headerLines(): List<String> = connectors
             "والتطبيق مش بيبعتها، فممكن يرفض الاتصال"
     }
 
+/**
+ * One line per server that expects to sign the user in.
+ *
+ * `oauth` on a server means Claude opens a sign-in and keeps the token. This app does not, so the
+ * connector works only if the server answers without one; the review says which ones those are
+ * instead of letting the person find out on the first tool call.
+ */
+fun InstallPlan.signInLines(): List<String> = connectors
+    .filter { it.oauth }
+    .map { connector ->
+        "المخدم ${connector.name} بيسجّل الدخول بـ OAuth، والتطبيق مش بيعمل تسجيل دخول، " +
+            "فممكن يرفض الاتصال"
+    }
+
 /** The lines for every kind the plugin brings and the app does not run. */
 fun InstallPlan.notImportedLines(): List<String> = notImported.map { it.line() }
