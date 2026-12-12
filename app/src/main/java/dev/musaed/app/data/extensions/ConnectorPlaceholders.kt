@@ -34,7 +34,8 @@ object ConnectorPlaceholders {
             fun names(cell: String): List<String> = cell
                 .split(',', '،')
                 // Markdown footnotes: `Snowflake\*` is Snowflake.
-                .map { it.replace("\\", "").replace("*", "").trim().lowercase() }
+                // Kept as the plugin writes them: "NetSuite" is a name, and the model reads it.
+                .map { it.replace("\\", "").replace("*", "").trim() }
                 .filter { it.isNotEmpty() && it.first().isLetter() }
             if (category !in out) {
                 out[category] = Category(names(cells[2]), cells.getOrNull(3)?.let { names(it) }.orEmpty())
@@ -91,7 +92,7 @@ object ConnectorPlaceholders {
         if (categories.isEmpty()) return null
         val lines = categories.map { category ->
             val row = table[category] ?: Category()
-            val setUp = row.included.filter { it in connected }
+            val setUp = row.included.filter { it.lowercase() in connected }
             val offers = row.included.joinToString(", ")
             val others = row.others.joinToString(", ")
             val line = when {

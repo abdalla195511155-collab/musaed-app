@@ -91,7 +91,7 @@ If **~~project tracker** is connected:
         val finance = ConnectorPlaceholders.table(financeDoc)
         assertEquals(
             "the warehouse row names three servers, and the stars are footnotes",
-            listOf("snowflake", "databricks", "bigquery"),
+            listOf("Snowflake", "Databricks", "BigQuery"),
             finance.getValue("data warehouse").included
         )
         assertEquals(
@@ -100,15 +100,15 @@ If **~~project tracker** is connected:
             finance.getValue("erp").included
         )
         assertEquals(
-            listOf("netsuite", "sap", "quickbooks", "xero"),
+            listOf("NetSuite", "SAP", "QuickBooks", "Xero"),
             finance.getValue("erp").others
         )
-        assertEquals(listOf("slack"), finance.getValue("chat").included)
+        assertEquals(listOf("Slack"), finance.getValue("chat").included)
 
         val product = ConnectorPlaceholders.table(productDoc)
         assertEquals(
             "five trackers, one of them with a slash in its name",
-            listOf("linear", "asana", "monday.com", "clickup", "atlassian (jira/confluence)"),
+            listOf("Linear", "Asana", "monday.com", "ClickUp", "Atlassian (Jira/Confluence)"),
             product.getValue("project tracker").included
         )
     }
@@ -138,7 +138,7 @@ If **~~project tracker** is connected:
         ).body(finance.id, "finance/skills/journal-entry/SKILL.md")!!
 
         assertTrue("the plugin's own words are still there", body.contains("If ~~erp or ~~data warehouse is connected:"))
-        assertTrue("the warehouse is named as the one that is set up: $body", body.contains("`~~data warehouse` is bigquery here"))
+        assertTrue("the warehouse is named as the one that is set up: $body", body.contains("`~~data warehouse` is BigQuery here"))
         assertTrue(
             "and ERP says plainly that nothing is, and what it would suggest: $body",
             body.contains("`~~erp` has nothing set up") && body.contains("NetSuite, SAP, QuickBooks, Xero")
@@ -157,7 +157,7 @@ If **~~project tracker** is connected:
             connected = setOf("linear")
         ).body(product.id, "product-management/skills/stakeholder-update/SKILL.md")!!
 
-        assertTrue(body.contains("`~~project tracker` is linear here"), )
+        assertTrue(body.contains("`~~project tracker` is Linear here"), )
         assertFalse("the other categories are not invented", body.contains("~~chat"))
     }
 
