@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
@@ -196,15 +195,12 @@ class LiveReconciliationTest : AppUiTest() {
                 // the call it is watching, not a standing permission.
                 if (hasText(ALLOW_ONCE) && approvals < 30) {
                     approvals++
-                    // The card is the last item of the message list, and the list only scrolls
-                    // itself when a message arrives, so the card's own button can sit below the
-                    // fold. A tap that never reaches the button looks exactly like an approval the
-                    // app ignored: thirty of those in one run is what that looks like.
-                    val clicked = runCatching {
-                        compose.onAllNodesWithText(ALLOW_ONCE, substring = false).onFirst()
-                            .performScrollTo().performClick()
-                        true
-                    }.getOrDefault(false)
+                    // Clicked through the accessibility tree, not through Compose. A Compose click
+                    // waits for the app to be idle, and a turn that is streaming or running a tool
+                    // is never idle: one of those waits sat inside this condition for fourteen
+                    // minutes and the whole loop evaluated once. UiAutomator asks the device and
+                    // taps, and the card scrolls itself into view since the list fix.
+                    val clicked = runCatching { clickOnDevice(ALLOW_ONCE) }.getOrDefault(false)
                     step("approving the tool call: #$approvals clicked=$clicked")
                 }
                 val messages = Graph.chat.messages.value
@@ -263,6 +259,21 @@ class LiveReconciliationTest : AppUiTest() {
 
         // 6. Whatever the turn wrote as an artifact, copied out so it can be pulled with adb.
         exportArtifacts()
+    }
+
+    /**
+     * Taps a label through the accessibility tree. No Compose synchronization, so a busy app does
+     * not make the tap wait: if the label is not on screen, one swipe up the message list and a
+     * second look, then give up and say so.
+     */
+    private fun clickOnDevice(label: String): Boolean {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.findObject(By.text(label))?.let { return it.click() }
+        device.swipe(
+            device.displayWidth / 2, (device.displayHeight * 3) / 4,
+            device.displayWidth / 2, device.displayHeight / 4, 20
+        )
+        return device.wait(Until.findObject(By.text(label)), 2_000)?.click() ?: false
     }
 
     /** The system file picker is a different app: only the device UI can reach it. */
