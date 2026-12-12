@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.musaed.app.data.ChatMessage
@@ -277,18 +278,22 @@ class LiveReconciliationTest : AppUiTest() {
      */
     private fun clickOnDevice(label: String): Boolean {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val onScreen = device.findObject(By.text(label))
-        if (onScreen != null) {
-            onScreen.click()
+        device.findObject(By.text(label))?.let { node ->
+            node.click()
             return true
         }
-        device.swipe(
-            device.displayWidth / 2, (device.displayHeight * 3) / 4,
-            device.displayWidth / 2, device.displayHeight / 4, 20
-        )
-        val afterSwipe = device.wait(Until.findObject(By.text(label)), 2_000) ?: return false
-        afterSwipe.click()
-        return true
+        // Not in the accessibility tree, which on this device means not on screen: Compose still
+        // reports the text because the node is composed in the list's buffer. Scroll the list
+        // itself, rather than swiping at a guessed coordinate, and look again after each scroll.
+        repeat(4) {
+            val list = device.findObject(By.scrollable(true)) ?: return false
+            list.scroll(Direction.DOWN, 0.9f)
+            device.wait(Until.findObject(By.text(label)), 1_500)?.let { node ->
+                node.click()
+                return true
+            }
+        }
+        return false
     }
 
     /** The system file picker is a different app: only the device UI can reach it. */
