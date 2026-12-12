@@ -45,10 +45,11 @@ class AddOnInstallShotsTest : AppUiTest() {
         step("library open after ${since(started)}s")
 
         val scanFrom = System.currentTimeMillis()
-        tap("استيراد من GitHub")
-        // Same stale wait as the live test had: the placeholder is not in the merged semantics
-        // tree, so this waited for text no screen shows. The sentence and the field are real.
-        waitForText("الصق لينك ريبو GitHub")
+        // The library screen carries this label and so does the drawer row that opens the same
+        // screen, so the first match can be the one underneath and the tap does nothing. Take the
+        // last match, and let the import screen itself decide whether it worked.
+        tapLast("استيراد من GitHub")
+        awaitTrue(20_000) { hasText("الصق لينك ريبو GitHub") }
         awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
         var scanned = false
