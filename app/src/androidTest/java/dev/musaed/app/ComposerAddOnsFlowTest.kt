@@ -129,6 +129,21 @@ class ComposerAddOnsFlowTest : AppUiTest() {
      * say where the app actually is and what the pick did, instead of only that a line never
      * appeared: those are three different defects with the same symptom.
      */
+    /**
+     * A skill is not picked by tapping its name. The row is an accordion: the name opens it and
+     * the pick is the button inside ("استخدمها في المحادثة"). Tapping the name alone left the app
+     * on the same screen with nothing selected, which is exactly what these tests used to do.
+     */
+    private fun pickSkill(name: String) {
+        tap(name)
+        // The opened row can be taller than the screen, and a click reached by a programmatic
+        // scroll needs a frame to land: the same lesson as the install button in the live test.
+        scrollToExactText("استخدمها في المحادثة")
+        if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        tapExact("استخدمها في المحادثة")
+    }
+
     private fun awaitSkillLine(expected: String) {
         val ok = runCatching { awaitTrue(20_000) { hasText(expected) } }.isSuccess
         if (ok) return
@@ -166,7 +181,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         shoot("23-add-on-skills")
 
         // 4. Picking one returns to the chat with its token in the composer.
-        tap("تسوية الحسابات")
+        pickSkill("تسوية الحسابات")
         awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
         assertEquals("/تسوية-الحسابات ", composerText())
         assertEquals("تسوية الحسابات", Graph.chat.selectedSkill.value?.name)
@@ -191,7 +206,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         tap("أدوات المراجعة")
 
         waitForText("تسوية من ميزان المراجعة")
-        tap("تسوية الحسابات")
+        pickSkill("تسوية الحسابات")
 
         awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
         assertEquals(
@@ -215,7 +230,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         assertTrue(hasText("Reconcile accounts against the subledger"))
         shoot("27-plugin-skills")
 
-        tap("reconciliation")
+        pickSkill("reconciliation")
         awaitSkillLine("المهارة في الرسالة: reconciliation")
         assertEquals("/reconciliation ", composerText())
 
