@@ -291,7 +291,9 @@ data class Skill(
     val name: String,
     val description: String,
     val body: String,
-    val builtIn: Boolean
+    val builtIn: Boolean,
+    /** What to type after the name, when the skill declares an `argument-hint`. */
+    val hint: String = ""
 ) {
     /** What goes into the system prompt: front-matter stripped, body trimmed. */
     fun promptBlock(): String = "## Skill: $name\n$body".trim()

@@ -104,6 +104,29 @@ object SkillInPlay {
 }
 
 /** Turns a stored choice back into the skill body, from whichever store actually holds it. */
+/**
+ * The words a user typed after a skill's name, put where the skill asks for them.
+ *
+ * Claude's skill files say `$ARGUMENTS` where the rest of the command goes. Musaed loaded the body
+ * with the placeholder still in it, so a skill that reads `Reconcile $ARGUMENTS` asked the model to
+ * reconcile the literal string. An empty argument list is substituted too, rather than leaving the
+ * placeholder to be read as content.
+ */
+object SkillArguments {
+
+    const val PLACEHOLDER = "\$ARGUMENTS"
+
+    fun substitute(body: String, arguments: String): String {
+        if (!body.contains(PLACEHOLDER)) return body
+        val clean = arguments.trim()
+        return body.replace(PLACEHOLDER, clean)
+            .lines()
+            .joinToString("\n")
+            .replace(Regex("[ \t]+\n"), "\n")
+            .trimEnd()
+    }
+}
+
 object SkillResolution {
 
     fun body(

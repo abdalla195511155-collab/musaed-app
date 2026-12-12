@@ -36,7 +36,13 @@ data class PluginSkill(
      * Claude's `user-invocable: false`: the skill is the model's to use and is not offered in the
      * user's `/` list. Absent means true, which is the same default Claude has.
      */
-    val userInvocable: Boolean = true
+    val userInvocable: Boolean = true,
+    /** Claude's `when_to_use`: the situations the skill is for, shown next to the description. */
+    val whenToUse: String = "",
+    /** Claude's `argument-hint`: what to type after the skill's name. */
+    val argumentHint: String = "",
+    /** `disable-model-invocation: true`: the model may not reach for this one by itself. */
+    val modelInvocable: Boolean = true
 )
 
 /** An MCP server a plugin pre-configures. An empty url means declared but not configured. */
@@ -266,7 +272,11 @@ object ClaudePluginReader {
             // the same way the app's own skills are, instead of by the whole plugin's description.
             description = meta["description"]?.takeIf { it.isNotBlank() }
                 ?: contents[skill.entryPath]?.let { FrontMatter.firstLine(it) }.orEmpty(),
-            userInvocable = !invocable.orEmpty().trim().equals("false", ignoreCase = true)
+            userInvocable = !invocable.orEmpty().trim().equals("false", ignoreCase = true),
+            whenToUse = meta["when_to_use"] ?: meta["when-to-use"].orEmpty(),
+            argumentHint = meta["argument-hint"] ?: meta["argument_hint"].orEmpty(),
+            modelInvocable = !(meta["disable-model-invocation"] ?: meta["disable_model_invocation"])
+                .orEmpty().trim().equals("true", ignoreCase = true)
         )
     }
 
