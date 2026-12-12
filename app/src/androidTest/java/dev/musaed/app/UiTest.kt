@@ -478,8 +478,11 @@ abstract class AppUiTest {
     protected fun drawer(label: String) = withManualClock {
         // The drawer can already be open, and then the hamburger is not on screen at all: waiting
         // for it timed out on a screen where the row we wanted was right there, visible, and the
-        // failure quoted the open drawer. Open it only when it is not open.
-        if (!hasText(label)) {
+        // failure quoted the open drawer. Open it only when it is not open - and judge that by a
+        // row only the drawer carries, not by the label we are about to tap: the chat screen shows
+        // "المشاريع" and "المخرجات" among its own suggestions, so asking for the label said "the
+        // drawer is open" on a closed drawer and the tap then landed on the chat behind it.
+        if (!hasText("بحث في المحادثات")) {
             tapDesc("القائمة")
             // The drawer's rows are composed while it is still sliding in, so a click straight
             // after the hamburger lands on a row that is not where the semantics tree says it is:
