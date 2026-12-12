@@ -52,6 +52,11 @@ class ChatViewModel(
 ) : ViewModel() {
 
     val messages = chat.messages
+    /** Files the assistant has written, so a turn can show the ones it actually produced. */
+    val artifacts: StateFlow<List<dev.musaed.app.data.Artifact>> = artifactStore.artifacts
+
+    /** The file behind an artifact, when it is still on disk. */
+    fun fileFor(artifact: dev.musaed.app.data.Artifact): java.io.File? = artifactStore.fileFor(artifact)
     val status: StateFlow<ChatStatus> = chat.status
     val conversations: StateFlow<List<Conversation>> = chat.conversations
     val currentId: StateFlow<String> = chat.currentId

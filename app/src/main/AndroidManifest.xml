@@ -26,6 +26,20 @@
           starts this screen; in the same process that kill takes the screen with it and the user
           sees the app close with no explanation at all.
         -->
+        <!--
+          Hands one stored file to another app when the user taps "افتح بـ". The authority is the
+          app's own package plus .artifacts, the paths file exposes only files/artifacts/, and the
+          grant is per-URI and read-only, so no other app gains a way into the app's files.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.artifacts"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/artifact_paths" />
+        </provider>
         <activity
             android:name=".CrashActivity"
             android:exported="false"

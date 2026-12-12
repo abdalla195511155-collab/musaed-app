@@ -24,6 +24,13 @@ data class Artifact(
     val sizeBytes: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val conversationId: String? = null,
+    /**
+     * The tool call that produced this file, bound when the call returned successfully.
+     *
+     * The chat shows a file card only for a call that has one of these: a name in the model's
+     * words is not a receipt, and two turns can write the same name.
+     */
+    val callId: String? = null,
     /** File name inside the artifacts folder; text is stored there too, so nothing lives only in memory. */
     val fileName: String = ""
 )
@@ -100,6 +107,32 @@ class ArtifactStore(context: Context) {
         )
         write(_artifacts.value + artifact)
         return artifact
+    }
+
+    /**
+     * The newest file written since [since] in [conversationId], when there is one.
+     *
+     * Used at the moment a tool call returns, so the binding is to that call's window rather than
+     * to a name: the artifact that comes back is the exact one the call wrote.
+     */
+    fun newestSince(conversationId: String?, since: Long): Artifact? =
+        _artifacts.value
+            .filter { it.createdAt >= since && (conversationId == null || it.conversationId == conversationId) }
+            .maxByOrNull { it.createdAt }
+
+    /** Records that [artifact] was written by [callId], so the turn that ran it can show it. */
+    fun bindCall(artifact: Artifact, callId: String): Artifact {
+        if (artifact.callId == callId) return artifact
+        val bound = artifact.copy(callId = callId)
+        write(_artifacts.value.map { if (it.id == artifact.id) bound else it })
+        return bound
+    }
+
+    /** The file behind an artifact, when it is still on disk. */
+    fun fileFor(artifact: Artifact): File? {
+        if (artifact.fileName.isBlank()) return null
+        val file = File(folder, artifact.fileName)
+        return if (file.isFile) file else null
     }
 
     /** Saves binary content (an image, a document) without pretending it is text. */

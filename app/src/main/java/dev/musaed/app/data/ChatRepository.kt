@@ -673,6 +673,13 @@ class ChatRepository(
                             val startedAt = System.currentTimeMillis()
                             val run = runTool(use, tools)
                             val result = run.result
+                            // A file this call wrote is bound to this call's id, and only then
+                            // can the turn show it. A failed call binds nothing, and a name in
+                            // the model's words is never taken as proof of a file.
+                            if (!result.isError) {
+                                artifacts.newestSince(_currentId.value, startedAt)
+                                    ?.let { artifacts.bindCall(it, use.callId) }
+                            }
                             opening?.let { (_, step) ->
                                 _progress.value = _progress.value.copy(
                                     steps = TurnSteps.finish(
