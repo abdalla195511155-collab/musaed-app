@@ -200,8 +200,17 @@ jobs:
           set -uo pipefail
           mkdir -p screenshots exports
           base=/data/data/dev.musaed.app/files
-          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
-            | tar -xf - -C . || true
+          # run-instrumented.sh already pulled these out with run-as, while the app was still
+          # installed. The emulator action uninstalls the app when its step ends, and uninstalling
+          # deletes the app's files, so a second pull here finds an empty directory: a run of
+          # close-management reported "exports: 5 file(s)" in the suite step and then "nothing
+          # pulled" here, and the five files were gone. Pull again only when there is nothing.
+          if [ -z "$(ls -A exports 2>/dev/null)" ]; then
+            adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
+              | tar -xf - -C . || true
+          else
+            echo "exports were already pulled while the app was installed"
+          fi
           echo "--- pulled ---"
           ls -l screenshots exports 2>/dev/null || true
           shopt -s nullglob
