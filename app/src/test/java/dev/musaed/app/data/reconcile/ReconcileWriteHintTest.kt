@@ -1,6 +1,10 @@
 package dev.musaed.app.data.reconcile
 
+import dev.musaed.app.data.AppSettings
+import dev.musaed.app.data.CURRENT_TOOL_SENTENCE
 import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
+import dev.musaed.app.data.LEGACY_BLOCKS_SENTENCE
+import dev.musaed.app.data.repairSystemPrompt
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +53,30 @@ class ReconcileWriteHintTest {
             "and that the model reports the name the tool gave",
             DEFAULT_SYSTEM_PROMPT.contains("report that name")
         )
+    }
+
+    @Test
+    fun `a prompt saved by an earlier build loses the instruction that no longer applies`() {
+        val stored = "You are Musaed. Be concise. $LEGACY_BLOCKS_SENTENCE Be brief."
+
+        val repaired = repairSystemPrompt(stored)
+
+        assertFalse(repaired.contains("write_file with format xlsx turns those blocks"))
+        assertTrue(repaired.contains(CURRENT_TOOL_SENTENCE))
+        assertTrue("the user's own words stay", repaired.startsWith("You are Musaed. Be concise."))
+        assertTrue(repaired.endsWith("Be brief."))
+    }
+
+    @Test
+    fun `a prompt that never carried the sentence is left alone`() {
+        val stored = "You are Musaed. Answer in Arabic."
+
+        assertTrue(repairSystemPrompt(stored) == stored)
+    }
+
+    @Test
+    fun `a fresh install follows the prompt the build ships, not a frozen copy`() {
+        // Blank is what makes an upgrade reach the chat: a stored copy of the old text never would.
+        assertTrue(AppSettings().systemPrompt.isBlank())
     }
 }

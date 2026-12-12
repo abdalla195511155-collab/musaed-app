@@ -68,7 +68,10 @@ class SettingsStore(
     }
 
     private fun decode(raw: String): AppSettings =
-        runCatching { json.decodeFromString(AppSettings.serializer(), raw) }.getOrElse {
+        runCatching { json.decodeFromString(AppSettings.serializer(), raw) }.map { settings ->
+            // A prompt saved by an earlier build keeps that build's wording forever otherwise.
+            settings.copy(systemPrompt = repairSystemPrompt(settings.systemPrompt))
+        }.getOrElse {
             // The blob decrypted but is not the settings we wrote: say so instead of quietly
             // presenting a fresh install with no keys and no tool policies.
             _storageError.value = CORRUPT

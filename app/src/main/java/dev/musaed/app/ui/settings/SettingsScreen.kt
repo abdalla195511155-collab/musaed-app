@@ -372,8 +372,10 @@ fun SettingsScreen(
                         Text("حفظ التعليمات")
                     }
                     TextButton(onClick = {
-                        promptDraft = DEFAULT_SYSTEM_PROMPT
-                        viewModel.setSystemPrompt(DEFAULT_SYSTEM_PROMPT)
+                        // Blank, not a copy of today's text: the app's default then follows the
+                        // build the user is running instead of freezing this version's wording.
+                        promptDraft = ""
+                        viewModel.setSystemPrompt("")
                     }) { Text("إرجاع") }
                 }
             }
