@@ -19,7 +19,7 @@ class ExtensionSkills(
      * so the model can choose a skill from its description and then read the file itself instead
      * of waiting for the user to type the name.
      */
-    fun catalog(maxChars: Int = 2_000): String {
+    fun catalog(maxChars: Int = 4_000): String {
         val builder = StringBuilder()
         for (record in enabled()) {
             for (skill in record.skills) {
