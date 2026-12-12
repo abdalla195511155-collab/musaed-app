@@ -171,7 +171,13 @@ object LedgerTableBuilder {
 
     /** Columns that hold numbers in most rows, which is where a debit or credit column can be. */
     private fun numericColumns(table: ExtractionTable, dateColumn: Int): List<Int> {
-        val needed = maxOf(2, table.rowCount / 2)
+        // Debit and credit are complementary: each posting sits in one column and leaves the other
+        // empty, so each of the two holds a number in about half the rows and never in all of them.
+        // Requiring half the rows put the fixture's ledger one cell over the line - the run was told
+        // its ledger "has 1 numeric column" when it has two - so a quarter is the bar. A column of
+        // reference numbers or years is not excluded by this count anyway: moneyPair wants the pair
+        // where a row has a value in exactly one of them.
+        val needed = maxOf(2, table.rowCount / 4)
         return (0 until table.columnCount).filter { column ->
             if (column == dateColumn) return@filter false
             var count = 0
