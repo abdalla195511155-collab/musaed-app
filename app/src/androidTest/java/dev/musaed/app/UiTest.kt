@@ -321,7 +321,9 @@ abstract class AppUiTest {
         val roots = compose.onAllNodes(isRoot())
         val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
         val bitmap = target.captureToImage().asAndroidBitmap()
-        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        // Internal, not external: on API 30 run-as cannot read the app's external files, so
+        // every run uploaded an empty screenshots folder while the pictures sat on the device.
+        val dir = File(app.filesDir, "screenshots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
