@@ -70,10 +70,27 @@ echo "animation scales: $(adb shell settings get global window_animation_scale |
 # cached, so a run can restore an emulator still carrying a build signed by a different runner's
 # debug key. The install then dies with INSTALL_FAILED_UPDATE_INCOMPATIBLE and not one test runs,
 # which reads like a suite failure and is not one. Remove the stale copy first, and say so.
-if adb shell pm list packages 2>/dev/null | tr -d '\r' | grep -qx "package:dev.musaed.app"; then
-  adb uninstall dev.musaed.app >/dev/null 2>&1 && echo "removed the copy left by an earlier run"
-fi
-adb uninstall dev.musaed.app.test >/dev/null 2>&1 || true
+#
+# Retried, because one attempt is not enough: run 48969307444 logged "adb: device offline" twice
+# during the single uninstall, the stale package survived, and the run died at the install with
+# INSTALL_FAILED_UPDATE_INCOMPATIBLE before a test existed. Waiting for the device and checking the
+# package is actually gone is the difference between a gate and a coin toss.
+remove_package() {
+  local package="$1"
+  for attempt in $(seq 1 30); do
+    adb wait-for-device >/dev/null 2>&1 || true
+    if ! adb shell pm list packages 2>/dev/null | tr -d '\r' | grep -qx "package:$package"; then
+      [ "$attempt" -gt 1 ] && echo "$package is gone after $attempt attempts"
+      return 0
+    fi
+    adb uninstall "$package" >/dev/null 2>&1 || true
+    sleep 2
+  done
+  echo "::error::$package could not be removed from the emulator; the install would fail on a signature mismatch"
+  return 1
+}
+remove_package dev.musaed.app || exit 1
+remove_package dev.musaed.app.test || true
 
 # Install once, compile the dex on the device, then run: the same APK, already ahead of ART.
 ./gradlew installDebug installDebugAndroidTest --no-daemon --offline >/dev/null 2>&1 || \
