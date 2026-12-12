@@ -5,7 +5,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onAllNodes
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.ApiKey
 import dev.musaed.app.ui.settings.KeyEditorDialog
@@ -55,7 +54,7 @@ class KeyDialogNarrowTest {
         // dialog's. onRoot() asserts exactly one root and fails with "found 2 nodes that satisfy
         // (isRoot)"; the dialog is the smaller of the two and it is what has to fit.
         val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes()
-        val screen = roots.minByOrNull { it.size.width.toLong() * it.size.height }!!.size
+        val dialogWidth = roots.minByOrNull { it.size.width.toLong() * it.size.height }!!.size.width
         val mustFit = listOf(
             "OpenAI", "OpenRouter", "Groq", "Anthropic", "NVIDIA", "مزوّد تاني",
             "الاسم", "الرابط الأساسي", "الموديل", "مفتاح API",
@@ -67,8 +66,8 @@ class KeyDialogNarrowTest {
             for (node in nodes) {
                 val box = node.boundsInRoot
                 assertTrue(
-                    "$label runs off the screen: $box against $screen",
-                    box.left >= screen.left - 1 && box.right <= screen.right + 1
+                    "$label runs off the dialog: $box against a ${dialogWidth}px wide window",
+                    box.left >= -1f && box.right <= dialogWidth + 1
                 )
             }
         }
