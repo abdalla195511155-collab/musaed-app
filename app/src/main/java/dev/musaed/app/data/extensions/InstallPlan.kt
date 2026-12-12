@@ -56,6 +56,8 @@ data class InstallPlan(
     val license: String = "",
     /** The values the plugin expects a person to supply, as its manifest declares them. */
     val userConfig: List<UserConfigField> = emptyList(),
+    /** The plugins this one says it needs, as its manifest declares them. */
+    val pluginDependencies: List<PluginDependency> = emptyList(),
     /** Whether the plugin asked to start enabled; a new install follows it. */
     val defaultEnabled: Boolean = true,
     /** Where the plugin's own page is, when its manifest says. */
@@ -189,6 +191,23 @@ fun InstallPlan.userConfigLines(): List<String> = userConfig.map { field ->
         field.hasDefault -> "بيسأل عن ${field.key}: $what (القيمة الافتراضية ${field.default})"
         field.required -> "بيسأل عن ${field.key}: $what — مفيش قيمة افتراضية، ومش بيتسأل لسه"
         else -> "بيسأل عن ${field.key}: $what (اختياري)"
+    }
+}
+
+/**
+ * One line per plugin this one says it needs, said against what is installed here.
+ *
+ * A dependency the person does not have is the difference between a plugin that works and one
+ * that half works, so the review names it before the install instead of after the first failure.
+ */
+fun InstallPlan.dependencyLines(installed: Set<String>): List<String> {
+    val here = installed.map { it.trim().lowercase() }.toSet()
+    return pluginDependencies.map { dependency ->
+        if (dependency.name.lowercase() in here) {
+            "بيعتمد على ${dependency.display} — متسطّب عندك"
+        } else {
+            "بيعتمد على ${dependency.display} — مش متسطّب، والإضافة مش هتشتغل من غيره"
+        }
     }
 }
 

@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TrustPolicy
 import dev.musaed.app.data.extensions.notImportedLines
+import dev.musaed.app.data.extensions.dependencyLines
 import dev.musaed.app.data.extensions.userConfigLines
 import dev.musaed.app.data.extensions.shownName
 import kotlinx.coroutines.launch
@@ -436,6 +438,15 @@ fun ReviewContent(
                     InfoLine("الأذونات", plan.permissions.size.toString())
                     // Said before the install, not after it: these files are read and kept, but
                     // they do not run here, and a review that stayed quiet would promise them.
+                    // A plugin whose dependency is missing does not work, so the review says so
+                    // here rather than letting the first failed run be the introduction.
+                    for (line in plan.dependencyLines(store.records.collectAsState().value.map { it.name }.toSet())) {
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     for (line in plan.userConfigLines()) {
                         Text(
                             line,

@@ -45,8 +45,24 @@ data class ClaudePlugin(
      * `userConfig`: the values the plugin expects a person to supply, in the order it declares
      * them. Claude prompts at install and substitutes `${user_config.KEY}` wherever it appears.
      */
-    val userConfig: List<UserConfigField> = emptyList()
+    val userConfig: List<UserConfigField> = emptyList(),
+    /**
+     * `dependencies`: the plugins that must be enabled for this one to work. Each entry is a bare
+     * name, `name@marketplace`, or an object naming the marketplace and version as well.
+     */
+    val dependencies: List<PluginDependency> = emptyList()
 )
+
+/** One plugin another plugin says it needs. */
+@Serializable
+data class PluginDependency(
+    val name: String,
+    val marketplace: String = "",
+    val version: String = ""
+) {
+    /** What the person sees: the name, and where it comes from when the manifest said. */
+    val display: String get() = if (marketplace.isBlank()) name else "$name@$marketplace"
+}
 
 /** One value a plugin's manifest asks a person for. */
 @Serializable
@@ -179,6 +195,26 @@ object ClaudePluginReader {
                 }.filter { it.isNotEmpty() }
                 if (paths.isEmpty()) null else key to paths
             }.toMap(),
+            dependencies = (obj["dependencies"] as? JsonArray)?.mapNotNull { item ->
+                when (item) {
+                    is JsonObject -> {
+                        val name = item.str("name").orEmpty().trim()
+                        if (name.isEmpty()) null else PluginDependency(
+                            name = name,
+                            marketplace = item.str("marketplace").orEmpty().trim(),
+                            version = item.str("version").orEmpty().trim()
+                        )
+                    }
+                    else -> {
+                        // `name` or `name@marketplace`, as a plain string.
+                        val raw = runCatching { item.jsonPrimitive.content }.getOrNull().orEmpty().trim()
+                        if (raw.isEmpty()) null else PluginDependency(
+                            name = raw.substringBefore('@').trim(),
+                            marketplace = raw.substringAfter('@', "").trim()
+                        )
+                    }
+                }
+            }.orEmpty(),
             userConfig = (obj["userConfig"] as? JsonObject)?.entries?.mapNotNull { (key, value) ->
                 val field = value as? JsonObject ?: return@mapNotNull null
                 UserConfigField(

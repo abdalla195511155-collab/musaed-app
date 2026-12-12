@@ -417,6 +417,7 @@ class ExtensionInstaller(
             homepage = plugin.homepage,
             defaultEnabled = plugin.defaultEnabled,
             userConfig = plugin.userConfig,
+            pluginDependencies = plugin.dependencies,
             keywords = plugin.keywords,
             permissions = permissions,
             skills = refined,
