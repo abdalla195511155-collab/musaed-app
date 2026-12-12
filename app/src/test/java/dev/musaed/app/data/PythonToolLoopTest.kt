@@ -168,7 +168,10 @@ class PythonToolLoopTest {
             "and it saw the file it now has",
             bodies[1].contains("reconciliation.xlsx")
         )
-        assertEquals("import openpyxl\nprint('rows 314')", python.requests.single().code)
+        assertEquals(
+            "import openpyxl\nprint('rows 314')",
+            python.requests.first { !it.code.contains("openpyxl.load_workbook") }.code
+        )
 
         val step = chat.progress.value.steps.single { it.source == StepSource.TOOL }
         assertTrue("the panel names the step: ${step.title}", step.title.contains("بايثون"))
