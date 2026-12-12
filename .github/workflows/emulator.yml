@@ -190,6 +190,13 @@ jobs:
             | tar -xf - -C . || true
           echo "--- pulled ---"
           ls -l screenshots exports 2>/dev/null || true
+          shopt -s nullglob
+          for f in exports/*; do
+            [ -f "$f" ] || continue
+            echo "PULLED $(basename "$f") $(stat -c%s "$f") bytes"
+            base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
+            echo
+          done
 
       - name: Check the workbook against figures computed outside the app
         if: always()
@@ -223,26 +230,9 @@ jobs:
           python3 .github/scripts/test-summary.py "Instrumented UI tests, shard ${{ matrix.shard }} of 3" \
             "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload shard report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-shard-${{ matrix.shard }}
-          path: |
-            app/build/reports/androidTests/connected
-            app/build/outputs/androidTest-results/connected
-            screenshots
-            exports
-            additional_test_output
-          if-no-files-found: ignore
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-screenshots-shard-${{ matrix.shard }}
-          path: screenshots
-          if-no-files-found: ignore
+      # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
+      # that had proved everything died at its upload step; logs carry what we need, so the workbook
+      # and the tool log are printed into the log instead, base64 so nothing is mangled on the way.
 
   # One place that judges the whole suite: every shard's XML together, against the number of
   # tests the sources declare. A shard cannot pass on its own and the run cannot look green

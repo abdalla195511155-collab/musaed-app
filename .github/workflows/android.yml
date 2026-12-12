@@ -78,27 +78,12 @@ jobs:
           python3 .github/scripts/test-summary.py "Unit tests (JVM)" \
             "app/build/test-results/testDebugUnitTest/TEST-*.xml" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload unit test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: |
-            app/build/reports/tests/testDebugUnitTest
-            app/build/test-results/testDebugUnitTest
-          if-no-files-found: ignore
-
       # The APK we hand over is this artifact and nothing else: it comes from the same job that
       # ran the unit tests, and its name carries the commit it was built from.
-      - name: Upload screenshots rendered by the JVM tests
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: composer-screens-${{ github.sha }}
-          path: app/build/screenshots
-          if-no-files-found: ignore
-
+      # An upload is never worth failing a run that already proved something: the store can be full,
+      # and a red build for that reason says nothing about the code.
       - name: Upload debug APK
+        continue-on-error: true
         # Always: the APK is also how the app's size is measured, and a red unit test should not
         # hide the artifact that says how much Python added to it. The job still fails, so nothing
         # is green because of this.
