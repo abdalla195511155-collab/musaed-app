@@ -25,8 +25,12 @@ import kotlin.math.floor
  */
 internal object PdfExtractor {
 
-    fun extract(bytes: ByteArray): ExtractionResult {
-        val document = PdfDocument(bytes)
+    fun extract(bytes: ByteArray): ExtractionResult =
+        ByteArrayPdfSource(bytes).use { extract(it) }
+
+    /** The same reader over a source the caller owns; the caller closes it. */
+    fun extract(source: PdfSource): ExtractionResult {
+        val document = PdfDocument(source)
         val pages = document.pages()
 
         if (pages.isEmpty()) {
@@ -114,10 +118,23 @@ internal object PdfExtractor {
      * The page tree is still parsed whole (that is cheap: it is object references, not text), but
      * only the requested pages have their content streams decoded and their text built.
      */
-    fun extractRange(bytes: ByteArray, from: Int, to: Int): ExtractionResult {
-        val document = PdfDocument(bytes)
+    fun extractRange(bytes: ByteArray, from: Int, to: Int): ExtractionResult =
+        ByteArrayPdfSource(bytes).use { extractRange(it, from, to) }
+
+    /**
+     * The same page range, read from the file through a memory map.
+     *
+     * This is the entry point a 100 MB statement should use: the file is never copied into the heap,
+     * so the cost of reading five pages is five pages' worth of text rather than the whole document
+     * three times over.
+     */
+    fun extractRange(file: java.io.File, from: Int, to: Int): ExtractionResult =
+        MappedPdfSource(file).use { extractRange(it, from, to) }
+
+    fun extractRange(source: PdfSource, from: Int, to: Int): ExtractionResult {
+        val document = PdfDocument(source)
         val pages = document.pages()
-        if (pages.isEmpty()) return extract(bytes)
+        if (pages.isEmpty()) return extract(source)
         val first = from.coerceIn(1, pages.size)
         val last = to.coerceIn(first, pages.size)
         val warnings = ArrayList<String>()
@@ -178,7 +195,7 @@ internal object PdfExtractor {
     }
 
     /** A tiny lexer over the file's bytes, read as Latin-1 so every byte maps to one char. */
-    internal class PdfLexer(private val src: String, var pos: Int = 0) {
+    internal class PdfLexer(private val src: CharSequence, var pos: Int = 0) {
 
         fun eof(): Boolean = pos >= src.length
 
@@ -423,7 +440,7 @@ internal object PdfExtractor {
     // Document
     // ---------------------------------------------------------------------------------------
 
-    internal class PdfDocument(private val bytes: ByteArray) {
+    internal class PdfDocument(private val source: PdfSource) {
 
         private val entries = HashMap<Int, PdfEntry>()
 
@@ -433,7 +450,8 @@ internal object PdfExtractor {
         }
 
         private fun scanObjects() {
-            val src = String(bytes, Charsets.ISO_8859_1)
+            // No String is built from the file: the source is already a CharSequence over its bytes.
+            val src: CharSequence = source
             val header = Regex("(\\d+)\\s+(\\d+)\\s+obj\\b")
             var match = header.find(src)
             while (match != null) {
@@ -458,7 +476,7 @@ internal object PdfExtractor {
                             end = if (found < 0) src.length else found
                             while (end > start && (src[end - 1] == '\n' || src[end - 1] == '\r')) end--
                         }
-                        stream = src.substring(start, end).toByteArray(Charsets.ISO_8859_1)
+                        stream = source.bytesOf(start, end)
                         lexer.pos = end
                     }
                     // Later definitions win: an incremental update replaces the earlier object.

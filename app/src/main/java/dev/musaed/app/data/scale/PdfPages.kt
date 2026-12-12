@@ -18,9 +18,11 @@ object PdfPages {
     data class Result(val text: String, val pageCount: Int, val error: String? = null)
 
     fun read(file: File, from: Int, to: Int, charsPerPage: Int): Result {
-        val bytes = runCatching { file.readBytes() }.getOrNull()
-            ?: return Result("", 0, "The PDF could not be read from the app's storage.")
-        val range = PdfExtractor.extractRange(bytes, from, to)
+        if (!file.isFile) return Result("", 0, "The PDF could not be read from the app's storage.")
+        // Mapped, not read: a 100 MB statement is never copied into the heap to show five pages.
+        val range = runCatching { PdfExtractor.extractRange(file, from, to) }.getOrElse { failure ->
+            return Result("", 0, "The PDF could not be read: ${failure.message ?: failure.javaClass.simpleName}.")
+        }
         if (range.pageCount == 0) {
             return Result(
                 "",

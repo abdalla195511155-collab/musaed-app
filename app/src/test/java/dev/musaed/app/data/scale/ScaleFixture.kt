@@ -225,6 +225,54 @@ object ScaleFixture {
         return file
     }
 
+    /**
+     * A statement big enough to be a memory problem: [pages] pages with [fillerBytes] of content
+     * each, so the file is the size a real 12-month statement of a busy account reaches.
+     */
+    fun pdfLarge(dir: File, pages: Int, fillerBytes: Int): File {
+        val file = File(dir, "statement-$pages-pages-big.pdf")
+        val objects = ArrayList<String>()
+        val pageIds = IntArray(pages) { 4 + it * 2 }
+        objects.add("<< /Type /Catalog /Pages 2 0 R >>")
+        objects.add("<< /Type /Pages /Kids [${pageIds.joinToString(" ") { "$it 0 R" }}] /Count $pages >>")
+        objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+        val filler = "% " + "x".repeat(maxOf(0, fillerBytes))
+        for (index in 0 until pages) {
+            val contentId = pageIds[index] + 1
+            objects.add(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] " +
+                    "/Resources << /Font << /F1 3 0 R >> >> /Contents $contentId 0 R >>"
+            )
+            val content = StringBuilder(fillerBytes + 400)
+            content.append(filler).append('\n')
+            content.append("BT /F1 9 Tf 40 800 Td 12 TL\n")
+            content.append("(Page ${index + 1} of $pages) Tj\n")
+            for (line in 0 until 10) {
+                val row = index * 10 + line + 1
+                content.append("(2026-03-05  REF%08d  ATM withdrawal  %d.00) Tj T*\n".format(Locale.ROOT, row, 100 + row))
+            }
+            content.append("ET")
+            val stream = content.toString()
+            objects.add("<< /Length ${stream.length} >>\nstream\n$stream\nendstream")
+        }
+        val out = StringBuilder(1 shl 20)
+        out.append("%PDF-1.4\n")
+        val offsets = IntArray(objects.size + 1)
+        objects.forEachIndexed { index, body ->
+            offsets[index + 1] = out.length
+            out.append(index + 1).append(" 0 obj\n").append(body).append("\nendobj\n")
+        }
+        val xref = out.length
+        out.append("xref\n0 ").append(objects.size + 1).append("\n0000000000 65535 f \n")
+        for (index in 1..objects.size) {
+            out.append(String.format(Locale.ROOT, "%010d 00000 n \n", offsets[index]))
+        }
+        out.append("trailer\n<< /Size ").append(objects.size + 1).append(" /Root 1 0 R >>\n")
+        out.append("startxref\n").append(xref).append("\n%%EOF\n")
+        file.writeText(out.toString(), Charsets.ISO_8859_1)
+        return file
+    }
+
     /** A file with many rows and wide text, to show that memory is flat in the row count. */
     fun wide(dir: File, rows: Int = WIDE_ROWS): File {
         val file = File(dir, "wide-$rows.csv")
