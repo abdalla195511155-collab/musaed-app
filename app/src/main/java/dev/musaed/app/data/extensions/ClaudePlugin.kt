@@ -40,8 +40,26 @@ data class ClaudePlugin(
      * object holding one definition per entry. Counted, because the review has to say how many
      * there are, and this app does not run them either.
      */
-    val inline: Map<String, Int> = emptyMap()
+    val inline: Map<String, Int> = emptyMap(),
+    /**
+     * `userConfig`: the values the plugin expects a person to supply, in the order it declares
+     * them. Claude prompts at install and substitutes `${user_config.KEY}` wherever it appears.
+     */
+    val userConfig: List<UserConfigField> = emptyList()
 )
+
+/** One value a plugin's manifest asks a person for. */
+@Serializable
+data class UserConfigField(
+    val key: String,
+    val description: String = "",
+    val type: String = "string",
+    val default: String = "",
+    val required: Boolean = false
+) {
+    /** True when the plugin says what this should be, so it can be used without asking. */
+    val hasDefault: Boolean get() = default.isNotBlank()
+}
 
 /** One skill inside a plugin: its folder, its entry file, and the files that belong to it. */
 @Serializable
@@ -161,6 +179,16 @@ object ClaudePluginReader {
                 }.filter { it.isNotEmpty() }
                 if (paths.isEmpty()) null else key to paths
             }.toMap(),
+            userConfig = (obj["userConfig"] as? JsonObject)?.entries?.mapNotNull { (key, value) ->
+                val field = value as? JsonObject ?: return@mapNotNull null
+                UserConfigField(
+                    key = key,
+                    description = field.str("description").orEmpty().trim(),
+                    type = field.str("type").orEmpty().ifBlank { "string" },
+                    default = field.str("default").orEmpty(),
+                    required = field.str("required").orEmpty().trim().equals("true", ignoreCase = true)
+                )
+            }.orEmpty(),
             inline = COMPONENT_KEYS.mapNotNull { key ->
                 val count = when (val value = obj[key]) {
                     is JsonObject -> value.size
