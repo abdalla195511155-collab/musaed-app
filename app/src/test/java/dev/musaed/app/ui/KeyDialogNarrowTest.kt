@@ -61,14 +61,16 @@ class KeyDialogNarrowTest {
         for (label in mustExist) {
             assertTrue(
                 "the dialog has to show $label at all",
-                compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText(label, substring = true, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
             )
         }
         // Every node the dialog draws, including the price row that used to push the buttons off
         // the edge, has to sit inside the screen. A label that is not drawn cannot be clipped.
         val everything = mustExist + listOf("سعر المليون دخل", "سعر المليون خرج")
         for (label in everything) {
-            for (node in compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes()) {
+            for (node in compose.onAllNodesWithText(label, substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes()) {
                 val box = node.boundsInRoot
                 assertTrue(
                     "$label runs off the screen: $box against $screen",
