@@ -51,6 +51,10 @@ class ProjectsTest : AppUiTest() {
         // no longer underneath and a system back would finish the app instead of returning to it.
         // Go back to the list the way a person does.
         drawer("المشاريع")
+        // The chat screen carries the project's name on a chip, so waiting for the name alone can
+        // pass while the app is still on the chat; the delete icon then matched something else and
+        // no dialog ever appeared. Wait for the chat to be gone first.
+        waitGone("إيه اللي في دماغك")
         waitForText("مشروع الكتاب")
         step("delete it")
         // The row's delete icon is exactly "حذف", and a substring match also matches "احذف" and

@@ -27,6 +27,10 @@ class AddOnInstallShotsTest : AppUiTest() {
 
     override fun onBeforeLaunch() {
         skipOnboarding()
+        // Without a key the app opens on its add-key empty state and the library screen is never
+        // reachable, so this test waited for an import screen it could not get to. Every other UI
+        // test that needs a usable app seeds one the same way.
+        seedKey()
     }
 
     @Test

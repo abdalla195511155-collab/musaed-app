@@ -491,6 +491,17 @@ abstract class AppUiTest {
             compose.mainClock.advanceTimeBy(600)
         }
         tapLast(label)
+        // A row tap that is swallowed leaves the drawer open, and the caller then waits for a
+        // screen that never arrives - the tour photographed the chat three times that way. The
+        // drawer's own search row is the tell: while it is still there the drawer is still up, so
+        // ask once more before letting the caller's own wait fail with the screen.
+        var retries = 0
+        while (hasText("بحث في المحادثات") && retries < 2) {
+            retries++
+            if (manualClock) compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            tapLast(label)
+        }
     }
 
     /**
