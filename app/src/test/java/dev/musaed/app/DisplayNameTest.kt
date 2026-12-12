@@ -39,6 +39,36 @@ class DisplayNameTest {
     )
 
     @Test
+    fun `homepage and keywords are kept, not parsed and dropped`() {
+        val plugin = ClaudePluginReader.parsePlugin(
+            """{"name":"finance","homepage":"https://example.invalid/finance",
+               "keywords":["finance","accounting","closing"]}"""
+        )!!
+        assertEquals("https://example.invalid/finance", plugin.homepage)
+        assertEquals(listOf("finance", "accounting", "closing"), plugin.keywords)
+
+        val carried = plan(name = "finance", displayName = "Finance").copy(
+            homepage = plugin.homepage,
+            keywords = plugin.keywords
+        )
+        assertEquals("the plan carries them to the review", plugin.homepage, carried.homepage)
+        assertEquals(plugin.keywords, carried.keywords)
+
+        val record = InstallRecord(
+            id = "rec-1",
+            name = "finance",
+            homepage = carried.homepage,
+            keywords = carried.keywords,
+            type = "plugin",
+            runtime = "skills",
+            source = "https://github.com/anthropics/knowledge-work-plugins",
+            commit = "ac1fedc"
+        )
+        assertEquals("and the record keeps them after the install", plugin.homepage, record.homepage)
+        assertEquals(plugin.keywords, record.keywords)
+    }
+
+    @Test
     fun `the manifest's own name is read`() {
         val plugin = ClaudePluginReader.parsePlugin(manifest)!!
         assertEquals("finance", plugin.name)

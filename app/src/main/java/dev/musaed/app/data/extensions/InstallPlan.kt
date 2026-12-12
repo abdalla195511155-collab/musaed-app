@@ -54,6 +54,10 @@ data class InstallPlan(
     val version: String = "",
     val componentId: String = "",
     val license: String = "",
+    /** Where the plugin's own page is, when its manifest says. */
+    val homepage: String = "",
+    /** The words the plugin tags itself with, shown in its details. */
+    val keywords: List<String> = emptyList(),
     val reason: String = "",
     val files: List<PlannedFile> = emptyList(),
     val permissions: List<ExtensionPermission> = emptyList(),
