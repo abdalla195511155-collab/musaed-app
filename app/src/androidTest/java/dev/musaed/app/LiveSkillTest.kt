@@ -176,17 +176,24 @@ abstract class LiveSkillTest : AppUiTest() {
         val wrote = runCatching { awaitTrue(60_000) { artifactCount() > artifactsBefore } }.isSuccess
         step("artifact written in this turn: $wrote; artifacts now: [${artifactListing()}]")
 
-        capture(answer, tookMs)
+        val loaded = loadedSkill()
+        step("skill the app loaded: $loaded")
+        capture(answer, tookMs, loaded)
         shoot("live-$skill-answer")
         exportArtifacts()
 
-        val loaded = loadedSkill()
-        step("skill the app loaded: $loaded")
-        assertTrue(
-            "the app loaded $loaded for a request that was meant to exercise $skill, so this run " +
-                "proves nothing about $skill; nothing here is compared against a reference for it",
-            loaded?.contains("/$skill/") == true
-        )
+        if (expectSkillLoaded) {
+            assertTrue(
+                "the app loaded $loaded for a request that was meant to exercise $skill, so this run " +
+                    "proves nothing about $skill; nothing here is compared against a reference for it",
+                loaded?.contains("/$skill/") == true
+            )
+        } else if (loaded?.contains("/$skill/") != true) {
+            step(
+                "ROUTING DIFFERENCE: Claude's own words for $skill made this app load $loaded; the " +
+                    "turn's output is kept, and it is not evidence about $skill's execution"
+            )
+        }
 
         val calls = Graph.audit.entries.value
         step("turn finished in ${tookMs / 1000}s with ${calls.size} tool calls")
@@ -454,12 +461,13 @@ abstract class LiveSkillTest : AppUiTest() {
      * eight say so in their own Output section - so it is captured for every skill, and a skill that
      * also writes a file has that file copied out beside it.
      */
-    private fun capture(answer: ChatMessage?, tookMs: Long) {
+    private fun capture(answer: ChatMessage?, tookMs: Long, loaded: String? = null) {
         runCatching {
             val target = File(app.filesDir, "exports").apply { mkdirs() }
             val messages = Graph.chat.messages.value
             val body = buildString {
                 appendLine("# skill: $skill")
+                appendLine("# skill loaded: ${loaded ?: "none recorded"}")
                 appendLine("# request: $request")
                 appendLine("# fixtures: ${fixtures.joinToString(", ")}")
                 appendLine("# turn_ms: $tookMs")
@@ -573,6 +581,17 @@ abstract class LiveSkillTest : AppUiTest() {
      * was then held against Claude's audit-support figures. Nothing can be compared until the run
      * says which skill it loaded, so the test names it and fails when it is another one.
      */
+    /**
+     * Whether this case expects the app to pick the skill under test.
+     *
+     * The prompt recorded for Claude's audit-support run is the same sentence that made Musaed load
+     * sox-testing. That is a routing difference to measure, not a mistake in the prompt, so the case
+     * that sends Claude's words reports which skill was loaded and does not fail the run on it; the
+     * separate case that names audit-support in the request holds the app to audit-support and
+     * isolates the skill's execution from its selection. The two results are never mixed.
+     */
+    protected open val expectSkillLoaded: Boolean get() = true
+
     private fun loadedSkill(): String? = runCatching {
         Graph.audit.entries.value.sortedBy { it.at }
             .firstOrNull { it.tool == "read_skill_file" }
