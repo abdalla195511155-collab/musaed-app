@@ -439,7 +439,7 @@ internal object WorkbookWriter {
     private val STYLES = XML_DECL + """
         <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <numFmts count="2">
-        <numFmt numFmtId="164" formatCode="#,##0.00;[Red]-#,##0.00"/>
+        <numFmt numFmtId="164" formatCode="#,##0.00;[Red](#,##0.00);-"/>
         <numFmt numFmtId="165" formatCode="yyyy-mm-dd"/>
         </numFmts>
         <fonts count="5">
