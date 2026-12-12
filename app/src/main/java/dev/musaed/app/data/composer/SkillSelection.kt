@@ -114,7 +114,7 @@ object SkillInPlay {
  */
 object SkillArguments {
 
-    const val PLACEHOLDER = "$ARGUMENTS"
+    const val PLACEHOLDER = "\$ARGUMENTS"
 
     fun substitute(body: String, arguments: String): String {
         if (!body.contains(PLACEHOLDER)) return body
