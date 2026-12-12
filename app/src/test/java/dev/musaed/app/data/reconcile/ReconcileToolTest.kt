@@ -87,7 +87,7 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)"))
         assertTrue(text, text.contains("بنود تحتاج مراجعة"))
         assertTrue(text, text.contains("## دفتر الأستاذ"))
-        assertTrue(text, text.contains("تاريخ الكشف,بيان الكشف,مبلغ الكشف,تاريخ الدفتر"))
+        assertTrue(text, text.contains("م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع"))
         assertTrue(text, text.contains("## كشف البنك"))
         assertTrue(text, text.contains("م,التاريخ,الوقت,دائن (إيداع),مدين (سحب),الصافي"))
         assertTrue(text, text.contains("## المطابقة اليومية"))

@@ -292,19 +292,29 @@ object ReconcileReport {
 
         blocks += summary.toString()
 
-        // 2. The pairs themselves, one row per pair.
+        // 2. The pairs themselves, one row per pair, in the reference workbook's thirteen columns:
+        //    the row's own number, the sheet row it came from, the date, the journal number, the
+        //    document number, the type, the description, the two money sides, the net, the match
+        //    status, the statement row it paired with, and how many days apart they are. The three
+        //    reference columns are read out of the ledger file; when a file does not carry them the
+        //    cells are empty rather than filled with something invented.
         blocks += "## دفتر الأستاذ\n" +
-            "تاريخ الكشف,بيان الكشف,مبلغ الكشف,تاريخ الدفتر,بيان الدفتر,مدين (قبض)," +
-            "دائن (دفع),فرق التاريخ (يوم)\n" +
+            "م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع,البيان,مدين (قبض)," +
+            "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)\n" +
             result.pairs.joinToString("\n") { pair ->
                 row(
-                    pair.bank.date,
-                    pair.bank.description,
-                    Money.format(pair.bank.amount),
+                    pair.ledger.index.toString(),
+                    pair.ledger.sheetRow.toString(),
                     pair.ledger.date,
+                    pair.ledger.journal,
+                    pair.ledger.document,
+                    pair.ledger.type,
                     pair.ledger.description,
                     Money.format(pair.ledger.debit),
                     Money.format(pair.ledger.credit),
+                    Money.format(pair.ledger.signed),
+                    "مطابق 1:1",
+                    pair.bank.index.toString(),
                     pair.dayGap.toString()
                 )
             } + "\n"

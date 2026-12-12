@@ -145,9 +145,27 @@ def write_ledger(path, opening, postings):
     book = Workbook()
     sheet = book.active
     sheet.title = "GL"
-    sheet.append(["Account", "Date", "Journal", "Description", "Debit", "Credit"])
-    sheet.append(["1101 Bank", None, "OPEN", "Opening balance", float(opening), None])
-    for posting in postings:
+    sheet.append(
+        [
+            "Account", "Date", "Journal", "Description", "Debit", "Credit",
+            "Journal No", "Doc No", "Type",
+        ]
+    )
+    sheet.append(
+        ["1101 Bank", None, "OPEN", "Opening balance", float(opening), None, None, None, "Opening"]
+    )
+    # The three reference columns a real GL export carries, drawn from their own generator on a
+    # seed of their own: the statements and the postings come from the shared seed, and drawing
+    # from it here would move every figure the reconciliation is pinned to for a reason that has
+    # nothing to do with these columns.
+    references = random.Random(SEED + 7)
+    for position, posting in enumerate(postings, start=1):
+        if posting["journal"] == "JOURNAL":
+            entry_type = "Journal Entry"
+        elif posting["debit"]:
+            entry_type = "Bank Receipt"
+        else:
+            entry_type = "Bank Payment"
         sheet.append(
             [
                 "1101 Bank",
@@ -156,6 +174,9 @@ def write_ledger(path, opening, postings):
                 posting["description"],
                 float(posting["debit"]) if posting["debit"] else None,
                 float(posting["credit"]) if posting["credit"] else None,
+                16090000 + position,
+                references.randrange(100000, 999999),
+                entry_type,
             ]
         )
     book.save(str(path))

@@ -68,6 +68,17 @@ class LedgerTableTest {
         // The generator shuffles the postings, so which one comes first is not fixed. The sheet row
         // is: row 1 is the header and row 2 the opening balance, so the first posting is row 3.
         assertEquals(3, first.sheetRow)
+        // The reference columns a real GL export carries, read by their labels rather than by
+        // position: the entry number, the document it came from, and the entry type.
+        assertEquals("16090001", first.journal)
+        assertTrue("a document reference, not the row number", first.document.matches(Regex("\\d{6}")))
+        assertEquals("Bank Receipt", first.type)
+        val types = ledger.rows.map { it.type }.toSet()
+        assertTrue(
+            "every posting carries one of the export's own types",
+            types.all { it in setOf("Bank Receipt", "Bank Payment", "Journal Entry") }
+        )
+        assertTrue("and an entry number of its own", ledger.rows.all { it.journal.matches(Regex("\\d{8}")) })
         assertTrue("a posting keeps its date", first.date.startsWith("2026-0"))
         assertTrue("a posting keeps its description", first.description.isNotBlank())
         // What holds for every posting, not just the first: one side of the money columns is
