@@ -21,6 +21,13 @@ on:
         required: false
         default: '3'
       live_test:
+        # An input that is not declared here is not passed at all, so a dispatch that asked for a
+        # live run silently became an ordinary one and the workbook check went on saying "no
+        # workbook was asked for" while the run looked green.
+        description: 'true when this run must produce an artifact; the artifact checks then go red if it does not.'
+        required: false
+        default: 'false'
+      live_test:
         description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
         required: false
         default: 'false'

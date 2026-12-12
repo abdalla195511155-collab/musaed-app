@@ -1,0 +1,22 @@
+name: Secret probe
+
+# One question, asked without printing anything secret: is the API key the live tests need actually
+# present in this repository's workflow environment? A run that skips its live test and reports
+# "all green" answers a different question than the one being asked.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Is MUSAED_API_KEY present?
+        env:
+          MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
+        run: |
+          if [ -z "${MUSAED_API_KEY:-}" ]; then
+            echo "::error::MUSAED_API_KEY is empty or unset for this repository"
+          else
+            echo "MUSAED_API_KEY is present: ${#MUSAED_API_KEY} characters"
+          fi
