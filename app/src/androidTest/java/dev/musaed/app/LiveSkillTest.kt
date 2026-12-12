@@ -180,6 +180,14 @@ abstract class LiveSkillTest : AppUiTest() {
         shoot("live-$skill-answer")
         exportArtifacts()
 
+        val loaded = loadedSkill()
+        step("skill the app loaded: $loaded")
+        assertTrue(
+            "the app loaded $loaded for a request that was meant to exercise $skill, so this run " +
+                "proves nothing about $skill; nothing here is compared against a reference for it",
+            loaded?.contains("/$skill/") == true
+        )
+
         val calls = Graph.audit.entries.value
         step("turn finished in ${tookMs / 1000}s with ${calls.size} tool calls")
     }
@@ -363,6 +371,7 @@ abstract class LiveSkillTest : AppUiTest() {
         val waitingFrom = System.currentTimeMillis()
         var lastNote = waitingFrom
         var approvals = 0
+        var approvedStepAt = 0L
         val answered = runCatching {
             awaitTrue(ceilingMs) {
                 if (onScreen(ALLOW_ONCE) && approvals < 60) {
@@ -379,6 +388,30 @@ abstract class LiveSkillTest : AppUiTest() {
                 val done = messages.isNotEmpty() && messages.none { it.streaming } &&
                     Graph.chat.status.value is ChatStatus.Idle
                 val now = System.currentTimeMillis()
+
+                // A card that is not on screen is still a card waiting for an answer. Run
+                // 48998823211 proved it: the chat held 24 messages of query output, the xlsx write
+                // raised its approval, neither the Compose tree nor the device tree could reach the
+                // card, and the app abandoned the call at its own 600 s timeout - the answer says
+                // "No answer in time, so write_file was not run". So when the same step has been
+                // running with nothing tappable for 45 s, the answer goes through the call the
+                // button makes, once per step, and the log says it was not a tap.
+                val stuck = Graph.chat.progress.value.runningStep
+                    ?.takeIf { now - it.startedAt > 45_000 && it.startedAt != approvedStepAt }
+                if (!done && stuck != null && approvals < 60) {
+                    approvals++
+                    approvedStepAt = stuck.startedAt
+                    val seen = runCatching { onScreen(ALLOW_ONCE) }.getOrDefault(false)
+                    step(
+                        "TEST-ONLY FALLBACK: no card could be reached after " +
+                            ((now - stuck.startedAt) / 1000) + "s of \"" + stuck.title +
+                            "\" (card on screen = $seen); this run does not prove a person could " +
+                            "approve it - answering through the app's own call, #$approvals"
+                    )
+                    shoot("no-card-$approvals")
+                    Graph.chat.resolveApproval(allow = true)
+                }
+
                 if (!done && now - lastNote > 15_000) {
                     lastNote = now
                     val progress = Graph.chat.progress.value
@@ -531,6 +564,21 @@ abstract class LiveSkillTest : AppUiTest() {
             "pc.xlsx" to "petty-cash-september-2026.xlsx"
         )
     }
+
+    /**
+     * The skill the app loaded for this request, read from its own tool log.
+     *
+     * Run 48998823211 ran in the audit-support class with a request that asked for a SOX testing
+     * workpaper; the app loaded sox-testing, which is the right skill for those words, and the run
+     * was then held against Claude's audit-support figures. Nothing can be compared until the run
+     * says which skill it loaded, so the test names it and fails when it is another one.
+     */
+    private fun loadedSkill(): String? = runCatching {
+        Graph.audit.entries.value.sortedBy { it.at }
+            .firstOrNull { it.tool == "read_skill_file" }
+            ?.argumentsJson
+            ?.let { Regex("\"path\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+    }.getOrNull()
 
     private fun artifactCount(): Int =
         File(app.filesDir, "artifacts").listFiles()?.count { it.isFile } ?: 0

@@ -12,7 +12,9 @@ class LiveAuditSupportTest : LiveSkillTest() {
     override val skill: String = "audit-support"
 
     override val request: String =
-        "I need a SOX testing workpaper for the procure-to-pay three-way match control for September 2026, with a sample selected from the attached payment population"
+        "Prepare the audit support for our September 2026 procure-to-pay payment population from the attached file: " +
+            "the payments that failed the three-way match and what they total, the payments approved after the payment " +
+            "date and what they total, and the shape of the population itself, with the evidence an auditor will ask for"
 
     override val fixtures: List<String> = listOf("p2p.csv")
 }
