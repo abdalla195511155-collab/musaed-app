@@ -476,32 +476,21 @@ abstract class AppUiTest {
     protected fun openDrawer() = withManualClock { tapDesc("القائمة") }
 
     protected fun drawer(label: String) = withManualClock {
-        // The drawer can already be open, and then the hamburger is not on screen at all: waiting
-        // for it timed out on a screen where the row we wanted was right there, visible, and the
-        // failure quoted the open drawer. Open it only when it is not open - and judge that by a
-        // row only the drawer carries, not by the label we are about to tap: the chat screen shows
-        // "المشاريع" and "المخرجات" among its own suggestions, so asking for the label said "the
-        // drawer is open" on a closed drawer and the tap then landed on the chat behind it.
-        if (!hasText("بحث في المحادثات")) {
-            tapDesc("القائمة")
-            // The drawer's rows are composed while it is still sliding in, so a click straight
-            // after the hamburger lands on a row that is not where the semantics tree says it is:
-            // the click is swallowed, the drawer closes on its own, and the test carries on
-            // believing it navigated. Let the open animation finish first.
-            compose.mainClock.advanceTimeBy(600)
-        }
+        // Always open the drawer, then take the last match for the row.
+        //
+        // Two things were tried and both were worse. Skipping the open when the label was already
+        // on screen misfired, because the chat shows "المشاريع" and "المخرجات" among its own
+        // suggestions. Judging "already open" by the drawer's search row misfired too, because a
+        // closed drawer keeps its content composed, and the retry that came with it tapped the row
+        // a second time after it had already navigated. A drawer that is open absorbs the
+        // hamburger tap harmlessly, so opening it unconditionally is the version that works.
+        tapDesc("القائمة")
+        // The drawer's rows are composed while it is still sliding in, so a click straight after
+        // the hamburger lands on a row that is not where the semantics tree says it is: the click
+        // is swallowed, the drawer closes on its own, and the test carries on believing it
+        // navigated. Let the open animation finish first.
+        compose.mainClock.advanceTimeBy(600)
         tapLast(label)
-        // A row tap that is swallowed leaves the drawer open, and the caller then waits for a
-        // screen that never arrives - the tour photographed the chat three times that way. The
-        // drawer's own search row is the tell: while it is still there the drawer is still up, so
-        // ask once more before letting the caller's own wait fail with the screen.
-        var retries = 0
-        while (hasText("بحث في المحادثات") && retries < 2) {
-            retries++
-            if (manualClock) compose.mainClock.advanceTimeBy(600)
-            compose.waitForIdle()
-            tapLast(label)
-        }
     }
 
     /**
