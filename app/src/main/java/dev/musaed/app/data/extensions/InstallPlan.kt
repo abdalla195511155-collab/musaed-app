@@ -54,6 +54,8 @@ data class InstallPlan(
     val version: String = "",
     val componentId: String = "",
     val license: String = "",
+    /** Whether the plugin asked to start enabled; a new install follows it. */
+    val defaultEnabled: Boolean = true,
     /** Where the plugin's own page is, when its manifest says. */
     val homepage: String = "",
     /** The words the plugin tags itself with, shown in its details. */
