@@ -457,14 +457,22 @@ internal object PdfExtractor {
         }
 
         private fun scanObjects() {
-            // No String is built from the file: the source is already a CharSequence over its bytes.
+            // No String is built from the file, and no Regex either.
+            //
+            // Android's java.util.regex.Matcher keeps its subject as a String: hand it a
+            // CharSequence that is not a String and it scans text.toString(), which here is
+            // "PdfSource@1a2b3c". The scan then found nothing, a real 63-page statement came back
+            // as "no page objects and no text streams", and the app told the model the file was
+            // unreadable while the same bytes read as 63 pages in the JVM test. A hand-written scan
+            // walks the source itself and behaves the same on both.
             val src: CharSequence = source
-            val header = Regex("(\\d+)\\s+(\\d+)\\s+obj\\b")
-            var match = header.find(src)
-            while (match != null) {
-                val number = match.groupValues[1].toIntOrNull()
+            var cursor = 0
+            while (true) {
+                val header = findObjectHeader(src, cursor) ?: break
+                val number = parseInt(src, header[0], header[1])
+                var next = header[2]
                 if (number != null) {
-                    val lexer = PdfLexer(src, match.range.last + 1)
+                    val lexer = PdfLexer(src, header[2])
                     val value = lexer.parseValue()
                     val dict = value as? PdfValue.Dict
                     var stream: ByteArray? = null
@@ -472,25 +480,69 @@ internal object PdfExtractor {
                     if (lexer.startsWithWord("stream")) {
                         lexer.pos += "stream".length
                         lexer.skipEol()
-                        val start = lexer.pos
+                        val from = lexer.pos
                         val declared = (dict?.get("Length") as? PdfValue.Num)?.value?.toInt()
-                        var end = -1
-                        if (declared != null && declared >= 0 && start + declared <= src.length) {
-                            end = start + declared
+                        var to = -1
+                        if (declared != null && declared >= 0 && from + declared <= src.length) {
+                            to = from + declared
                         }
-                        if (end < 0) {
-                            val found = src.indexOf("endstream", start)
-                            end = if (found < 0) src.length else found
-                            while (end > start && (src[end - 1] == '\n' || src[end - 1] == '\r')) end--
+                        if (to < 0) {
+                            val marker = src.indexOf("endstream", from)
+                            to = if (marker < 0) src.length else marker
+                            while (to > from && (src[to - 1] == '\n' || src[to - 1] == '\r')) to--
                         }
-                        stream = source.bytesOf(start, end)
-                        lexer.pos = end
+                        stream = source.bytesOf(from, to)
+                        lexer.pos = to
                     }
-                    // Later definitions win: an incremental update replaces the earlier object.
                     entries[number] = PdfEntry(dict, stream)
+                    next = maxOf(lexer.pos, header[2])
                 }
-                match = header.find(src, match.range.last + 1)
+                cursor = if (next > cursor) next else cursor + 1
             }
+        }
+
+        /**
+         * The next "N G obj" header at or after [from], as [numberStart, numberEnd, valueStart].
+         *
+         * A hand-written scan rather than a pattern, for the reason in [scanObjects]. "obj" has to
+         * end the word, or "objx" would match and the lexer would read a value out of nothing.
+         */
+        private fun findObjectHeader(src: CharSequence, from: Int): IntArray? {
+            var i = from
+            while (i < src.length) {
+                if (!src[i].isDigit()) { i++; continue }
+                var a = i
+                while (a < src.length && src[a].isDigit()) a++
+                var b = a
+                while (b < src.length && src[b].isWhitespace()) b++
+                if (b == a) { i = a; continue }
+                var c = b
+                while (c < src.length && src[c].isDigit()) c++
+                if (c == b) { i = a; continue }
+                var d = c
+                while (d < src.length && src[d].isWhitespace()) d++
+                if (d == c) { i = a; continue }
+                if (d + 3 <= src.length &&
+                    src[d] == 'o' && src[d + 1] == 'b' && src[d + 2] == 'j' &&
+                    (d + 3 == src.length || !src[d + 3].isLetterOrDigit())
+                ) {
+                    return intArrayOf(i, a, d + 3)
+                }
+                i = a
+            }
+            return null
+        }
+
+        private fun parseInt(src: CharSequence, from: Int, to: Int): Int? {
+            if (to <= from) return null
+            var value = 0L
+            for (index in from until to) {
+                val c = src[index]
+                if (c < '0' || c > '9') return null
+                value = value * 10 + (c - '0')
+                if (value > Int.MAX_VALUE) return null
+            }
+            return value.toInt()
         }
 
         /** Objects packed into an /ObjStm stream are invisible to a plain scan; unpack them. */
