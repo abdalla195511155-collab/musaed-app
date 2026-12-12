@@ -303,7 +303,7 @@ object ScaleTools {
                     )
                 }
             val measures = Pass.parseMeasures(measure, columns)
-            val result = Pass.aggregate(source, conditions, groupColumns, measures, Limits.GROUP_ROWS)
+            val result = Pass.aggregate(source, conditions, groupColumns, measures, Limits.GROUP_ROWS, limit)
             val out = StringBuilder()
             out.append(grouped(result.scanned)).append(" rows read from ").append(found.name)
             if (!where.isNullOrBlank()) out.append(" where ").append(where.trim())

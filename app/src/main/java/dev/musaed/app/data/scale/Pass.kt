@@ -36,6 +36,12 @@ object Pass {
 
     data class Group(val key: List<String>, val values: List<String>)
 
+    /**
+     * [groups] is at most the caller's limit, the largest groups first; [totalGroups] is the exact
+     * number of groups there were. A million groups is a real answer to "group by reference" and
+     * holding all of them would defeat the point of spilling, so the pass keeps the top of the
+     * list and the count of the rest.
+     */
     data class Aggregation(val groups: List<Group>, val totalGroups: Long, val scanned: Long, val measures: List<Measure>)
 
     data class JoinResult(
@@ -277,41 +283,133 @@ object Pass {
     }
 
     /**
-     * Groups and measures in one streaming pass. Groups are capped: past the cap the pass refuses,
-     * because returning a truncated list of groups is exactly the kind of answer that looks whole.
+     * Groups and measures in one streaming pass, and spills to disk when there are too many groups.
+     *
+     * A first pass keeps one accumulator per group in memory. If that goes past [cap], the rows are
+     * partitioned by the group key onto disk and each partition is grouped on its own: every row of
+     * a key lands in one partition, so the per-partition totals are the totals, with no merging and
+     * nothing dropped. Grouping by a reference column, which accountants do, is therefore a slow
+     * answer rather than a refusal.
      */
     fun aggregate(
         source: RowSource,
         conditions: List<Condition>,
         groupColumns: List<Int>,
         measures: List<Measure>,
-        cap: Int = Limits.GROUP_ROWS
-    ): Aggregation {
-        val groups = LinkedHashMap<List<String>, Array<Accumulator>>()
+        cap: Int = Limits.GROUP_ROWS,
+        limit: Int = Limits.GROUP_ROWS
+    ): Aggregation = aggregateOnce(source, conditions, groupColumns, measures, cap, buckets = 1, limit = limit)
+        ?: run {
+            for (buckets in listOf(32, 64)) {
+                aggregateOnce(source, conditions, groupColumns, measures, cap, buckets, limit)?.let { return it }
+            }
+            // Sixty-four partitions is the most that can be open at once; past that a single
+            // partition is allowed four times the cap rather than a refusal, because the answer
+            // itself is that large.
+            aggregateOnce(source, conditions, groupColumns, measures, cap * 4, 64, limit)?.let { return it }
+            throw Refused(
+                "Refused, and nothing was cut: this grouping has more than ${cap * 4} groups in one " +
+                    "of 64 partitions even after spilling to disk, which means one key holds more " +
+                    "distinct values than the phone can hold. Group by a coarser column."
+            )
+        }
+
+    /**
+     * One grouping attempt. [buckets] is 1 for the in-memory attempt, or the partition count for a
+     * spilled one; null means the attempt hit the group cap and the caller should partition.
+     *
+     * A spilled attempt keeps one map per bucket, not one map for the whole file: the cap is what a
+     * single partition may hold, so the memory it bounds is the memory actually used.
+     */
+    private fun aggregateOnce(
+        source: RowSource,
+        conditions: List<Condition>,
+        groupColumns: List<Int>,
+        measures: List<Measure>,
+        cap: Int,
+        buckets: Int,
+        limit: Int
+    ): Aggregation? {
         var scanned = 0L
-        for (row in source.rows()) {
-            scanned++
-            if (!matches(row, conditions)) continue
-            val key = groupColumns.map { row.cell(it).trim() }
-            val accumulators = groups.getOrPut(key) { Array(measures.size) { Accumulator() } }
+        var total = 0L
+        // The top of the answer, by the first measure. Everything past it is counted, not kept.
+        val kept = PriorityQueue<Pair<Group, BigDecimal>>(maxOf(limit, 1)) { left, right ->
+            left.second.compareTo(right.second)
+        }
+
+        fun accumulate(
+            groups: LinkedHashMap<String, Array<Accumulator>>,
+            keys: LinkedHashMap<String, List<String>>,
+            cells: List<String>
+        ) {
+            val key = groupKey(cells, groupColumns)
+            val existing = groups[key]
+            if (existing == null) {
+                if (groups.size >= cap) throw TooManyGroups()
+                groups[key] = Array(measures.size) { Accumulator() }
+                keys[key] = groupColumns.map { cells.getOrNull(it).orEmpty().trim() }
+            }
+            val accumulators = groups.getValue(key)
             measures.forEachIndexed { index, measure ->
-                accumulators[index].add(if (measure.column >= 0) row.cell(measure.column) else "")
-            }
-            if (groups.size > cap) {
-                throw Refused(
-                    "Refused, and nothing was cut: this grouping has more than $cap groups. " +
-                        "Add a filter, group by a coarser column, or aggregate a date column by month."
-                )
+                accumulators[index].add(if (measure.column >= 0) cells.getOrNull(measure.column).orEmpty() else "")
             }
         }
-        val rows = groups.map { (key, accumulators) ->
-            Group(key, measures.mapIndexed { index, measure -> accumulators[index].render(measure.function) })
+
+        fun collect(groups: LinkedHashMap<String, Array<Accumulator>>, keys: LinkedHashMap<String, List<String>>) {
+            groups.forEach { (key, accumulators) ->
+                val values = measures.mapIndexed { index, measure -> accumulators[index].render(measure.function) }
+                val group = Group(keys.getValue(key), values)
+                val score = Values.number(values.firstOrNull() ?: "0") ?: BigDecimal.ZERO
+                total++
+                if (kept.size < maxOf(limit, 1)) {
+                    kept.add(group to score)
+                } else if (score > kept.peek().second) {
+                    kept.poll()
+                    kept.add(group to score)
+                }
+            }
+            groups.clear()
+            keys.clear()
         }
-        val sorted = if (measures.isEmpty()) rows else rows.sortedByDescending {
-            Values.number(it.values.firstOrNull() ?: "0") ?: BigDecimal.ZERO
+
+        try {
+            if (buckets <= 1) {
+                val groups = LinkedHashMap<String, Array<Accumulator>>()
+                val keys = LinkedHashMap<String, List<String>>()
+                for (row in source.rows()) {
+                    scanned++
+                    if (!matches(row, conditions)) continue
+                    accumulate(groups, keys, row.cells)
+                }
+                collect(groups, keys)
+            } else {
+                RowSpill("musaed-groups").use { spill ->
+                    for (row in source.rows()) {
+                        scanned++
+                        if (!matches(row, conditions)) continue
+                        spill.write(bucketOf(groupKey(row.cells, groupColumns), buckets), row.cells)
+                    }
+                    spill.flush()
+                    for (bucket in 0 until buckets) {
+                        val groups = LinkedHashMap<String, Array<Accumulator>>()
+                        val keys = LinkedHashMap<String, List<String>>()
+                        for (cells in spill.read(bucket)) accumulate(groups, keys, cells)
+                        collect(groups, keys)
+                    }
+                }
+            }
+        } catch (tooMany: TooManyGroups) {
+            return null
         }
-        return Aggregation(sorted, groups.size.toLong(), scanned, measures)
+
+        val top = kept.toMutableList().sortedByDescending { it.second }.map { it.first }
+        return Aggregation(top, total, scanned, measures)
     }
+
+    private class TooManyGroups : Exception()
+
+    private fun groupKey(cells: List<String>, groupColumns: List<Int>): String =
+        groupColumns.joinToString("\u0001") { cells.getOrNull(it).orEmpty().trim() }
 
     /** One measure's running state. Holds a number, never a row. */
     private class Accumulator {
@@ -355,9 +453,12 @@ object Pass {
     }
 
     /**
-     * Two files joined on a key. The right side is held in memory (it is the smaller side by
-     * convention) and the left side streams. Above [Limits.GROUP_ROWS] thousand right-hand rows the
-     * pass refuses rather than swapping memory for correctness.
+     * Two files joined on a key, spilling to disk when the right side is bigger than the budget.
+     *
+     * The right side is the side held in memory, because a join has to know a key before it sees it
+     * on the left. Past [memoryBudget] rows that stops working, so both sides are partitioned by the
+     * same key hash and each partition is joined on its own: two million rows on a phone is then a
+     * slower answer rather than a refusal, and the counts are still exact.
      */
     fun join(
         left: RowSource,
@@ -365,21 +466,73 @@ object Pass {
         onLeft: Int,
         onRight: Int,
         keepUnmatchedLeft: Boolean,
-        rightCap: Int = 200_000
+        memoryBudget: Int = 200_000
     ): JoinResult {
-        val index = HashMap<String, MutableList<List<String>>>(1 shl 14)
         var rightRows = 0L
-        for (row in right.rows()) {
-            rightRows++
-            if (rightRows > rightCap) {
-                throw Refused(
-                    "Refused, and nothing was cut: the right-hand file has more than " +
-                        "$rightCap rows, which is more than this join holds in memory. " +
-                        "Filter it first, or join the other way round."
-                )
+        for (row in right.rows()) rightRows++
+        val buckets = ((rightRows + memoryBudget - 1) / memoryBudget).coerceIn(1, 64).toInt()
+
+        if (buckets == 1) {
+            val index = HashMap<String, MutableList<List<String>>>(1 shl 14)
+            for (row in right.rows()) {
+                index.getOrPut(key(row.cell(onRight))) { ArrayList(1) }.add(row.cells)
             }
-            index.getOrPut(key(row.cell(onRight))) { ArrayList(1) }.add(row.cells)
+            return sweep(left, index, onLeft, onRight, keepUnmatchedLeft, rightRows)
         }
+
+        RowSpill("musaed-join-right").use { rightSpill ->
+            for (row in right.rows()) {
+                rightSpill.write(bucketOf(key(row.cell(onRight)), buckets), row.cells)
+            }
+            rightSpill.flush()
+            RowSpill("musaed-join-left").use { leftSpill ->
+                var leftRows = 0L
+                for (row in left.rows()) {
+                    leftRows++
+                    leftSpill.write(bucketOf(key(row.cell(onLeft)), buckets), row.cells)
+                }
+                leftSpill.flush()
+
+                var matched = 0L
+                var unmatched = 0L
+                var rightOnly = 0L
+                val sample = ArrayList<Pair<List<String>, List<String>>>(Limits.JOIN_SAMPLE)
+                for (bucket in 0 until buckets) {
+                    val index = HashMap<String, MutableList<List<String>>>()
+                    for (cells in rightSpill.read(bucket)) {
+                        index.getOrPut(key(cells.getOrNull(onRight).orEmpty())) { ArrayList(1) }.add(cells)
+                    }
+                    val used = HashSet<String>()
+                    for (cells in leftSpill.read(bucket)) {
+                        val key = key(cells.getOrNull(onLeft).orEmpty())
+                        val hits = index[key]
+                        if (hits.isNullOrEmpty()) {
+                            unmatched++
+                            if (keepUnmatchedLeft && sample.size < Limits.JOIN_SAMPLE) {
+                                sample.add(cells to emptyList())
+                            }
+                        } else {
+                            matched++
+                            used.add(key)
+                            if (sample.size < Limits.JOIN_SAMPLE) sample.add(cells to hits.first())
+                        }
+                    }
+                    rightOnly += index.keys.count { it !in used }
+                }
+                return JoinResult(leftRows, rightRows, matched, unmatched, sample, rightOnly)
+            }
+        }
+    }
+
+    /** One streaming pass over the left side against an index of the right side. */
+    private fun sweep(
+        left: RowSource,
+        index: Map<String, List<List<String>>>,
+        onLeft: Int,
+        onRight: Int,
+        keepUnmatchedLeft: Boolean,
+        rightRows: Long
+    ): JoinResult {
         var leftRows = 0L
         var matched = 0L
         var unmatched = 0L
