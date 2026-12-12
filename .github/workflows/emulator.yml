@@ -128,6 +128,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The debug keystore is cached with the AVD on purpose. The AVD snapshot carries the app
+      # installed (it is left installed so its files can be pulled), and the keystore is generated
+      # per runner, so a restored snapshot always held an APK signed by a key this runner does not
+      # have: every install then died with INSTALL_FAILED_UPDATE_INCOMPATIBLE before a test existed.
+      # Measured over four runs (48967842692, 48969307444, 48970626812, 48971885587), each one a
+      # different key against the same snapshot. One keystore for every run makes the install an
+      # update instead of a conflict. The v2 key starts from a snapshot with no app in it.
       - name: AVD cache
         uses: actions/cache@v4
         id: avd-cache
@@ -135,7 +142,8 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api30-pixel5-x86_64-v1
+            ~/.android/debug.keystore
+          key: avd-api30-pixel5-x86_64-v2
 
       - name: Create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
