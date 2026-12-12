@@ -121,6 +121,13 @@ tasks.withType<Test>().configureEach {
         "robolectric.dependency.dir",
         layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath
     )
+    // A failing assertion has to say what it saw, in the job log. Without this the log holds only
+    // "AssertionError at Line 36" and the numbers that would explain it stay inside an XML report
+    // that no longer survives an upload that fails.
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 /**
