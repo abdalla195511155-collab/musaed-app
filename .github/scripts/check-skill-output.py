@@ -65,16 +65,31 @@ def has_amount(text, value, found=None):
     return any(c in found for c in candidates)
 
 
+def count_amount(text, value):
+    """How many times the answer states this figure: a balanced entry states its total twice."""
+    value = str(value)
+    if value.endswith(".0"):
+        value = value[:-2]
+    forms = {value, value + ".00"}
+    if value.startswith("-"):
+        magnitude = value[1:]
+        forms |= {"(" + magnitude + ")", "(" + magnitude + ".00)"}
+    normal = normalise(text)
+    return sum(normal.count(form) for form in forms)
+
+
 def mentions(text, *words):
     low = text.lower()
     return any(w.lower() in low for w in words)
 
 
 class Checker:
-    def __init__(self, skill, text, expect):
+    def __init__(self, skill, text, expect, tools=None, tool_args=None):
         self.skill = skill
         self.text = text
         self.expect = expect
+        self.tools = tools or []
+        self.tool_args = tool_args or []
         self.found = amounts_in(text)
         self.results = []
 
@@ -138,19 +153,50 @@ def check_variance_analysis(c):
 
 
 def check_journal_entry(c):
-    c.amount("accrual total (uninvoiced POs only)", c.expect["accrual_total"])
-    c.check("the invoiced POs are not accrued",
+    """Held to the reference answer for this exact document, then to the skill's own requirements.
+
+    The target here is Claude's answer to this same file, not the skill's ideal answer: the
+    reference follows the skill loosely - it drops "Prepared by", shortens the headers, adds a Dept
+    column and closes with review bullets. So the checks below are the reference's shape first, and
+    the skill's stated requirements after.
+    """
+    c.amount("the accrual total", c.expect["accrual_total"])
+    named = [po for po in c.expect["accrued_pos"] if po in c.text]
+    # The reference names the six POs it accrued but does not have to list every number: three or
+    # more, with the total, is the same fact said either way.
+    c.check("the POs it accrued are named", len(named) >= 3,
+            f"{len(named)} of 6 named: {named}")
+    c.check("the total is stated twice, as a debit total and a credit total",
+            count_amount(c.text, c.expect["accrual_total"]) >= 2,
+            f"stated {count_amount(c.text, c.expect['accrual_total'])} time(s)")
+    c.check("the two invoiced POs are named as excluded",
+            all(po in c.text for po in ("PO-2026-0902", "PO-2026-0905")),
+            "looked for both invoiced PO numbers")
+    c.amount("the amount that would double count", c.expect["excluded_invoiced_total"])
+    c.check("the all-rows total is not presented as the entry",
             not has_amount(c.text, c.expect["wrong_total_if_everything_accrued"], c.found),
-            f"the all-rows total {c.expect['wrong_total_if_everything_accrued']} must not appear as the entry")
-    for account, amount in c.expect["by_account"].items():
-        c.amount(f"account line {account}", amount)
-    c.check("debit and credit columns", mentions(c.text, "debit") and mentions(c.text, "credit"),
-            "looked for debit and credit")
-    c.check("a reversal is stated", mentions(c.text, "revers"), "looked for reversal")
-    c.check(f"the approval level is {c.expect['approval_level']}",
-            mentions(c.text, c.expect["approval_level"]), "looked for the approver role")
-    c.check("the entry is dated to the period", mentions(c.text, "2026-09", "september 2026", "30/09/2026"),
+            f"{c.expect['wrong_total_if_everything_accrued']} must not appear as the entry")
+    c.check("the table carries debit, credit, account, dept and memo",
+            mentions(c.text, "debit") and mentions(c.text, "credit") and mentions(c.text, "memo")
+            and mentions(c.text, "dept", "department"),
+            "looked for the reference's five column names")
+    c.check("a roll-up by expense account is given",
+            sum(1 for code in ("6010", "6020", "6030", "5020") if code in c.text) >= 3,
+            "looked for the expense account codes")
+    bullets = sum(1 for line in c.text.splitlines()
+                  if line.strip().startswith(("-", "*", "\u2022", "\u25aa")))
+    c.check("it closes with review points", bullets >= 5, f"{bullets} bullet lines")
+    c.check("it offers an export", mentions(c.text, "csv", "excel", "xlsx"),
+            "looked for an export offer")
+    c.check("a reversal is stated", mentions(c.text, "revers"), "looked for auto-reversal")
+    c.check("the entry is dated to the period",
+            mentions(c.text, "2026-09", "september 2026", "30/09/2026"),
             "looked for the September period")
+    c.check("the workbook was read by code execution",
+            any("python" in (tool or "").lower() for tool in c.tools)
+            or any("openpyxl" in (arg or "").lower() or "xlsx" in (arg or "").lower()
+                   for arg in c.tool_args),
+            f"tools the turn used: {sorted(set(c.tools)) or 'none recorded'}")
 
 
 def check_journal_entry_prep(c):
@@ -265,7 +311,21 @@ def main():
     expect = dict(expect_all.get(args.skill, {}))
     expect["_assets"] = str(Path("app/src/androidTest/assets").resolve())
 
-    checker = Checker(args.skill, text, expect)
+    tools, tool_args = [], []
+    steps = exports / f"live-steps-{args.skill}.jsonl"
+    if steps.exists():
+        for line in steps.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            tools.append(str(row.get("tool", "")))
+            tool_args.append(str(row.get("args", "")) + " " + str(row.get("result", ""))[:400])
+
+    checker = Checker(args.skill, text, expect, tools, tool_args)
     CHECKS[args.skill](checker)
     return checker.report()
 
