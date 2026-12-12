@@ -98,10 +98,7 @@ abstract class LiveSkillTest : AppUiTest() {
         enterTheKeyOnTheRealScreen(key)
         installTheFinancePlugin()
 
-        back()
-        step("back to the chat")
-        drawer("محادثة جديدة")
-        waitForText("إيه اللي في دماغك")
+        reachTheChat()
 
         step("attach ${fixtures.size} file(s): $fixtures")
         val artifactsBefore = artifactCount()
@@ -215,6 +212,37 @@ abstract class LiveSkillTest : AppUiTest() {
             )
         }
         step("installed via $via: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
+    }
+
+
+    /**
+     * Get to a new chat from wherever the install left the app.
+     *
+     * The first run of this harness ended here: the install's confirmation was on screen, the
+     * drawer opened over it, the row was tapped, and the app stayed on the import screen while the
+     * test waited twenty seconds for the composer and then blamed it. The screen text at the
+     * failure showed both the import screen and the drawer, so the drawer opens over that screen
+     * fine - what the tap did not do was navigate. So the row is tapped, the screen is looked at,
+     * and the whole thing is tried again before anything is called a failure.
+     */
+    private fun reachTheChat() {
+        repeat(4) { attempt ->
+            if (hasText(CHAT_PROMPT)) return
+            step("reaching the chat: attempt ${attempt + 1}")
+            if (!hasText("بحث في المحادثات")) {
+                openDrawer()
+                if (manualClock) compose.mainClock.advanceTimeBy(800)
+                compose.waitForIdle()
+            }
+            tapLast("محادثة جديدة")
+            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            runCatching { awaitTrue(15_000) { hasText(CHAT_PROMPT) } }
+        }
+        if (!hasText(CHAT_PROMPT)) {
+            shoot("no-chat")
+            throw AssertionError("the chat never came up; on screen: " + screenText())
+        }
     }
 
     // ---- the turn ----------------------------------------------------------------------------
@@ -375,6 +403,9 @@ abstract class LiveSkillTest : AppUiTest() {
     private companion object {
         /** The approval card's allow-once button: the turn does not run code until it is tapped. */
         const val ALLOW_ONCE = "السماح مرة"
+
+        /** The composer's own prompt: the app is on a new chat exactly when this is on screen. */
+        const val CHAT_PROMPT = "إيه اللي في دماغك"
     }
 
     private fun artifactCount(): Int =
