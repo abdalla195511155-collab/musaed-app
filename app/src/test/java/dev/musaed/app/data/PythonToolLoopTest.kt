@@ -219,7 +219,12 @@ class PythonToolLoopTest {
         chat.resolveApproval(allow = true)
         job.join()
 
-        assertEquals(1, python.requests.size)
+        // One script run, plus the read-back of the workbook it wrote: the check is a second call
+        // to the same interpreter, so the count is of scripts the model asked for, not of calls.
+        assertEquals(
+            1,
+            python.requests.count { !it.code.contains("openpyxl.load_workbook") }
+        )
         assertEquals("تم.", chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }.content)
     }
 }
