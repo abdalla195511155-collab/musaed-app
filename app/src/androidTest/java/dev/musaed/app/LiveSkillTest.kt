@@ -136,7 +136,16 @@ abstract class LiveSkillTest : AppUiTest() {
                     " attachment(s) (" + attachments.joinToString(", ") { it.name } +
                     ") - arrived through the provider, not the system picker"
             )
-            kotlinx.coroutines.runBlocking { Graph.chat.send(request, attachments) }
+            // Not runBlocking on the test thread: send() suspends until the turn is over, so
+            // blocking here means the loop below never runs, the approval cards are never answered,
+            // and the turn sits on its first card until the step times out. That is what run
+            // 48993234052 did - it reached "sending through the app's own path", logged no
+            // "waiting for the answer" line at all, and died at the twenty-five minute ceiling.
+            val sender = Thread {
+                kotlinx.coroutines.runBlocking { Graph.chat.send(request, attachments) }
+            }
+            sender.isDaemon = true
+            sender.start()
             step("turn sent through the app's own send path")
         }
 
