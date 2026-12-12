@@ -131,8 +131,22 @@ fun ChatHomeScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+    // A new message scrolls itself into view, and so does the approval card. The card is not a
+    // message, so it used to appear below the fold with nothing bringing it up: the turn looked
+    // stuck while it was really asking permission, and the question he needed to answer was the
+    // one thing he could not see. Keying on the card's id means any future card gets the same
+    // treatment.
+    //
+    // The card gets the bottom of the list, at once. The list opens with a spacer and closes with
+    // one, so the card sits at messages.size + 1 and the last item is messages.size + 2: scrolling
+    // to the card's own index still left its buttons under the fold whenever the card was taller
+    // than the screen, and an animated scroll is one more thing that has to finish before the
+    // buttons can be touched. The bottom of the list always has the card's buttons in it.
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length, approval?.id) {
+        when {
+            approval != null -> listState.scrollToItem(messages.size + 2)
+            messages.isNotEmpty() -> listState.animateScrollToItem(messages.size)
+        }
     }
 
     Scaffold(

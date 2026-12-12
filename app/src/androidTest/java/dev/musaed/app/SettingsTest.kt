@@ -1,7 +1,12 @@
 package dev.musaed.app
 
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,10 +56,32 @@ class SettingsTest : AppUiTest() {
         tap("حفظ التعليمات")
         assertEquals("ردود قصيرة بالعربي", Graph.settings.settings.value.systemPrompt)
 
-        // The GitHub token field sits right below it, and its save button says only "حفظ".
-        scrollToText("تعليمات النظام")
-        typeIntoField(1, "ghp_instrumented_token")
-        tapExact("حفظ")
+        // The GitHub token field sits right below it, in a row with its own "حفظ" button.
+        // Indexes are the wrong tool on this screen: it is a LazyColumn, so which fields are
+        // composed depends on where it is scrolled, and typeIntoField(1) typed into whichever
+        // field happened to be second. Anchor on the row instead: the field whose sibling is the
+        // save button, and the save button whose sibling is a field. tapExact("حفظ") alone could
+        // not work, because the row is a separate list item and was not composed until scrolled to.
+        scrollToText("توكن GitHub")
+        // Qualified on purpose: AppUiTest has its own hasText(String): Boolean, and an unqualified
+        // hasText here resolves to that member, not to the SemanticsMatcher. That is a compile
+        // error, and it is exactly what broke the first attempt at this fix.
+        val saveLabel = androidx.compose.ui.test.hasText("حفظ")
+        // The field is the one carrying the show/hide eye, which nothing else on this screen has.
+        // The sibling-save-button match alone was ambiguous: the system prompt field also sits in a
+        // row with a save button ("حفظ التعليمات"), so two nodes matched and the click threw.
+        val tokenField = compose.onNode(
+            hasSetTextAction() and androidx.compose.ui.test.hasAnyDescendant(
+                androidx.compose.ui.test.hasContentDescription("إظهار التوكن", substring = true)
+            )
+        )
+        // Text entry needs the field focused; the node is found by its sibling rather than by a
+        // tap, so nothing has focused it yet and the previous attempt failed with "Failed to
+        // perform text input".
+        tokenField.performClick()
+        tokenField.performTextClearance()
+        tokenField.performTextInput("ghp_instrumented_token")
+        compose.onNode(saveLabel and hasAnySibling(hasSetTextAction())).performClick()
         assertEquals("ghp_instrumented_token", Graph.settings.settings.value.githubToken)
 
         // The diagnostics report is built and then shown, with a copy action.

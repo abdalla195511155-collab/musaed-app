@@ -1,5 +1,6 @@
 package dev.musaed.app
 
+import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ContentStore
 import dev.musaed.app.data.FileExport
 import dev.musaed.app.data.FileIngestor
@@ -127,6 +128,33 @@ class FilesIngestTest : AppUiTest() {
         assertTrue(hasText("جاهز"))
         waitForText("تالف")
         assertTrue(hasText("فشل"))
+    }
+
+    /**
+     * The Files screen shows the assistant's outputs too, and they can be deleted from their
+     * viewer there. That path was broken in the same way as the artifacts screen: the viewer
+     * branch returns early, and the confirmation was composed below the return, so tapping حذف
+     * set the pending item and no dialog ever appeared.
+     */
+    @Test
+    fun anArtifactDeletedFromItsViewerAsksFirstAndThenGoes() {
+        Graph.artifacts.save(
+            "تقرير-الملفات.md",
+            ArtifactKind.DOCUMENT,
+            "# تقرير\nنص من الملفات\n"
+        )
+        waitForText("تقرير-الملفات.md")
+        tap("تقرير-الملفات.md")
+        waitForText("نص من الملفات")
+        tap("حذف")
+        waitForText("تحذف المخرج؟")
+        tapExact("احذف")
+        waitGone("نص من الملفات")
+        waitGone("تقرير-الملفات.md")
+        assertTrue(
+            "the artifact is still in the store",
+            Graph.artifacts.artifacts.value.none { it.name == "تقرير-الملفات.md" }
+        )
     }
 
     @Test

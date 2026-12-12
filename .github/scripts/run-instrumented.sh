@@ -32,6 +32,24 @@ fi
 echo "emulator ready: $(adb shell service check input | tr -d '\r')"
 adb devices
 
+# A cold-booted AVD sometimes comes up with its network service down ("qemud:network: Invalid
+# argument" in logcat), so bring the radios up and prove connectivity before the suite runs. ICMP
+# is blocked for a non-rooted shell on this image, so ping is only half the answer: a TCP connect
+# is what a test that reaches a real host actually needs.
+adb shell svc wifi enable >/dev/null 2>&1 || true
+adb shell svc data enable >/dev/null 2>&1 || true
+PING=down; TCP=down
+for _ in $(seq 1 15); do
+  adb shell ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1 && PING=up
+  adb shell 'toybox nc -w 3 github.com 443 </dev/null >/dev/null 2>&1' && TCP=up
+  [ "$PING$TCP" = "upup" ] && break
+  sleep 2
+done
+echo "network: ping=$PING tcp443=$TCP"
+if [ "${TCP:-down}" != "up" ]; then
+  echo "::warning::The emulator has no network; any test that reaches a real host will fail."
+fi
+
 # The soft keyboard is a separate process with its own window animations, and on this emulator it
 # is what keeps Compose from ever reporting idle after a text field takes focus: the logcat of a
 # hung test shows the IME starting input at the same second the test stopped making progress.
@@ -86,7 +104,12 @@ fi
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   "${SELECTION[@]}"
   "${LIVE_ARGS[@]}"
-  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000
+  # Leave the app installed after the run. Gradle uninstalls it when the tests finish, and
+  # uninstalling deletes the app's external files: the tour's pictures and the live turn's
+  # workbook were written to the device, then wiped a second later, so the pull below found an
+  # empty directory every time and no failed run ever came with a picture.
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=${TEST_TIMEOUT_MSEC:-300000}
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
 
@@ -94,7 +117,7 @@ LOG=$(mktemp)
 ./gradlew "${ARGS[@]}" --offline 2>&1 | tee "$LOG"
 STATUS=${PIPESTATUS[0]}
 
-if [ "$STATUS" -ne 0 ] && grep -qE "offline mode|No cached version|Could not resolve" "$LOG"; then
+if [ "$STATUS" -ne 0 ] && grep -qiE "offline mode|No cached version|could not resolve|was not found in any of the following sources" "$LOG"; then
   echo "::warning::The offline run needed something that was not cached; running online once"
   bash .github/scripts/gradle-retry.sh ./gradlew "${ARGS[@]}"
   STATUS=$?
@@ -104,8 +127,15 @@ if [ "$STATUS" -ne 0 ] && grep -qE "429 Too Many Requests|Could not GET" "$LOG";
   echo "::error::The suite failed while downloading dependencies, not in a test."
 fi
 
-# Pictures of what the tests saw, when this shard ran the tour.
-adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
-adb pull /sdcard/Android/data/dev.musaed.app/files/exports ./exports || true
+# Pictures of what the tests saw, when this shard ran the tour, and whatever the live turn wrote.
+# Say what came back: a pull that quietly failed left a failed tour and a failed live run with no
+# picture at all, and a picture is worth most exactly then.
+for dir in screenshots exports; do
+  adb pull "/sdcard/Android/data/dev.musaed.app/files/$dir" "./$dir" 2>&1 | tail -2 || true
+  echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
+done
+# Whatever the test framework itself photographed, on a failed test.
+adb pull /sdcard/Android/media/dev.musaed.app/additional_test_output ./additional_test_output 2>&1 | tail -2 || true
+echo "additional_test_output: $(find ./additional_test_output -type f 2>/dev/null | wc -l) file(s)"
 
 exit "$STATUS"

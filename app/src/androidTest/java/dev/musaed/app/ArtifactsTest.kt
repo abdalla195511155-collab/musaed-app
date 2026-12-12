@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import dev.musaed.app.data.ArtifactKind
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,13 +37,22 @@ class ArtifactsTest : AppUiTest() {
         waitForText("نص التقرير")
         tap("نسخ")
         tap("حذف")
-        // Deleting asks first: the dialog has been there since the first commit, and the test
-        // has to follow the screen. Without the confirmation nothing is removed.
-        tap("احذف")
+        // Deleting asks first, and the question has to really appear. The viewer branch returns
+        // early, and the dialog used to be composed below that return, so it never showed: the tap
+        // on حذف set the pending item and nothing happened. Waiting only for "احذف" somewhere on
+        // the screen would not catch that, so this waits for the dialog's own title and then for
+        // the row to be gone.
+        waitForText("تحذف المخرج؟")
+        tapExact("احذف")
         waitGone("نص التقرير")
+        waitGone("تقرير.md")
+        assertEquals(2, Graph.artifacts.artifacts.value.size)
+        assertTrue(Graph.artifacts.artifacts.value.none { it.name == "تقرير.md" })
 
-        // Deleting from the list itself.
+        // Deleting from the list itself, the same confirmation.
         tapDesc("حذف")
-        assertTrue(Graph.artifacts.artifacts.value.size <= 2)
+        waitForText("تحذف المخرج؟")
+        tapExact("احذف")
+        assertEquals(1, Graph.artifacts.artifacts.value.size)
     }
 }

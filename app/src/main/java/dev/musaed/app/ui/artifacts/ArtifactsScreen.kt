@@ -63,6 +63,22 @@ fun ArtifactsScreen(
     var open by remember { mutableStateOf<Artifact?>(null) }
     var pendingDelete by remember { mutableStateOf<Artifact?>(null) }
 
+    // The confirmation belongs above the viewer, not after it. While the viewer is open this
+    // composable returns early, so a dialog placed below the return was never composed: tapping
+    // حذف inside the viewer set the pending item and nothing appeared, and the artifact could not
+    // be deleted from there at all.
+    pendingDelete?.let { artifact ->
+        dev.musaed.app.ui.ConfirmDeleteDialog(
+            title = "تحذف المخرج؟",
+            body = "«${artifact.name}» هيتشال من الجهاز ومش هيرجع.",
+            onConfirm = {
+                store.delete(artifact.id)
+                if (open?.id == artifact.id) open = null
+            },
+            onDismiss = { pendingDelete = null }
+        )
+    }
+
     if (open != null) {
         val current = open!!
         ArtifactViewer(
@@ -147,18 +163,6 @@ fun ArtifactsScreen(
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
-    }
-
-    pendingDelete?.let { artifact ->
-        dev.musaed.app.ui.ConfirmDeleteDialog(
-            title = "تحذف المخرج؟",
-            body = "«${artifact.name}» هيتشال من الجهاز ومش هيرجع.",
-            onConfirm = {
-                store.delete(artifact.id)
-                if (open?.id == artifact.id) open = null
-            },
-            onDismiss = { pendingDelete = null }
-        )
     }
 }
 

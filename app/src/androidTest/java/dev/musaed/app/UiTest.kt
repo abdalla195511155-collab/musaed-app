@@ -266,6 +266,10 @@ abstract class AppUiTest {
      * what a person is looking at.
      */
     protected fun shoot(name: String) {
+        // A tour is a chain of screens: naming each picture in logcat is what turns "the test
+        // died" into "the test died after this screen", which is the difference between a guess
+        // and a cause.
+        android.util.Log.i("MusaedUi", "shoot: $name")
         compose.waitForIdle()
         val roots = compose.onAllNodes(isRoot())
         val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
@@ -298,22 +302,46 @@ abstract class AppUiTest {
 
     protected fun drawer(label: String) = withManualClock {
         tapDesc("القائمة")
+        // The drawer's rows are composed while it is still sliding in, so a click straight after
+        // the hamburger lands on a row that is not where the semantics tree says it is: the click
+        // is swallowed, the drawer closes on its own, and the test carries on believing it
+        // navigated. Let the open animation finish first.
+        compose.mainClock.advanceTimeBy(600)
         tap(label)
     }
 
-    /** Settings is reached the way a person reaches it: drawer, account row, then الإعدادات. */
-    protected fun openSettings() = withManualClock {
-        tapDesc("القائمة")
-        tap("على الجهاز")
-        tap("الإعدادات")
+    /**
+     * Settings is reached the way a person reaches it: drawer, account row, then the settings row.
+     *
+     * The manual clock covers the taps only. The account row opens a ModalBottomSheet, and a sheet
+     * composes its rows from its enter animation: with the clock frozen and nothing advancing it,
+     * the sheet's own text never exists, so the tap after it waits out the whole timeout on a
+     * screen that is not there. Each step advances the animation it just started, and the wait at
+     * the end runs with the clock back on.
+     */
+    protected fun openSettings() {
+        withManualClock {
+            tapDesc("القائمة")
+            // Same reason as drawer(): the account row is composed while the sheet is still
+            // sliding in, and a click on a row that is not where the tree says it is gets
+            // swallowed, leaving the app on the chat with no account sheet.
+            compose.mainClock.advanceTimeBy(600)
+            tap("على الجهاز")
+            compose.mainClock.advanceTimeBy(1_000)
+            tap("الإعدادات")
+        }
         waitForText("المفاتيح والموديل")
     }
 
-    protected fun openConnectorsFromSettings() = withManualClock {
-        tapDesc("القائمة")
-        tap("على الجهاز")
-        tap("الإعدادات")
-        tap("الكونكتورز")
+    protected fun openConnectorsFromSettings() {
+        withManualClock {
+            tapDesc("القائمة")
+            compose.mainClock.advanceTimeBy(600)
+            tap("على الجهاز")
+            compose.mainClock.advanceTimeBy(1_000)
+            tap("الإعدادات")
+            tap("الكونكتورز")
+        }
         waitForText("ضيف كونكتور")
     }
 }

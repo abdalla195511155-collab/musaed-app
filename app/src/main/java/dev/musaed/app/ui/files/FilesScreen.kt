@@ -86,6 +86,25 @@ fun FilesScreen(
     var pendingArtifactDelete by remember { mutableStateOf<Artifact?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
 
+    // Above both viewers, for the same reason as the artifacts screen: this composable returns
+    // early while a file or an artifact is open, so a dialog composed below those returns was
+    // never shown, and deleting an artifact from its viewer did nothing at all.
+    pendingArtifactDelete?.let { artifact ->
+        dev.musaed.app.ui.ConfirmDeleteDialog(
+            title = "تحذف المخرج؟",
+            body = "«${artifact.name}» هيتشال من الجهاز ومش هيرجع.",
+            onConfirm = {
+                viewModel.deleteArtifact(artifact.id)
+                pendingArtifactDelete = null
+                // Deleting from the viewer has to close the viewer: it was showing the thing that
+                // no longer exists, so the row stayed on screen after the delete and the list was
+                // never seen again. The artifacts screen already did this.
+                if (openArtifact?.id == artifact.id) openArtifact = null
+            },
+            onDismiss = { pendingArtifactDelete = null }
+        )
+    }
+
     if (openFile != null) {
         FileViewer(file = openFile!!, onBack = { openFile = null })
         return
@@ -243,17 +262,6 @@ if (keptCopies.isNotEmpty()) {
         }
     }
 
-    pendingArtifactDelete?.let { artifact ->
-        dev.musaed.app.ui.ConfirmDeleteDialog(
-            title = "تحذف المخرج؟",
-            body = "«${artifact.name}» هيتشال من الجهاز ومش هيرجع.",
-            onConfirm = {
-                viewModel.deleteArtifact(artifact.id)
-                pendingArtifactDelete = null
-            },
-            onDismiss = { pendingArtifactDelete = null }
-        )
-    }
 }
 
 @Composable

@@ -19,15 +19,17 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * CPython on the device, on his actual documents.
+ * CPython on the device, on the reconciliation fixtures.
  *
  * This is the measurement the whole design rests on: not that the packages resolve, but that
- * openpyxl, pdfplumber and pandas import and read the September GL workbook and the two bank
- * statements on an Android runtime, and that a workbook written by openpyxl comes back out of the
- * sandbox as a file the user can open.
+ * openpyxl, pdfplumber and pandas import and read the GL workbook and the two bank statements on
+ * an Android runtime, and that a workbook written by openpyxl comes back out of the sandbox as a
+ * file the user can open.
  *
- * The files come from the test APK's assets, so the numbers here are the real document's numbers:
- * 314 GL postings, 63 statement pages.
+ * The files come from the test APK's assets and are the synthetic fixtures
+ * `.github/scripts/make-live-fixtures.py` writes: 314 GL postings under an opening balance row, and
+ * a 63 page statement. The numbers asserted below are those fixtures' numbers, so a package that
+ * stops reading a whole sheet or a whole PDF fails here instead of passing on a lucky first page.
  */
 @RunWith(AndroidJUnit4::class)
 class PythonRuntimeTest {
@@ -55,7 +57,7 @@ class PythonRuntimeTest {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         for (name in names) {
             val stored = File(dir, name)
-            assets.open("reconciliation/$name").use { input ->
+            assets.open(name).use { input ->
                 stored.outputStream().use { output -> input.copyTo(output) }
             }
             records.add(
@@ -73,6 +75,14 @@ class PythonRuntimeTest {
     }
 
     private fun run(code: String, timeoutMs: Long = 120_000): dev.musaed.app.data.McpToolResult =
+        runWith(PythonRuntime(app), code, timeoutMs)
+
+    /** One runtime across several calls, which is how the app holds it. */
+    private fun runWith(
+        runner: dev.musaed.app.data.python.CodeRunner,
+        code: String,
+        timeoutMs: Long = 120_000
+    ): dev.musaed.app.data.McpToolResult =
         PythonTool.run(
             files = records,
             artifacts = artifacts,
@@ -81,7 +91,7 @@ class PythonRuntimeTest {
                 put("code", JsonPrimitive(code))
                 put("timeout_ms", JsonPrimitive(timeoutMs))
             }.toString(),
-            runner = PythonRuntime(app),
+            runner = runner,
             root = File(dir, "python")
         )
 
@@ -94,7 +104,7 @@ class PythonRuntimeTest {
             wb = openpyxl.load_workbook(musaed.path("gl-september-2026.xlsx"), data_only=True)
             rows = [r for r in wb.worksheets[0].iter_rows(min_row=2, values_only=True)]
             print("gl_sheets", len(wb.worksheets), "gl_rows", len(rows))
-            frame = pandas.DataFrame([{"amount": r[19]} for r in rows if r[19] is not None])
+            frame = pandas.DataFrame([{"amount": r[4]} for r in rows if r[4] is not None])
             print("gl_sum", round(float(frame["amount"].sum()), 2), "n", len(frame))
             with pdfplumber.open(musaed.path("statement-september-2026.pdf")) as pdf:
                 print("statement_pages", len(pdf.pages))
@@ -106,11 +116,33 @@ class PythonRuntimeTest {
 
         assertFalse("the run failed: ${result.text}", result.isError)
         assertTrue("the interpreter is CPython 3.12: ${result.text}", result.text.contains("python 3.12"))
-        assertTrue("the GL workbook reads as 314 postings: ${result.text}", result.text.contains("gl_rows 314"))
+        // 314 postings plus the opening balance row the fixture puts under the header.
+        assertTrue("the GL workbook reads every row: ${result.text}", result.text.contains("gl_rows 315"))
         assertTrue("openpyxl sees one sheet", result.text.contains("gl_sheets 1"))
-        assertTrue("pandas sums the postings", result.text.contains("gl_sum 3202412.8"))
+        assertTrue(
+            "pandas sums the debit column: ${result.text}",
+            result.text.contains("gl_sum 1224971.29")
+        )
         assertTrue("pdfplumber sees 63 pages: ${result.text}", result.text.contains("statement_pages 63"))
         assertTrue("and extracts text from the first page", result.text.contains("page1_chars"))
+    }
+
+    /**
+     * A run that ignores its deadline must never leave the next one waiting in silence. The
+     * interpreter cannot always be interrupted, so the runtime keeps it busy until it unwinds and
+     * refuses the next call in words; a second call started on top of a live interpreter waits on
+     * the same interpreter with no deadline of its own, and a turn sits at RunningTool forever.
+     */
+    @Test
+    fun a_run_that_ignores_its_deadline_never_leaves_the_next_one_waiting_in_silence() {
+        val runtime = PythonRuntime(app)
+        val first = runWith(runtime, "while True:\n    pass\n", timeoutMs = 3_000)
+        assertTrue("a runaway script is an error: ${first.text}", first.isError)
+        val second = runWith(runtime, "print('second run')", timeoutMs = 10_000)
+        assertTrue(
+            "the second run either ran or was refused in words, never left waiting: ${second.text}",
+            second.text.contains("second run") || second.text.contains("has not finished")
+        )
     }
 
     @Test

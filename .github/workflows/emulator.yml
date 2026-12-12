@@ -20,6 +20,10 @@ on:
         description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
         required: false
         default: '3'
+      live_test:
+        description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
+        required: false
+        default: 'false'
 
 concurrency:
   group: emulator-${{ github.ref }}
@@ -59,7 +63,16 @@ jobs:
       TEST_CLASS: ${{ github.event.inputs.test_class }}
       # The live test types this key on the real add-key screen. Absent, that test skips and the
       # gate stays green; present, it runs a real turn and leaves a screenshot behind.
-      MUSAED_API_KEY: ${{ secrets.MUSAED_API_KEY }}
+      # Only handed to the runner when a person asks for the live test. Passed unconditionally, the
+      # live test runs on every push to main: a real key, a real GitHub scan, a real model turn, on
+      # a suite that is supposed to be deterministic. That is how a gate becomes noise, and the
+      # noise is what hides a real failure. Absent, the test skips by design.
+      MUSAED_API_KEY: ${{ github.event.inputs.live_test == 'true' && secrets.MUSAED_API_KEY || '' }}
+      # The per-test ceiling the runner enforces. One run_python call is allowed five minutes by
+      # the app's own tool schema, so a live turn that reads a statement can legitimately outlast
+      # the five minute default: the run that hit it had the app still in RunningTool at 256
+      # seconds. Ordinary runs keep the default; a live run gets fifteen minutes.
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '900000' || '300000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
@@ -91,6 +104,19 @@ jobs:
           cache-read-only: false
 
       # Hardware acceleration: the repo is public, so /dev/kvm is available on the runner.
+      # The runner image carries several gigabytes of toolchains this job never uses, and with the
+      # Python runtime in the app plus a restored Gradle cache there is not enough room left for the
+      # system image: a run died on "Free space left: 3 MB" while installing it, after the build had
+      # already succeeded. This frees roughly fifteen gigabytes before anything needs it.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          df -h / | tail -1
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -105,13 +131,14 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api30-default-x86_64-v3
+          key: avd-api30-pixel5-x86_64-v1
 
       - name: Create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
+          profile: pixel_5
           target: default
           arch: x86_64
           force-avd-creation: false
@@ -130,10 +157,14 @@ jobs:
       - name: UI tests (shard ${{ matrix.shard }})
         # A hang should report itself in the time a person would wait, not the time a runner
         # will tolerate. Boot plus install is about four minutes of this.
-        timeout-minutes: 12
+        # Boot plus install is about four minutes of this, and a suite that reaches a real
+        # network operation then needs the time that operation takes. A 12 minute ceiling
+        # reported a timeout where the app was still working.
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
+          profile: pixel_5
           target: default
           arch: x86_64
           force-avd-creation: false
@@ -161,6 +192,7 @@ jobs:
             app/build/outputs/androidTest-results/connected
             screenshots
             exports
+            additional_test_output
           if-no-files-found: ignore
 
       - name: Upload screenshots

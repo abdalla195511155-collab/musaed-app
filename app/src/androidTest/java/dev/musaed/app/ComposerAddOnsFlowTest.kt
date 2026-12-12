@@ -2,6 +2,8 @@ package dev.musaed.app
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import dev.musaed.app.data.AddOn
 import dev.musaed.app.data.AddOnKind
 import dev.musaed.app.data.AddOnSkill
@@ -122,6 +124,47 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         compose.onAllNodes(hasSetTextAction())[0].fetchSemanticsNode()
             .config[SemanticsProperties.EditableText].text
 
+    /**
+     * A skill is not picked by tapping its name. The row is an accordion: the name opens it and
+     * the pick is the button inside ("استخدمها في المحادثة"). Tapping the name alone left the app
+     * on the same screen with nothing selected, which is exactly what these tests used to do.
+     */
+    private fun pickSkill(name: String) {
+        tap(name)
+        // The clock is hand-driven in this test, so the frame that lays the opened row out does not
+        // happen on its own: without it the button is composed but not where the touch lands.
+        if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        tapExact("استخدمها في المحادثة")
+    }
+
+    /**
+     * The pick has to land on the chat with the skill named in the composer. When it does not,
+     * say where the app actually is and what the pick did, instead of only that a line never
+     * appeared: those are three different defects with the same symptom.
+     */
+    private fun awaitSkillLine(expected: String) {
+        val ok = runCatching { awaitTrue(20_000) { hasText(expected) } }.isSuccess
+        if (ok) return
+        compose.onRoot().printToLog("ComposerAddOnsFlow")
+        val where = when {
+            hasText("إيه اللي في دماغك") -> "the chat"
+            hasText("مطابقة الأرصدة مع كشف البنك") || hasText("تسوية من ميزان المراجعة") ||
+                hasText("Reconcile accounts against the subledger") -> "the add-on's skill list"
+            hasText("أدوات المحاسبة") || hasText("أدوات المراجعة") || hasText("finance") ->
+                "the add-on list"
+            else -> "some other screen"
+        }
+        val composer = runCatching { composerText() }.getOrElse { "<no field>" }
+        throw AssertionError(
+            "the picked skill never reached the composer. The app is on $where." +
+                " selectedSkill=" + Graph.chat.selectedSkill.value?.id +
+                " composer=" + composer +
+                " conversationLine=" + hasText("المهارة في المحادثة") +
+                " wanted=" + expected
+        )
+    }
+
     @Test
     fun theAddOnsPathFromTheComposerToASkillInPlay() {
         // 1. The list the "+" leads to: the installed add-ons and their status.
@@ -137,8 +180,8 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         shoot("23-add-on-skills")
 
         // 4. Picking one returns to the chat with its token in the composer.
-        tap("تسوية الحسابات")
-        waitForText("المهارة في الرسالة: تسوية الحسابات")
+        pickSkill("تسوية الحسابات")
+        awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
         assertEquals("/تسوية-الحسابات ", composerText())
         assertEquals("تسوية الحسابات", Graph.chat.selectedSkill.value?.name)
         shoot("24-skill-token-in-composer")
@@ -162,9 +205,9 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         tap("أدوات المراجعة")
 
         waitForText("تسوية من ميزان المراجعة")
-        tap("تسوية الحسابات")
+        pickSkill("تسوية الحسابات")
 
-        waitForText("المهارة في الرسالة: تسوية الحسابات")
+        awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
         assertEquals(
             "addon:owner/audit-tools:تسوية الحسابات",
             Graph.chat.selectedSkill.value?.id
@@ -186,8 +229,8 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         assertTrue(hasText("Reconcile accounts against the subledger"))
         shoot("27-plugin-skills")
 
-        tap("reconciliation")
-        waitForText("المهارة في الرسالة: reconciliation")
+        pickSkill("reconciliation")
+        awaitSkillLine("المهارة في الرسالة: reconciliation")
         assertEquals("/reconciliation ", composerText())
 
         // The body comes from the installed copy on disk, not from GitHub.
