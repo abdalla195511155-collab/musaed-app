@@ -63,6 +63,13 @@ data class InstallPlan(
     val connectors: List<DeclaredConnector> = emptyList(),
     val dependencies: List<ExtensionDependency> = emptyList(),
     val warnings: List<String> = emptyList(),
+    /**
+     * Things the plugin ships that this app reads but cannot yet run.
+     *
+     * The review says so before the install, because a person who installs a plugin expecting its
+     * commands to work and finds out afterwards has been told the wrong thing by the screen.
+     */
+    val notImported: List<NotImported> = emptyList(),
     val risks: List<String> = emptyList(),
     val verified: Boolean = false,
     val refusal: Refusal? = null,
@@ -135,3 +142,27 @@ data class InstallDiff(
         }
     }
 }
+
+/** A kind of file the plugin brings that the app does not run yet, and how many there are. */
+data class NotImported(
+    val kind: String,
+    val count: Int,
+    val example: String
+) {
+    /** The line the review screen shows, and the test asserts. */
+    fun line(): String = when (kind) {
+        COMMANDS -> "الأوامر: $count — مش بتتستورد لسه"
+        AGENTS -> "الوكلاء: $count — مش بيتستوردوا لسه"
+        HOOKS -> "الهوكس: $count — مش بيتستوردوا لسه"
+        else -> "$kind: $count — مش مدعوم لسه"
+    }
+
+    companion object {
+        const val COMMANDS = "commands"
+        const val AGENTS = "agents"
+        const val HOOKS = "hooks"
+    }
+}
+
+/** The lines for every kind the plugin brings and the app does not run. */
+fun InstallPlan.notImportedLines(): List<String> = notImported.map { it.line() }
