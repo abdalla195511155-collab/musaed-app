@@ -116,8 +116,10 @@ object ReconcileTool {
             content = content
         )
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
+        // The workbook exists from here on, so the model is told to report it, not to build it.
+        val truthful = ReconcileReport.withoutWriteInstruction(figures).trimEnd()
         return McpToolResult(
-            figures.trimEnd() + "\n\n" + written.text +
+            truthful + "\n\n" + written.text +
                 if (written.isError) "" else
                     "\nIt holds the four sheets already; there is nothing to pass to write_file.",
             written.isError

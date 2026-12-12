@@ -17,6 +17,33 @@ object ReconcileReport {
      */
     const val MAX_CHARS = 200_000
 
+    /**
+     * The sentence written for the days when the model had to build the workbook itself. The tool
+     * writes the workbook now, so this sentence is a lie by the time the model reads it - and a
+     * costly one: it asks for four blocks that the tool does not return, so the model retypes them
+     * from memory and then reports a file it never wrote.
+     */
+    const val BLOCKS_HINT =
+        "The four blocks below are the four sheets of the workbook: pass them to " +
+            "write_file as they are, in this order, in one call with format xlsx. Each block " +
+            "starts with '## ' and its sheet name, then a header row; a row starting with " +
+            "'==' is a coloured band. Amounts are signed the way the statement prints them: " +
+            "positive is money in, negative is money out."
+
+    /** What the model is told instead once the tool has written the workbook itself. */
+    const val BLOCKS_WRITTEN =
+        "The four sheets are already written to the workbook named at the end of this result. " +
+            "The rows below are here so you can quote a figure or a row; do not pass them to " +
+            "write_file, and do not build the workbook again. Amounts are signed the way the " +
+            "statement prints them: positive is money in, negative is money out."
+
+    /**
+     * The report with the build-it-yourself sentence replaced by the truth, for the path where the
+     * tool wrote the workbook. Anything else is left exactly as computed.
+     */
+    fun withoutWriteInstruction(text: String): String =
+        if (!text.contains(BLOCKS_HINT)) text else text.replace(BLOCKS_HINT, BLOCKS_WRITTEN)
+
     fun text(
         bankName: String,
         statement: StatementTable,
@@ -122,11 +149,7 @@ object ReconcileReport {
             }
         }
 
-        out.append("\nThe four blocks below are the four sheets of the workbook: pass them to ")
-            .append("write_file as they are, in this order, in one call with format xlsx. Each block ")
-            .append("starts with '## ' and its sheet name, then a header row; a row starting with ")
-            .append("'==' is a coloured band. Amounts are signed the way the statement prints them: ")
-            .append("positive is money in, negative is money out.\n")
+        out.append("\n").append(BLOCKS_HINT).append('\n')
 
         val blocks = ArrayList<String>()
 

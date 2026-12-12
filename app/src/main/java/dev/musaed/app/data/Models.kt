@@ -165,9 +165,10 @@ const val DEFAULT_SYSTEM_PROMPT =
         // job in two calls. What a tool is for has to be said, or the biggest tool wins.
         "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the " +
         "tools built for it, not code. reconcile_files matches the attached documents in code and " +
-        "returns the workbook's four sheets as CSV blocks; write_file with format xlsx turns " +
-        "those blocks into the file, with real numbers, real dates and one sheet per block. Pass " +
-        "the blocks through unchanged and in order, and do not recompute them. run_python is for " +
+        "writes the workbook itself, with real numbers, real dates and one sheet per block; when " +
+        "it returns, the file exists and its name is in the result, so report that name and do " +
+        "not call write_file to build it again, and never claim a file this tool did not name. " +
+        "run_python is for " +
         "looking at a file whose shape you do not know yet - print the first rows, the page " +
         "count, the header, a traceback - and for nothing else: a workbook assembled by hand in " +
         "Python usually ends up with its figures as text, and it takes dozens of calls where " +
