@@ -317,7 +317,11 @@ abstract class AppUiTest {
      * what a person is looking at.
      */
     protected fun shoot(name: String) {
-        compose.waitForIdle()
+        // A test on the manual clock must not wait for an idle: the live app keeps working in the
+        // background, so waitForIdle never returns and the picture that was meant to cost nothing
+        // hangs the run - which is exactly how a live run died after the install, with the last
+        // step logged as "installed" and nothing after it.
+        if (manualClock) compose.mainClock.advanceTimeBy(500) else compose.waitForIdle()
         val roots = compose.onAllNodes(isRoot())
         val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
         val bitmap = target.captureToImage().asAndroidBitmap()
