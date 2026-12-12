@@ -365,7 +365,7 @@ abstract class LiveSkillTest : AppUiTest() {
         var approvals = 0
         val answered = runCatching {
             awaitTrue(ceilingMs) {
-                if (hasText(ALLOW_ONCE) && approvals < 60) {
+                if (onScreen(ALLOW_ONCE) && approvals < 60) {
                     approvals++
                     val clicked = runCatching { clickOnDevice(ALLOW_ONCE) }.getOrDefault(false)
                     if (clicked) {
@@ -402,7 +402,7 @@ abstract class LiveSkillTest : AppUiTest() {
                 ", streaming=${messages.count { it.streaming }}" +
                 ", status=${Graph.chat.status.value::class.simpleName}" +
                 ", approvals=$approvals" +
-                ", cardWaiting=${hasText(ALLOW_ONCE)}" +
+                ", cardWaiting=${runCatching { onScreen(ALLOW_ONCE) }.getOrDefault(false)}" +
                 ", last=${messages.lastOrNull()?.role}:${messages.lastOrNull()?.content?.take(120)}"
             capture(messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }, -1)
             shoot("live-$skill-no-answer")
@@ -538,6 +538,23 @@ abstract class LiveSkillTest : AppUiTest() {
     private fun artifactListing(): String =
         File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }
             ?.joinToString(", ") { "${it.name} ${it.length()} bytes" }.orEmpty()
+
+    /**
+     * Whether a label is on the screen, asked of the device's own accessibility tree first.
+     *
+     * The Compose rule is attached to the activity the test rule launched. This harness replaces
+     * that activity with a fresh one after the install screen, and once it is replaced the rule can
+     * hold no hierarchy at all, so a Compose query throws instead of answering. The wait for the
+     * turn asked the rule whether the approval card was up, so it threw on its first pass: the turn
+     * was never awaited, no card was answered, and the run died at the state line with "No compose
+     * hierarchies found in the app" and no artifact. The device tree survives the replacement, so it
+     * is asked first and the rule is only a fallback.
+     */
+    private fun onScreen(text: String): Boolean {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        if (device.findObject(By.textContains(text)) != null) return true
+        return runCatching { hasText(text) }.getOrDefault(false)
+    }
 
     private fun clickOnDevice(label: String): Boolean {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())

@@ -297,7 +297,10 @@ abstract class AppUiTest {
     protected fun awaitTrue(timeoutMs: Long, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (manualClock) compose.mainClock.advanceTimeBy(100)
+            // The clock belongs to the activity the rule launched; after this harness replaces that
+            // activity the rule holds no hierarchy and advancing the clock throws. A wait must not
+            // die on the way to its own condition.
+            if (manualClock) runCatching { compose.mainClock.advanceTimeBy(100) }
             if (condition()) return
             Thread.sleep(100)
         }
