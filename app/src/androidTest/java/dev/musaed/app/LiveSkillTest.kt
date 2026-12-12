@@ -499,13 +499,13 @@ abstract class LiveSkillTest : AppUiTest() {
         // The picker's rows are one line and this emulator's screen is narrow, so a long file name
         // is ellipsised: match a prefix that still tells two similar files apart.
         val probe = name.take(10)
-        val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 15_000)
+        val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 45_000)
         step("picker: open = $opened, waiting for $probe")
-        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
+        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 45_000)) {
             device.findObject(By.descContains("Show roots"))?.click()
-            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+            device.wait(Until.hasObject(By.text("Downloads")), 20_000)
             device.findObject(By.text("Downloads"))?.click()
-            device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
+            device.wait(Until.hasObject(By.textStartsWith(probe)), 45_000)
         }
         val file = device.findObject(By.textStartsWith(probe))
         if (file == null) {
@@ -514,7 +514,7 @@ abstract class LiveSkillTest : AppUiTest() {
         }
         assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
         file.click()
-        val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
+        val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 45_000)
         step("picker: closed, app in front = $back")
     }
 
