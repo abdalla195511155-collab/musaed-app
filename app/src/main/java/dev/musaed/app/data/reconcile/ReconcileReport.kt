@@ -135,7 +135,7 @@ object ReconcileReport {
         //    down: a column with "267 زوج" in it is a text column, and then nothing on the sheet
         //    can be totalled.
         val summary = StringBuilder()
-        summary.append("## الملخص\n")
+        summary.append("## التسوية البنكية\n")
         summary.append("@ الحساب: ").append(statement.account ?: "غير مذكور").append('\n')
         if (statement.periodFrom != null && statement.periodTo != null) {
             summary.append("@ الفترة: ").append(Dates.printed(statement.periodFrom))
@@ -182,7 +182,7 @@ object ReconcileReport {
         blocks += summary.toString()
 
         // 2. The pairs themselves, one row per pair.
-        blocks += "## المطابقات\n" +
+        blocks += "## دفتر الأستاذ\n" +
             "bank_date,bank_description,bank_amount,ledger_date,ledger_description,ledger_debit," +
             "ledger_credit,days_apart\n" +
             result.pairs.joinToString("\n") { pair ->
@@ -201,7 +201,7 @@ object ReconcileReport {
         // 3. Every statement row with the running balance the statement printed, and whether the
         //    balance follows from the row above it: the check that says the rows were read right.
         val extract = StringBuilder()
-        extract.append("## مستخرج الكشف\n")
+        extract.append("## كشف البنك\n")
         extract.append("page,date,description,amount,balance,chain_ok,why_unmatched\n")
         val reasons = result.bankOnly.associate { it.row.index to it.reason }
         val matchedBank = result.pairs.map { it.bank.index }.toHashSet()

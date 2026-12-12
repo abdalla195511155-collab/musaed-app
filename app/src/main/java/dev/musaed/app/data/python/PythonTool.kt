@@ -57,7 +57,11 @@ object PythonTool {
             "write into outputs/ becomes a file the user can download. Print what you need to see " +
             "(counts, sums, the first rows, a traceback), then choose the next step from that " +
             "output; do not paste whole documents into the conversation. There is no internet and " +
-            "no stdin. `import musaed` gives you musaed.inputs (name, path, bytes for each file), " +
+            "no stdin. A finished reconciliation workbook is four sheets (the summary, the ledger, " +
+            "the bank extract and the daily matching) and it comes from reconcile_files and " +
+            "write_file, which store amounts and dates as values; a workbook assembled by hand in " +
+            "Python usually ends up with its figures as text, which no formula can add up. " +
+            "`import musaed` gives you musaed.inputs (name, path, bytes for each file), " +
             "musaed.path(name), musaed.read(name) and musaed.save(name, data).",
         inputSchema = """{"type":"object","properties":{""" +
             """"code":{"type":"string","description":"the Python script to run"},""" +
@@ -120,7 +124,11 @@ object PythonTool {
                 return McpToolResult(outcome.failure, true)
             }
             val written = collect(outputs, artifacts, conversationId)
-            McpToolResult(text(outcome, mounted, written), !outcome.ok)
+            // A workbook whose figures are text cannot be added up, and a summary is not the
+            // workbook: both are things the model can still fix in its next call, so the check
+            // goes back with the result instead of into a log nobody reads.
+            val check = workbookCheck(runner, outputs)
+            McpToolResult(text(outcome, mounted, written, check), !outcome.ok)
         } finally {
             // The copy is a copy: the file store keeps the originals, and the artifacts keep what
             // the script wrote, so nothing of value lives in the run folder.
@@ -147,6 +155,67 @@ object PythonTool {
     ): McpToolResult = withContext(Dispatchers.IO) {
         run(files, artifacts, conversationId, argumentsJson, runner, root)
     }
+
+    /**
+     * Reads a workbook this run wrote back, and says what a person would find wrong with it: cells
+     * holding a number as text, and how many sheets it has.
+     *
+     * This exists because a live turn produced a twelve-row summary whose every figure was a
+     * string: Excel shows them left-aligned, no formula touches them, and the sheet that was meant
+     * to be a reconciliation could not be added up at all. The app's own writer already stores
+     * numbers as numbers, so the failure is a script building the workbook by hand, and the fix is
+     * to say so while the model can still do something about it.
+     */
+    private fun workbookCheck(runner: CodeRunner, outputs: File): String {
+        val any = outputs.listFiles()?.any { it.isFile && it.name.endsWith(".xlsx", true) } == true
+        if (!any) return ""
+        return runCatching {
+            val outcome = runner.run(
+                CodeRequest(
+                    code = WORKBOOK_CHECK,
+                    workDir = outputs.parentFile?.absolutePath ?: outputs.absolutePath,
+                    timeoutMs = 60_000,
+                    maxOutputChars = 2_000,
+                    allowNetwork = false
+                )
+            )
+            if (outcome.failure.isNotEmpty()) "" else outcome.stdout.trim()
+        }.getOrDefault("")
+    }
+
+    /**
+     * Counts cells that hold a number as text, and names the first one. Nothing here writes: it
+     * only reads back what the script left in `outputs/`.
+     */
+    private val WORKBOOK_CHECK = """
+import glob, os
+import openpyxl
+
+for path in sorted(glob.glob('outputs/*.xlsx')):
+    book = openpyxl.load_workbook(path, data_only=True)
+    text_numbers = 0
+    first = ''
+    for sheet in book.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                value = cell.value
+                if not isinstance(value, str):
+                    continue
+                plain = value.strip().replace(',', '')
+                if not plain or plain in ('-', '.'):
+                    continue
+                try:
+                    float(plain)
+                except ValueError:
+                    continue
+                text_numbers += 1
+                if not first:
+                    first = sheet.title + '!' + cell.coordinate + ' = ' + repr(value)
+    print(os.path.basename(path) + ': ' + str(len(book.sheetnames)) + ' sheet(s): ' + ', '.join(book.sheetnames))
+    if text_numbers:
+        print(str(text_numbers) + ' cell(s) hold a number as text, first at ' + first + '.')
+        print('Write them as numbers with a number format, not as strings: a text cell cannot be added up.')
+""".trimIndent()
 
     /** Copies the conversation's files into `inputs/`, skipping anything too large to be worth it. */
     private fun mount(records: List<FileRecord>, inputs: File): List<String> {
@@ -228,7 +297,12 @@ object PythonTool {
     private fun extension(name: String): String = name.substringAfterLast('.', "").lowercase()
 
     /** What the model reads: what it printed, what failed, and what the user now has. */
-    private fun text(outcome: CodeOutcome, mounted: List<String>, written: List<String>): String =
+    private fun text(
+        outcome: CodeOutcome,
+        mounted: List<String>,
+        written: List<String>,
+        check: String = ""
+    ): String =
         buildString {
             append("Ran in ")
             append(String.format(java.util.Locale.US, "%.1f", outcome.durationMs / 1000.0))
@@ -259,6 +333,11 @@ object PythonTool {
                 appendLine()
                 appendLine("Files written, now downloadable in Files:")
                 written.forEach { appendLine("- $it") }
+            }
+            if (check.isNotBlank()) {
+                appendLine()
+                appendLine("Workbook check, from reading the file back:")
+                appendLine(check.trim())
             }
         }
 

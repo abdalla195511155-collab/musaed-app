@@ -104,6 +104,37 @@ class PythonToolTest {
      * app looks stuck while it is only waiting. This is the shape that caught a live turn sitting
      * in RunningTool for ten minutes with nothing happening.
      */
+    /**
+     * A workbook whose figures are text is not a reconciliation: nothing in it can be added up.
+     * The tool reads back what it wrote and says so in the same answer the model gets, while the
+     * model can still fix the sheet.
+     */
+    @Test
+    fun a_workbook_with_its_numbers_as_text_is_named_in_the_answer() {
+        val twoStep = object : CodeRunner {
+            override fun run(request: CodeRequest): CodeOutcome {
+                if (request.code.contains("openpyxl.load_workbook")) {
+                    return CodeOutcome(
+                        stdout = "recon.xlsx: 1 sheet(s): Sheet1\n" +
+                            "11 cell(s) hold a number as text, first at Sheet1!B2 = '846394.80'."
+                    )
+                }
+                File(request.workDir, "outputs").mkdirs()
+                File(request.workDir, "outputs/recon.xlsx").writeBytes(ByteArray(512) { 9 })
+                return CodeOutcome(stdout = "wrote it")
+            }
+        }
+        val result = run("""{"code":"open('outputs/recon.xlsx','wb').write(b'x')"}""", twoStep)
+        assertTrue(
+            "the answer has to name the text figures: ${result.text}",
+            result.text.contains("11 cell(s) hold a number as text")
+        )
+        assertTrue(
+            "the answer has to say how many sheets it wrote: ${result.text}",
+            result.text.contains("1 sheet(s): Sheet1")
+        )
+    }
+
     @Test
     fun the_script_runs_off_the_thread_that_asked_for_it() {
         val caller = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()

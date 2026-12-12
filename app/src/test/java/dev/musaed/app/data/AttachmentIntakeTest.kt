@@ -87,7 +87,7 @@ class AttachmentIntakeTest {
             result.isError
         )
         assertTrue(result.text, result.text.contains("statement: 600 rows rebuilt"))
-        assertTrue(result.text, result.text.contains("## الملخص"))
+        assertTrue(result.text, result.text.contains("## التسوية البنكية"))
     }
 
     @Test

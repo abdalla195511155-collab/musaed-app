@@ -168,7 +168,10 @@ class PythonToolLoopTest {
             "and it saw the file it now has",
             bodies[1].contains("reconciliation.xlsx")
         )
-        assertEquals("import openpyxl\nprint('rows 314')", python.requests.single().code)
+        assertEquals(
+            "import openpyxl\nprint('rows 314')",
+            python.requests.first { !it.code.contains("openpyxl.load_workbook") }.code
+        )
 
         val step = chat.progress.value.steps.single { it.source == StepSource.TOOL }
         assertTrue("the panel names the step: ${step.title}", step.title.contains("بايثون"))
@@ -219,7 +222,12 @@ class PythonToolLoopTest {
         chat.resolveApproval(allow = true)
         job.join()
 
-        assertEquals(1, python.requests.size)
+        // One script run, plus the read-back of the workbook it wrote: the check is a second call
+        // to the same interpreter, so the count is of scripts the model asked for, not of calls.
+        assertEquals(
+            1,
+            python.requests.count { !it.code.contains("openpyxl.load_workbook") }
+        )
         assertEquals("تم.", chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }.content)
     }
 }
