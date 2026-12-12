@@ -1117,7 +1117,11 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = dev.musaed.app.ui.extensions.bytesText(artifact.sizeBytes) + " · اضغط تفتحه بأي تطبيق",
+                    text = listOf(
+                        artifact.name.substringAfterLast('.', "").uppercase(),
+                        dev.musaed.app.ui.extensions.bytesText(artifact.sizeBytes),
+                        "اضغط تفتحه بأي تطبيق"
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

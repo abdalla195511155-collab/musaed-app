@@ -37,6 +37,8 @@ sealed interface MdBlock {
     data class Bullets(val items: List<String>) : MdBlock
     data class Numbered(val items: List<String>) : MdBlock
     data class Quote(val text: String) : MdBlock
+    /** A pipe table: the header row and the body rows, cells already trimmed. */
+    data class Table(val header: List<String>, val rows: List<List<String>>) : MdBlock
     data object Rule : MdBlock
 }
 
@@ -122,7 +124,21 @@ object Markdown {
                     continue
                 }
 
-                else -> {
+                // A pipe table: the header line, then the row of dashes under it. Rendering it
+                // as paragraphs leaves the pipes in the answer, which is what the person saw.
+                else -> if (isTableStart(lines, i)) {
+                    flush()
+                    val header = cells(lines[i])
+                    val body = mutableListOf<List<String>>()
+                    var j = i + 2
+                    while (j < lines.size && lines[j].contains('|') && lines[j].isNotBlank()) {
+                        body += cells(lines[j])
+                        j += 1
+                    }
+                    blocks += MdBlock.Table(header = header, rows = body)
+                    i = j
+                    continue
+                } else {
                     if (paragraph.isNotEmpty()) paragraph.append('\n')
                     paragraph.append(trimmed)
                 }
@@ -131,6 +147,24 @@ object Markdown {
         }
         flush()
         return blocks
+    }
+
+    /** A line with pipes, followed by the dashes-and-colons row that makes it a table. */
+    private fun isTableStart(lines: List<String>, index: Int): Boolean {
+        if (index + 1 >= lines.size) return false
+        if (!lines[index].contains('|')) return false
+        val next = lines[index + 1].trim()
+        if (!next.contains('-') || !next.contains('|')) return false
+        return next.split('|').all { part ->
+            val cell = part.trim()
+            cell.isEmpty() || cell.all { it == '-' || it == ':' }
+        } && next.any { it == '-' }
+    }
+
+    /** The cells of one table row, without the empty edges a leading or trailing pipe makes. */
+    fun cells(line: String): List<String> {
+        val parts = line.trim().trim('|').split('|')
+        return parts.map { it.trim() }
     }
 
     private fun isBullet(line: String): Boolean =
@@ -334,6 +368,8 @@ fun MarkdownText(
                     )
                 }
 
+                is MdBlock.Table -> MdTable(block = block, color = color)
+
                 MdBlock.Rule -> Spacer(
                     Modifier
                         .fillMaxWidth()
@@ -343,4 +379,80 @@ fun MarkdownText(
             }
         }
     }
+}
+
+/**
+ * A pipe table as a table.
+ *
+ * The columns keep their order from the answer and the whole grid scrolls sideways on a narrow
+ * phone rather than wrapping a row into a paragraph. Each cell is drawn as its own text, so a
+ * number, an Arabic phrase and an English word in the same row each keep their own direction.
+ */
+@Composable
+private fun MdTable(block: MdBlock.Table, color: Color) {
+    val columns = block.header.size
+    val widths = remember(block) {
+        (0 until columns).map { column ->
+            val longest = (listOf(block.header) + block.rows)
+                .mapNotNull { it.getOrNull(column) }
+                .maxOfOrNull { it.length } ?: 0
+            (longest.coerceIn(6, 24) * 8).dp
+        }
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides
+                androidx.compose.ui.unit.LayoutDirection.Ltr
+        ) {
+            Column(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 6.dp)
+            ) {
+                TableRow(cells = block.header, widths = widths, header = true, color = color)
+                block.rows.forEachIndexed { index, row ->
+                    if (index % 2 == 1) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                        ) {
+                            row.forEachIndexed { column, cell ->
+                                Cell(cell, widths.getOrElse(column) { widths.last() }, false, color)
+                            }
+                        }
+                    } else {
+                        TableRow(cells = row, widths = widths, header = false, color = color)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableRow(cells: List<String>, widths: List<androidx.compose.ui.unit.Dp>, header: Boolean, color: Color) {
+    Row(Modifier.fillMaxWidth()) {
+        cells.forEachIndexed { column, cell ->
+            Cell(cell, widths.getOrElse(column) { widths.last() }, header, color)
+        }
+    }
+}
+
+@Composable
+private fun Cell(text: String, width: androidx.compose.ui.unit.Dp, header: Boolean, color: Color) {
+    Text(
+        text = if (header) Markdown.inline(text, color) else Markdown.inline(text, color),
+        style = if (header) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
+        fontWeight = if (header) FontWeight.SemiBold else null,
+        color = if (header) MaterialTheme.colorScheme.onSurface else color,
+        maxLines = 6,
+        modifier = Modifier
+            .width(width)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
 }
