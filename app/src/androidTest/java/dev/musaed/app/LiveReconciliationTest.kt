@@ -193,11 +193,10 @@ class LiveReconciliationTest : AppUiTest() {
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
         // The import screen is a full screen with its own back arrow, not the drawer: leave it the
-        // same way settings is left, or the drawer tap has no hamburger to find.
-        back()
-        step("back to the chat")
-        drawer("محادثة جديدة")
-        waitForText("إيه اللي في دماغك")
+        // same way settings is left, or the drawer tap has no hamburger to find. A single back
+        // press here has now failed twice on a screen that stayed put, so the leg is a loop that
+        // checks the composer is actually there and says what was on screen when it was not.
+        goToNewChat()
         // Three real files: the general ledger workbook and both statements. Each is picked from
         // the device's Downloads through the system picker, one at a time, because the picker's
         // multi-select needs a long press and this path is the same one a person takes.
@@ -214,7 +213,12 @@ class LiveReconciliationTest : AppUiTest() {
         // hands it? The turn's reconcile_files said "no page objects and no text streams" while the
         // JVM test reads the identical bytes as 63 pages, so the difference is the device, not the
         // file. Asking here makes that a fact in the log instead of a suspicion.
-        step("app reader on the statement: " + kotlinReadCheck())
+        val readerProbe = kotlinReadCheck()
+        step("app reader on the statement: " + readerProbe)
+        // Fail here, with the numbers in the message, rather than letting the turn discover it:
+        // the assertion message is printed from the JUnit XML into the job log, so this is the one
+        // place a device-only fact is guaranteed to be readable afterwards.
+        assertTrue("the app's own reader could not read the staged statement: $readerProbe", readerProbe.contains("pages=63") && readerProbe.contains("usable=true"))
 
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
@@ -487,6 +491,44 @@ class LiveReconciliationTest : AppUiTest() {
      * screen is quoted if all three attempts fail, because "text never appeared" alone cost several
      * runs that would have been one.
      */
+
+    /**
+     * Get to an empty chat from wherever the app is.
+     *
+     * The import screen keeps itself after an install, and a single back press has left the run on
+     * it twice: the drawer then opens over the import screen and the row that would start a chat
+     * does nothing, and the failure reads as "the chat never appeared" when the app was simply
+     * still two screens away. Each attempt leaves the screen with its own back arrow when it has
+     * one, then opens the drawer and asks for a new chat, and the composer is what decides.
+     */
+    private fun goToNewChat() {
+        val hint = "إيه اللي في دماغك"
+        for (attempt in 1..3) {
+            if (hasText(hint)) return
+            step("new chat: attempt $attempt")
+            if (hasDesc("رجوع")) {
+                tapDesc("رجوع")
+            } else {
+                back()
+            }
+            if (manualClock) compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            if (hasText(hint)) return
+            if (!hasText("محادثة جديدة")) {
+                openDrawer()
+                if (manualClock) compose.mainClock.advanceTimeBy(600)
+                compose.waitForIdle()
+            }
+            tapLast("محادثة جديدة")
+            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val up = runCatching { awaitTrue(20_000) { hasText(hint) } }.isSuccess
+            step("new chat attempt $attempt up=$up")
+            if (up) return
+        }
+        throw AssertionError("the chat composer never came up; on screen: " + screenText())
+    }
+
     private fun openImportScreen() {
         val hint = "الصق لينك ريبو GitHub"
         for (attempt in 1..3) {
@@ -518,7 +560,7 @@ class LiveReconciliationTest : AppUiTest() {
         // that died at a step named only there left nothing to read. This file is pulled with the
         // workbook and the pictures.
         runCatching {
-            File(app.filesDir, "live-steps.log").appendText(
+            File(File(app.filesDir, "exports").apply { mkdirs() }, "live-steps.log").appendText(
                 java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
                     .format(java.util.Date()) + " " + name + "\n"
             )

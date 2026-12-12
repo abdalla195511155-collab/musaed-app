@@ -38,9 +38,13 @@ internal object PdfExtractor {
             // reading the streams directly, which still recovers text from simple documents.
             val text = TextUtil.tidy(document.rawStreamText())
             if (text.isEmpty()) {
+                // Say how many objects were found at all. "No page objects" reads the same whether
+                // the file was not parsed (zero objects) or was parsed and simply had no pages, and
+                // those are different bugs in different places.
                 return ExtractionResult.unsupported(
                     DocumentType.PDF,
-                    "no page objects and no text streams: the file is not a readable PDF"
+                    "no page objects and no text streams: the file is not a readable PDF " +
+                        "(${document.objectCount} objects were found in ${source.length} bytes)"
                 )
             }
             return ExtractionResult(
@@ -443,6 +447,9 @@ internal object PdfExtractor {
     internal class PdfDocument(private val source: PdfSource) {
 
         private val entries = HashMap<Int, PdfEntry>()
+
+        /** How many objects the scan found, so a failure can say whether anything was parsed. */
+        val objectCount: Int get() = entries.size
 
         init {
             scanObjects()
