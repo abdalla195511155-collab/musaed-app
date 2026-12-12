@@ -3,6 +3,7 @@ package dev.musaed.app
 import dev.musaed.app.data.extensions.ClaudePluginReader
 import dev.musaed.app.data.extensions.TreeFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
