@@ -1,5 +1,7 @@
 package dev.musaed.app.data.reconcile
 
+import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.ArtifactWriter
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.FileStatus
@@ -42,10 +44,13 @@ object ReconcileTool {
             "documents are merged on the running balance first, and the repeats between them are " +
             "dropped rather than counted twice. Every file must already be in the app's files " +
             "(attached in this conversation). " +
-            "Returns counts, opening and closing balances for each side, the difference, the " +
-            "matched pairs, and both unmatched lists with the reason each row did not match, as " +
-            "CSV blocks ready to pass to write_file. Matching is done here, in code: do not match " +
-            "rows yourself, and do not claim a pair this tool did not return.",
+            "Writes the reconciliation workbook itself, with its four sheets - the summary, the " +
+            "matched pairs, every statement row with its running balance, and the day by day " +
+            "match - and returns the counts, the opening and closing balances for each side, the " +
+            "difference and both unmatched lists with the reason each row did not match. Matching " +
+            "is done here, in code: do not match rows yourself, and do not claim a pair this tool " +
+            "did not return. The workbook is already written when this returns: report its name, " +
+            "and do not call write_file to build it again.",
         inputSchema = """{"type":"object","properties":{""" +
             """"bank_file":{"type":"string","description":"name of the statement file, as it was attached"},""" +
             """"bank_files":{"type":"array","items":{"type":"string"},"description":"every statement """ +
@@ -54,11 +59,17 @@ object ReconcileTool {
             """"ledger_file":{"type":"string","description":"name of the ledger or GL workbook"},""" +
             """"date_window_days":{"type":"integer","description":"how many days apart a pair may be, default 3"}},""" +
             """"required":["ledger_file"]}""",
-        readOnly = true
+        // It writes the workbook, so it goes through the same approval card as every other write.
+        readOnly = false
     )
 
     /** Runs the tool from the arguments the model sent, reading the files from the app's own store. */
-    fun run(files: FileRecordStore, argumentsJson: String): McpToolResult {
+    fun run(
+        files: FileRecordStore,
+        argumentsJson: String,
+        artifacts: ArtifactStore? = null,
+        conversationId: String? = null
+    ): McpToolResult {
         val bankNames = bankNames(argumentsJson)
         val ledgerName = argument(argumentsJson, "ledger_file")
         if (bankNames.isEmpty() || ledgerName.isNullOrBlank()) {
@@ -85,7 +96,32 @@ object ReconcileTool {
             ledgerType = ledgerRecord.mime,
             windowDays = window
         )
-        return McpToolResult(outcome.text, outcome.failed)
+        if (outcome.failed || artifacts == null) return McpToolResult(outcome.text, outcome.failed)
+
+        // The workbook is written here, out of the rows this tool produced. Handing ninety thousand
+        // characters of them back for the model to retype is how a sheet goes missing: the model can
+        // drop one, and no wording makes that impossible. The tool already knows the contents
+        // exactly, so it writes them, and the approval the user taps is the same card every other
+        // tool call shows, naming the file about to be created.
+        val marker = outcome.text.indexOf("\n## ")
+        val content = if (marker >= 0) outcome.text.substring(marker + 1) else outcome.text
+        val ledgerBase = ledgerRecord.originalName.substringBeforeLast('.').removePrefix("gl-")
+        val name = argument(argumentsJson, "workbook_name")?.trim()?.takeIf { it.isNotBlank() }
+            ?: "reconciliation-$ledgerBase.xlsx"
+        val written = ArtifactWriter.write(
+            store = artifacts,
+            conversationId = conversationId,
+            name = name,
+            format = ArtifactWriter.FORMAT_XLSX,
+            content = content
+        )
+        val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
+        return McpToolResult(
+            figures.trimEnd() + "\n\n" + written.text +
+                if (written.failed) "" else
+                    "\nIt holds the four sheets already; there is nothing to pass to write_file.",
+            written.failed
+        )
     }
 
     /**
