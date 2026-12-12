@@ -391,6 +391,7 @@ class ExtensionInstaller(
 
         val plan = basePlan(source, commit, detection, planned).copy(
             name = plugin.name,
+            displayName = plugin.displayName,
             description = plugin.description,
             version = plugin.version,
             componentId = "${source.fullName.lowercase()}/${rootPrefix.ifBlank { "root" }}",

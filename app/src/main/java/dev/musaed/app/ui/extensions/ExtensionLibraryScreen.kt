@@ -60,6 +60,7 @@ import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.ui.forText
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.extensions.TrustPolicy
+import dev.musaed.app.data.extensions.shownName
 import kotlinx.coroutines.launch
 
 /**
@@ -179,7 +180,7 @@ private fun RecordRow(record: InstallRecord, onOpen: () -> Unit, onToggle: (Bool
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        record.name,
+                        record.shownName(),
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -263,7 +264,7 @@ private fun ExtensionDetail(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(14.dp)) {
-                    Text(record.name, style = MaterialTheme.typography.titleMedium)
+                    Text(record.shownName(), style = MaterialTheme.typography.titleMedium)
                     if (record.description.isNotBlank()) {
                         AddOnDescription(record.description)
                     }

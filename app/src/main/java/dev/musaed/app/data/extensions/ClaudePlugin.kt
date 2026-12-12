@@ -16,6 +16,8 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 data class ClaudePlugin(
     val name: String,
+    /** `displayName`: what the plugin calls itself in a menu, when it says so. */
+    val displayName: String = "",
     val version: String = "",
     val description: String = "",
     val author: String = "",
@@ -121,6 +123,7 @@ object ClaudePluginReader {
             .orEmpty()
         return ClaudePlugin(
             name = name,
+            displayName = obj.str("displayName").orEmpty().trim(),
             version = obj.str("version").orEmpty().trim(),
             description = obj.str("description").orEmpty().trim(),
             author = author.trim(),

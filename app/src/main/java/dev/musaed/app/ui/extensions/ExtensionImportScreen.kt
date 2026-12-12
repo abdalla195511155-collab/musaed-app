@@ -60,6 +60,7 @@ import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TrustPolicy
 import dev.musaed.app.data.extensions.notImportedLines
+import dev.musaed.app.data.extensions.shownName
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -208,7 +209,7 @@ fun ExtensionImportScreen(
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Text("اتثبت ${record.name}", style = MaterialTheme.typography.bodyLarge)
+                        Text("اتثبت ${record.shownName()}", style = MaterialTheme.typography.bodyLarge)
                         Text(
                             "الإصدار ${record.version.ifBlank { "—" }} · ${record.shortCommit}",
                             style = MaterialTheme.typography.labelSmall,
@@ -293,7 +294,7 @@ fun ReviewContent(
             ) {
                 Column(Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(plan.name, style = MaterialTheme.typography.titleMedium)
+                        Text(plan.shownName(), style = MaterialTheme.typography.titleMedium)
                         if (plan.verified) {
                             Spacer(Modifier.width(4.dp))
                             Icon(
