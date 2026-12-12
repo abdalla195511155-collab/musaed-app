@@ -44,6 +44,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class FrontMatterKeysTest {
 
+    /** A dollar sign that is not an interpolation, for the placeholder in the fixtures. */
+    private val DOLLAR = "$"
+
     private class MemoryStorage : SettingsStorage {
         val values = mutableMapOf<String, String>()
         override fun getString(key: String): String? = values[key]
@@ -73,7 +76,7 @@ argument-hint: "<account> [period]"
 
 # Reconciliation
 
-Reconcile $ARGUMENTS against the subledger and list the reconciling items.
+Reconcile ${DOLLAR}ARGUMENTS against the subledger and list the reconciling items.
 """
 
     private val userOnly = """---
@@ -197,7 +200,7 @@ Follow the memo template.
             "with the user's words in place of the placeholder: $prompt",
             prompt.contains("Reconcile cash 2024-12 against the subledger")
         )
-        assertFalse("and no placeholder left for the model to read as text", prompt.contains("\$ARGUMENTS"))
+        assertFalse("and no placeholder left for the model to read as text", prompt.contains("${DOLLAR}ARGUMENTS"))
 
         assertEquals(
             "a body with no placeholder is untouched",
