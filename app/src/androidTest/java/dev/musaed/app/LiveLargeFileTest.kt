@@ -23,7 +23,7 @@ import org.junit.Test
  * It skips, not fails, when no key is handed to the runner, so an ordinary run of the gate stays
  * green: the workflow maps a repository secret to the `musaedApiKey` runner argument.
  */
-class LiveLargeFileTest : UiTest() {
+class LiveLargeFileTest : AppUiTest() {
 
     private val apiKey: String? by lazy {
         InstrumentationRegistry.getArguments().getString("musaedApiKey")
@@ -89,8 +89,8 @@ class LiveLargeFileTest : UiTest() {
             dev.musaed.app.data.ApiKey(
                 label = "مفتاح التجربة",
                 baseUrl = baseUrl,
-                model = model,
-                apiKey = key
+                apiKey = key,
+                model = model
             )
         )
 
