@@ -114,7 +114,13 @@ data class DeclaredConnector(
      * The header names the server asks for, never their values: a value in a repository is a
      * secret someone published, and this app does not send headers at all.
      */
-    val headerNames: List<String> = emptyList()
+    val headerNames: List<String> = emptyList(),
+    /**
+     * True when the server declares `oauth`: it expects to sign the user in. This app has no
+     * sign-in for a plugin's server, so the connector is imported as a plain url and the review
+     * says the sign-in is missing rather than leaving it to the first failed call.
+     */
+    val oauth: Boolean = false
 ) {
     val configured: Boolean get() = url.isNotBlank()
     val host: String get() = if (configured) Hashing.hostOf(url) else ""
@@ -285,7 +291,8 @@ object ClaudePluginReader {
                 name = name,
                 url = server.str("url").orEmpty().trim(),
                 type = server.str("type").orEmpty().ifBlank { "http" },
-                headerNames = (server["headers"] as? JsonObject)?.keys.orEmpty().toList()
+                headerNames = (server["headers"] as? JsonObject)?.keys.orEmpty().toList(),
+                oauth = server["oauth"] is JsonObject
             )
         }
     }

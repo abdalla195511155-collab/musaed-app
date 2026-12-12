@@ -63,6 +63,7 @@ import dev.musaed.app.data.extensions.TrustPolicy
 import dev.musaed.app.data.extensions.notImportedLines
 import dev.musaed.app.data.extensions.dependencyLines
 import dev.musaed.app.data.extensions.headerLines
+import dev.musaed.app.data.extensions.signInLines
 import dev.musaed.app.data.extensions.userConfigLines
 import dev.musaed.app.data.extensions.shownName
 import kotlinx.coroutines.launch
@@ -467,6 +468,13 @@ fun ReviewContent(
                             line,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    for (line in plan.signInLines()) {
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                     for (line in plan.headerLines()) {
