@@ -18,8 +18,11 @@ android {
         // GITHUB_RUN_NUMBER is set by Actions and only ever increases for the repo; a local build
         // falls back to the last released number.
         val ciBuild = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
-        versionCode = ciBuild?.let { 10_000 + it } ?: 48
-        versionName = ciBuild?.let { "1.48.$it" } ?: "1.48.0"
+        // The build number is what he reads in Settings, so it has to only ever go up. The first
+        // repository's runs reached 10257; this offset keeps every build from here above that and
+        // leaves room for a hundred thousand more.
+        versionCode = ciBuild?.let { 30_000 + it } ?: 30_000
+        versionName = ciBuild?.let { "1.49.$it" } ?: "1.49.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,
@@ -137,6 +140,13 @@ tasks.withType<Test>().configureEach {
         "robolectric.dependency.dir",
         layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath
     )
+    // A failing assertion has to say what it saw, in the job log. Without this the log holds only
+    // "AssertionError at Line 36" and the numbers that would explain it stay inside an XML report
+    // that no longer survives an upload that fails.
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 /**

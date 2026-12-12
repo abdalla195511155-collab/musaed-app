@@ -68,11 +68,15 @@ jobs:
       # a suite that is supposed to be deterministic. That is how a gate becomes noise, and the
       # noise is what hides a real failure. Absent, the test skips by design.
       MUSAED_API_KEY: ${{ github.event.inputs.live_test == 'true' && secrets.MUSAED_API_KEY || '' }}
+      # The run's own token lifts the app's GitHub rate limit from 60 requests an hour per IP
+      # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it.
+      MUSAED_GITHUB_TOKEN: ${{ github.event.inputs.live_test == 'true' && secrets.GITHUB_TOKEN || '' }}
       # The per-test ceiling the runner enforces. One run_python call is allowed five minutes by
       # the app's own tool schema, so a live turn that reads a statement can legitimately outlast
       # the five minute default: the run that hit it had the app still in RunningTool at 256
-      # seconds. Ordinary runs keep the default; a live run gets fifteen minutes.
-      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '900000' || '300000' }}
+      # seconds. Ordinary runs keep the default; a live run gets thirty minutes, which is what the
+      # live runs that produced the verified workbook used.
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '300000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
@@ -176,12 +180,72 @@ jobs:
           disable-animations: true
           script: bash .github/scripts/run-instrumented.sh
 
+      # The workbook and the pictures live in the app's own external files, and on API 30 the
+      # shell cannot read another app's files: every run until now uploaded an empty exports
+      # folder while the test said the file was written. run-as reads them as the app itself.
+      - name: Pull the app's pictures and the workbook it wrote
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p screenshots exports
+          base=/data/data/dev.musaed.app/files
+          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
+            | tar -xf - -C . || true
+          echo "--- pulled ---"
+          ls -l screenshots exports 2>/dev/null || true
+          shopt -s nullglob
+          for f in exports/*; do
+            [ -f "$f" ] || continue
+            echo "PULLED $(basename "$f") $(stat -c%s "$f") bytes"
+            base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
+            echo
+          done
+
+      - name: Check the workbook against figures computed outside the app
+        if: always()
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          books=(exports/*.xlsx)
+          if [ ${#books[@]} -eq 0 ]; then
+            echo "no workbook was written in this run" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 -m pip install --quiet openpyxl
+          failed=0
+          for b in "${books[@]}"; do
+            echo "== $b"
+            ls -l "$b"
+            if ! python3 .github/scripts/check-workbook.py "$b" | tee -a "$GITHUB_STEP_SUMMARY"; then
+              echo "WORKBOOK CHECK FAILED for $b"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: No document outside the fixture generator
+        if: always()
+        run: python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Shard summary
         if: always()
         run: |
           python3 .github/scripts/test-summary.py "Instrumented UI tests, shard ${{ matrix.shard }} of 3" \
             "app/build/outputs/androidTest-results/connected/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
+      # that had proved everything died at its upload step; logs carry what we need, so the workbook
+      # and the tool log are printed into the log instead, base64 so nothing is mangled on the way.
+
+  # One place that judges the whole suite: every shard's XML together, against the number of
+  # tests the sources declare. A shard cannot pass on its own and the run cannot look green
+  # while a test was skipped.
+  verdict:
+    needs: instrumented
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
       - name: Checkout
         uses: actions/checkout@v4
 

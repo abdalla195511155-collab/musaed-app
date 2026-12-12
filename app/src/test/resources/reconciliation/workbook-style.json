@@ -1,0 +1,697 @@
+{
+ "_provenance": "Read cell by cell out of the reference reconciliation workbook, which is not in this repository: it holds the account holder's own statement. Regenerate with .github/scripts/claude-workbook-style.py against a copy held outside the repository. It records presentation only - no cell values - and it is what the workbook test holds the generated file to.",
+ "التسوية البنكية": {
+  "dims": [
+   39,
+   3
+  ],
+  "freeze": null,
+  "right_to_left": true,
+  "autofilter": null,
+  "widths": {
+   "A": [
+    58.0,
+    false
+   ],
+   "B": [
+    20.0,
+    false
+   ],
+   "C": [
+    70.0,
+    false
+   ]
+  },
+  "merges": [
+   "A36:C36",
+   "A37:C37",
+   "A39:C39",
+   "A34:C34",
+   "A35:C35",
+   "A38:C38"
+  ],
+  "row_heights": {
+   "34": 32.0,
+   "35": 32.0,
+   "36": 32.0,
+   "37": 32.0,
+   "38": 32.0,
+   "39": 32.0
+  },
+  "styles": [
+   {
+    "at": "A1",
+    "font": [
+     "Arial",
+     14.0,
+     true,
+     null
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B1",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A2",
+    "font": [
+     "Arial",
+     null,
+     false,
+     null
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A4",
+    "font": [
+     "Arial",
+     null,
+     true,
+     null
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B5",
+    "font": [
+     "Arial",
+     null,
+     false,
+     "000000FF"
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B6",
+    "font": [
+     "Arial",
+     null,
+     false,
+     null
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B8",
+    "font": [
+     "Arial",
+     null,
+     true,
+     null
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A34",
+    "font": [
+     "Arial",
+     null,
+     false,
+     null
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     "top",
+     true
+    ],
+    "border": [
+     null,
+     null
+    ]
+   }
+  ]
+ },
+ "دفتر الأستاذ": {
+  "dims": [
+   315,
+   13
+  ],
+  "freeze": "A2",
+  "right_to_left": true,
+  "autofilter": null,
+  "widths": {
+   "A": [
+    5.0,
+    false
+   ],
+   "B": [
+    9.0,
+    false
+   ],
+   "C": [
+    12.0,
+    false
+   ],
+   "D": [
+    12.0,
+    false
+   ],
+   "E": [
+    10.0,
+    false
+   ],
+   "F": [
+    14.0,
+    false
+   ],
+   "G": [
+    60.0,
+    false
+   ],
+   "H": [
+    14.0,
+    false
+   ],
+   "I": [
+    14.0,
+    false
+   ],
+   "J": [
+    14.0,
+    false
+   ],
+   "K": [
+    30.0,
+    false
+   ],
+   "L": [
+    12.0,
+    false
+   ],
+   "M": [
+    10.0,
+    false
+   ]
+  },
+  "merges": [],
+  "row_heights": {},
+  "styles": [
+   {
+    "at": "A1",
+    "font": [
+     "Arial",
+     null,
+     true,
+     "00FFFFFF"
+    ],
+    "fill": "001F3864",
+    "number_format": "General",
+    "align": [
+     "center",
+     "center",
+     true
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A2",
+    "font": [
+     "Arial",
+     null,
+     false,
+     null
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "C2",
+    "font": [
+     "Arial",
+     null,
+     false,
+     null
+    ],
+    "fill": null,
+    "number_format": "yyyy-mm-dd",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "H2",
+    "font": [
+     "Arial",
+     null,
+     false,
+     "000000FF"
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "J2",
+    "font": [
+     "Arial",
+     null,
+     false,
+     null
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   }
+  ]
+ },
+ "كشف البنك": {
+  "dims": [
+   641,
+   9
+  ],
+  "freeze": "A2",
+  "right_to_left": true,
+  "autofilter": null,
+  "widths": {
+   "A": [
+    6.0,
+    false
+   ],
+   "B": [
+    12.0,
+    false
+   ],
+   "C": [
+    8.0,
+    false
+   ],
+   "D": [
+    14.0,
+    false
+   ],
+   "E": [
+    14.0,
+    false
+   ],
+   "F": [
+    14.0,
+    false
+   ],
+   "G": [
+    16.0,
+    false
+   ],
+   "H": [
+    12.0,
+    false
+   ],
+   "I": [
+    70.0,
+    false
+   ]
+  },
+  "merges": [],
+  "row_heights": {},
+  "styles": [
+   {
+    "at": "A1",
+    "font": [
+     "Arial",
+     null,
+     true,
+     "00FFFFFF"
+    ],
+    "fill": "001F3864",
+    "number_format": "General",
+    "align": [
+     "center",
+     "center",
+     true
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A2",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B2",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "yyyy-mm-dd",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "D2",
+    "font": [
+     "Arial",
+     null,
+     false,
+     "000000FF"
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "F2",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   }
+  ]
+ },
+ "المطابقة اليومية": {
+  "dims": [
+   32,
+   10
+  ],
+  "freeze": "A2",
+  "right_to_left": true,
+  "autofilter": null,
+  "widths": {
+   "A": [
+    12.0,
+    false
+   ],
+   "B": [
+    14.0,
+    false
+   ],
+   "C": [
+    14.0,
+    false
+   ],
+   "D": [
+    14.0,
+    false
+   ],
+   "E": [
+    14.0,
+    false
+   ],
+   "F": [
+    16.0,
+    false
+   ],
+   "G": [
+    16.0,
+    false
+   ],
+   "H": [
+    16.0,
+    false
+   ],
+   "I": [
+    16.0,
+    false
+   ],
+   "J": [
+    60.0,
+    false
+   ]
+  },
+  "merges": [],
+  "row_heights": {},
+  "styles": [
+   {
+    "at": "A1",
+    "font": [
+     "Arial",
+     null,
+     true,
+     "00FFFFFF"
+    ],
+    "fill": "001F3864",
+    "number_format": "General",
+    "align": [
+     "center",
+     "center",
+     true
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A2",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "yyyy-mm-dd",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B2",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "J2",
+    "font": [
+     "Calibri",
+     11.0,
+     false,
+     "Values must be of type <class 'str'>"
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "A32",
+    "font": [
+     "Arial",
+     null,
+     true,
+     null
+    ],
+    "fill": null,
+    "number_format": "General",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   },
+   {
+    "at": "B32",
+    "font": [
+     "Arial",
+     null,
+     true,
+     null
+    ],
+    "fill": null,
+    "number_format": "#,##0.00;[Red](#,##0.00);-",
+    "align": [
+     null,
+     null,
+     null
+    ],
+    "border": [
+     null,
+     null
+    ]
+   }
+  ]
+ }
+}

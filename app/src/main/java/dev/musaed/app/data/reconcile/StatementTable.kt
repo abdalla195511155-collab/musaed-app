@@ -63,7 +63,9 @@ object StatementTableBuilder {
     private val dateLine = Regex("""^\d{1,2}/\d{1,2}/\d{4}$""")
     private val hijriLine = Regex("""^\d{4}-\d{2}-\d{2}$""")
     private val timeLine = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
-    private val accountLine = Regex("""^\d{10,}$""")
+    // The bank prints the account on a line of its own, bare on one statement and after the word
+    // "Account" on another. Either way it is the account, and neither should come back as nothing.
+    private val accountLine = Regex("""^(?:Account\s+)?(\d{10,})$""", RegexOption.IGNORE_CASE)
 
     /** A row's own fields, before the running balance has had its say. */
     private class Candidate(
@@ -162,7 +164,9 @@ object StatementTableBuilder {
             problems = problems,
             pageCount = pages.size,
             headerLinesDropped = headerLinesDropped,
-            account = preamble.firstOrNull { accountLine.matches(it) },
+            account = preamble.firstNotNullOfOrNull { line ->
+                accountLine.find(line.trim())?.groupValues?.get(1)
+            },
             periodFrom = periodDates.minOrNull(),
             periodTo = periodDates.maxOrNull(),
             chainBreaks = chainBreaks,

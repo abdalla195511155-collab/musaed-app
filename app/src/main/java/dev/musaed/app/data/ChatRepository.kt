@@ -919,7 +919,12 @@ class ChatRepository(
                 return ArtifactWriter.run(artifacts, _currentId.value, call.arguments.toString())
             }
             if (call.tool == ReconcileTool.TOOL) {
-                return ReconcileTool.run(fileRecords, call.arguments.toString())
+                return ReconcileTool.run(
+                    files = fileRecords,
+                    argumentsJson = call.arguments.toString(),
+                    artifacts = artifacts,
+                    conversationId = _currentId.value
+                )
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.

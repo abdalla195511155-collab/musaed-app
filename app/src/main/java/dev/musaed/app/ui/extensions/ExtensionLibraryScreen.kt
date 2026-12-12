@@ -57,6 +57,7 @@ import dev.musaed.app.data.extensions.ExtensionStore
 import dev.musaed.app.data.extensions.InstallDiff
 import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.InstallRecord
+import dev.musaed.app.ui.forText
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.extensions.TrustPolicy
 import kotlinx.coroutines.launch
@@ -264,11 +265,7 @@ private fun ExtensionDetail(
                 Column(Modifier.padding(14.dp)) {
                     Text(record.name, style = MaterialTheme.typography.titleMedium)
                     if (record.description.isNotBlank()) {
-                        Text(
-                            record.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        AddOnDescription(record.description)
                     }
                     Spacer(Modifier.height(6.dp))
                     InfoLine("النوع", kindLabel(record.type))
@@ -307,7 +304,7 @@ private fun ExtensionDetail(
                     if (skill.description.isNotBlank()) {
                         Text(
                             skill.description,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.forText(skill.description),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

@@ -83,9 +83,21 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
 # A workbook in the device's Downloads, so the live test can attach a real file through the
 # system picker instead of pretending one is already there.
-# Nothing is staged into Downloads here any more. What used to be pushed was the account holder's
-# own workbook; this repository is public, so no real document belongs in it. The live
-# reconciliation path, on generated fixtures of the same shape, lives on its own branch.
+# The live reconciliation path is on this branch again, and what it stages are the generated
+# fixtures - never the account holder's own documents, which are what the earlier purge removed
+# from this public repository.
+# The names the files keep in the repository are descriptive, but the picker's rows are one line
+# and this screen ellipsises a long name, so a test that looks for the name cannot find it. They are
+# pushed under short names the picker always shows in full; the contents, and therefore what the
+# app reads, are unchanged.
+for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf; do
+  src="app/src/androidTest/assets/${pair%%:*}"
+  dst="${pair##*:}"
+  adb push "$src" "/sdcard/Download/$dst" >/dev/null 2>&1 || true
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d "file:///sdcard/Download/$dst" >/dev/null 2>&1 || true
+done
+echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
 # wholesale, and the first version of this silently dropped the key whenever a class was chosen.
@@ -95,6 +107,9 @@ if [ -n "${MUSAED_API_KEY:-}" ]; then
   LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedApiKey="${MUSAED_API_KEY}")
   if [ -n "${MUSAED_BASE_URL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
+  fi
+  if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
   fi
   if [ -n "${MUSAED_MODEL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
@@ -139,12 +154,15 @@ fi
 # Pictures of what the tests saw, when this shard ran the tour, and whatever the live turn wrote.
 # Say what came back: a pull that quietly failed left a failed tour and a failed live run with no
 # picture at all, and a picture is worth most exactly then.
-# On API 30 the shell cannot read another app's external files ("Permission denied"), so a plain
-# adb pull came back empty on every run that did write the file. run-as reads them as the app.
+# On API 30 the shell cannot read another app's external files directory ("Permission denied"),
+# and the app writes its pictures and its workbook into its internal files directory anyway, so
+# they are streamed out as the app's own uid with run-as and untarred here.
+adb exec-out run-as dev.musaed.app tar -cf - \
+  -C /data/data/dev.musaed.app/files screenshots exports \
+  > device-files.tar 2>/dev/null || true
+tar -xf device-files.tar 2>/dev/null || true
 for dir in screenshots exports; do
   mkdir -p "./$dir"
-  adb exec-out run-as dev.musaed.app tar -cf - -C "/sdcard/Android/data/dev.musaed.app/files" "$dir" 2>/dev/null \
-    | tar -xf - -C . 2>/dev/null || true
   echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
 done
 # Whatever the test framework itself photographed, on a failed test.

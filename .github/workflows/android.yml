@@ -60,6 +60,14 @@ jobs:
       - name: Test the retry rule
         run: bash .github/scripts/gradle-retry-selftest.sh
 
+      # The fixtures come from one seed, so the same seed has to produce the same bytes: a fixture
+      # that changes on every run turns every diff into noise, and noise is where a real change
+      # hides. Runs the generator twice from clean copies and compares.
+      - name: Fixtures are byte-stable
+        run: |
+          python3 -m pip install --quiet openpyxl reportlab
+          python3 .github/scripts/check-fixtures-stable.py .
+
       - name: Unit tests
         run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
@@ -83,7 +91,12 @@ jobs:
           python3 .github/scripts/test-summary.py "Unit tests (JVM)" \
             "app/build/test-results/testDebugUnitTest/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The APK we hand over is this artifact and nothing else: it comes from the same job that
+      # ran the unit tests, and its name carries the commit it was built from.
+      # An upload is never worth failing a run that already proved something: the store can be full,
+      # and a red build for that reason says nothing about the code.
       - name: Upload debug APK
+        continue-on-error: true
         # Always: the APK is also how the app's size is measured, and a red unit test should not
         # hide the artifact that says how much Python added to it. The job still fails, so nothing
         # is green because of this.

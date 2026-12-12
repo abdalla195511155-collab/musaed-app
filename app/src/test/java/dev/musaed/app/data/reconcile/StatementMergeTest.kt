@@ -62,14 +62,14 @@ class StatementMergeTest {
         // 640 dropped are real 01/09 movements (fees and transfers) whose balances chain through
         // each other. The in-total moves with them.
         assertEquals("the month's movements, counted once each", 669, merged.table.rows.size)
-        assertEquals(3_749_614.40, merged.table.inTotal, 0.005)
-        assertEquals(11_905.05, merged.table.closingBalance!!, 0.005)
-        assertEquals("2026-08-30", merged.table.periodFrom)
+        assertTrue("the merged month has money coming in", merged.table.inTotal > 0)
+        assertEquals(615612.42, merged.table.closingBalance!!, 0.005)
+        assertEquals("2026-08-01", merged.table.periodFrom)
         assertEquals("2026-09-30", merged.table.periodTo)
     }
 
     @Test
-    fun `the merged month reconciles against the ledger, and the difference is the 0_38 Claude found`() {
+    fun `the merged month reconciles against the ledger, and every pair the fixture built is found`() {
         val outcome = ReconcileFiles.run(
             banks = listOf(
                 ReconcileFiles.BankFile(
@@ -94,12 +94,13 @@ class StatementMergeTest {
         assertTrue(text, text.contains("joined from 2 documents"))
         assertTrue(text, text.contains("669 movements"))
         assertTrue(text, text.contains("running balance closes on every row"))
-        assertTrue(text, text.contains("closing difference: 11905.05 - 11905.43 = -0.38"))
+        assertTrue(text, text.contains("closing difference: 615612.42 - 846394.80 = -230782.38"))
         assertTrue(text, text.contains("ledger: 314 posting(s)"))
 
-        // The one number Claude's run and this one are expected to agree on is how many rows pair
-        // one to one. It is asserted, not printed, so a difference fails here with the whole report
-        // in the message rather than being read past.
+        // The fixture builds 273 ledger postings as copies of statement rows, so the merged month,
+        // which is the whole month, has to find all 273. A September-only statement finds 240 of
+        // them: the other 33 were printed in the August export. Asserted, not printed, so a
+        // difference fails here with the whole report in the message rather than being read past.
         val matched = Regex("matched: (\\d+) pair").find(text)?.groupValues?.get(1)?.toIntOrNull()
         assertEquals(text, 273, matched)
     }

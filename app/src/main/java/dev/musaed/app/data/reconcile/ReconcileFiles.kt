@@ -44,6 +44,16 @@ object ReconcileFiles {
      * and the bank prints the next chunk with the movements it already printed in it. They are
      * merged on the running balance before anything is matched, and the merge is reported.
      */
+    /**
+     * True when a document's text is too small to be a statement of its own length.
+     *
+     * Forty characters a page is well under a single transaction line, so a document above this
+     * line has text and one below it has headers at best. Five pages is the floor: a short letter
+     * with little text is not suspicious, a sixty-page statement with 900 characters is.
+     */
+    internal fun implausiblyThin(pageCount: Int, characters: Int): Boolean =
+        pageCount > 5 && characters < pageCount * 40
+
     fun run(
         banks: List<BankFile>,
         ledgerName: String,
@@ -63,6 +73,19 @@ object ReconcileFiles {
                 return Outcome(
                     "The statement \"${bank.name}\" could not be read: " +
                         (extraction.reason ?: "nothing came out of it") + ".",
+                    true
+                )
+            }
+            if (implausiblyThin(extraction.pageCount, extraction.text.length)) {
+                // A statement of this many pages that yields a handful of characters per page is a
+                // reader problem, not a table problem. Saying so stops the turn here; the last time
+                // it did not, the model spent 28 code runs trying to read the bytes by hand and
+                // then wrote a workbook that was wrong.
+                return Outcome(
+                    "The statement \"${bank.name}\" could not be read: the reader got " +
+                        "${extraction.text.length} characters from ${extraction.pageCount} pages, " +
+                        "which is far too little for a statement of that length. Do not try to read " +
+                        "the file yourself with code - say plainly that it could not be read and stop.",
                     true
                 )
             }

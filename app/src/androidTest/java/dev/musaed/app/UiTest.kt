@@ -2,6 +2,7 @@ package dev.musaed.app
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -20,7 +21,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -156,6 +159,39 @@ abstract class AppUiTest {
         return reached && hasText(text)
     }
 
+    /** True when a node's whole text equals this, not merely contains it. */
+    protected fun hasExactText(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * Scrolls until a node whose whole text equals this is composed. scrollToText matches
+     * substrings, so on the review screen "تثبيت" matches the section title "الفحص قبل التثبيت"
+     * and returns without scrolling, leaving the install button at the end of the LazyColumn
+     * never composed and therefore untappable.
+     *
+     * It scrolls with the scrollable's own ScrollBy action rather than performScrollToNode: that
+     * helper animates and waits for the scroll to settle, and this test drives the clock by hand,
+     * so the animation never advances and the call never returns. ScrollBy is a synchronous jump.
+     */
+    protected fun scrollToExactText(text: String, maxSteps: Int = 14): Boolean {
+        if (hasExactText(text)) return true
+        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+        for (index in 0 until scrollables) {
+            repeat(maxSteps) {
+                if (hasExactText(text)) return true
+                runCatching {
+                    compose.onAllNodes(hasScrollAction())[index].performSemanticsAction(
+                        SemanticsActions.ScrollBy
+                    ) { it(0f, 1_000f) }
+                }
+                if (manualClock) compose.mainClock.advanceTimeBy(150)
+                compose.waitForIdle()
+            }
+            if (hasExactText(text)) return true
+        }
+        return hasExactText(text)
+    }
+
     protected fun waitForText(text: String, timeoutMs: Long = 15_000) {
         if (hasText(text)) return
         // Wait first, because most text arrives without scrolling; only then look further down.
@@ -225,6 +261,22 @@ abstract class AppUiTest {
         settle()
     }
 
+    /**
+     * Tap the node whose whole content description equals this. Substring matching is wrong as soon
+     * as a second control carries the same word: the composer's attach button is "مرفق" and each
+     * attachment chip's remove button is "شيل المرفق", so tapDesc("مرفق") tapped the chip and took
+     * the attachment back off instead of opening the picker for the next one.
+     */
+    protected fun tapDescExact(desc: String) {
+        awaitTrue(15_000) {
+            compose.onAllNodesWithContentDescription(desc, substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        val node = compose.onAllNodesWithContentDescription(desc, substring = false).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        settle()
+    }
+
     /** Text fields in visual order; index 0 is the first field on screen. */
     protected fun typeIntoField(index: Int, value: String) {
         val fields = compose.onAllNodes(hasSetTextAction())
@@ -270,12 +322,25 @@ abstract class AppUiTest {
         // died" into "the test died after this screen", which is the difference between a guess
         // and a cause.
         android.util.Log.i("MusaedUi", "shoot: $name")
-        compose.waitForIdle()
-        val roots = compose.onAllNodes(isRoot())
-        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
-        val bitmap = target.captureToImage().asAndroidBitmap()
-        val dir = File(app.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        // A test on the manual clock must not wait for an idle: the live app keeps working in the
+        // background, so waitForIdle never returns and the picture that was meant to cost nothing
+        // hangs the run - which is exactly how a live run died after the install, with the last
+        // step logged as "installed" and nothing after it.
+        if (manualClock) compose.mainClock.advanceTimeBy(500) else compose.waitForIdle()
+        // And a picture must never fail the test that took it. There is no Compose root when the
+        // activity has been closed or a system window is in front, and that threw "No compose
+        // hierarchies found in the app" out of a live run whose real work was already done.
+        runCatching {
+            val roots = compose.onAllNodes(isRoot())
+            val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
+            val bitmap = target.captureToImage().asAndroidBitmap()
+            // Internal, not external: on API 30 run-as cannot read the app's external files, so
+            // every run uploaded an empty screenshots folder while the pictures sat on the device.
+            val dir = File(app.filesDir, "screenshots").apply { mkdirs() }
+            File(dir, "$name.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 90, it)
+            }
+        }.onFailure { Log.i("MusaedShots", "no picture $name: ${it.message?.take(120)}") }
     }
 
     // ---- navigation ----------------------------------------------------------------------

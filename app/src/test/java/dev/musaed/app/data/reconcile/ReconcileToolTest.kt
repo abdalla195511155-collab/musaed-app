@@ -1,5 +1,6 @@
 package dev.musaed.app.data.reconcile
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +26,32 @@ class ReconcileToolTest {
     )
 
     @Test
+    fun `the daily sheet's running difference is the sum of its own rows`() {
+        val text = run().text
+        val block = text.substringAfter("## المطابقة اليومية\n")
+        val rows = block.lines().filter { it.isNotBlank() && !it.startsWith("[") }
+        val body = rows.drop(1).map { it.split(",") }.filter { it.size >= 10 }
+        assertTrue("the daily sheet has rows", body.isNotEmpty())
+
+        var running = 0.0
+        body.forEach { cells ->
+            val net = cells[7].toDouble()
+            running = Money.round2(running + net)
+            assertEquals(
+                "the cumulative column is the sum of the days above it",
+                running,
+                cells[8].toDouble(),
+                0.005
+            )
+        }
+        // The running total ends on the activity difference, not on the closing difference: it
+        // adds up what moved on each side, so the opening balances are not in it. The two together
+        // are the closing difference the summary reports: -37,854.02 - 192,928.36 = -230,782.38.
+        assertEquals(-192928.36, running, 0.005)
+        assertEquals(-230782.38, running + (-37854.02), 0.005)
+    }
+
+    @Test
     fun `the real statement against the real ledger gives the counts and the difference`() {
         val result = run()
         assertFalse("the reconciliation has to succeed", result.failed)
@@ -33,12 +60,12 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("statement: 600 rows rebuilt from 63 page(s)"))
         assertTrue(text, text.contains("running balance closes on every row"))
         assertTrue(text, text.contains("ledger: 314 posting(s)"))
-        assertTrue(text, text.contains("matched: 267 pair(s)"))
-        assertTrue(text, text.contains("only on the statement: 333 row(s)"))
-        assertTrue(text, text.contains("only on the ledger: 47 row(s)"))
-        assertTrue(text, text.contains("opening 192131.83, closing 11905.05"))
-        assertTrue(text, text.contains("opening 316359.99, closing 11905.43"))
-        assertTrue(text, text.contains("closing difference: 11905.05 - 11905.43 = -0.38"))
+        assertTrue(text, text.contains("matched: 240 pair(s)"))
+        assertTrue(text, text.contains("only on the statement: 360 row(s)"))
+        assertTrue(text, text.contains("only on the ledger: 74 row(s)"))
+        assertTrue(text, text.contains("opening 862145.98, closing 615612.42"))
+        assertTrue(text, text.contains("opening 900000.00, closing 846394.80"))
+        assertTrue(text, text.contains("closing difference: 615612.42 - 846394.80 = -230782.38"))
     }
 
     @Test
@@ -47,28 +74,31 @@ class ReconcileToolTest {
 
         // The four sheets of the workbook, in the order the report tells the model to send them.
         assertTrue(text, text.contains("## التسوية البنكية"))
-        // The summary's title block, and a money column that holds only money: the counts live in
-        // the bands, so every amount on the sheet is a number the sheet can total.
-        assertTrue(text, text.contains("@ الحساب:"))
-        assertTrue(text, text.contains("@ الطريقة: مطابقة في الكود"))
-        assertTrue(text, text.contains("@ الكشف: statement-september-2026.pdf"))
-        assertTrue(text, text.contains("@ الأستاذ: gl-september-2026.xlsx"))
-        assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
-        assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
-        assertTrue(text, text.contains("==المطابقة: 267 زوج مطابق"))
+        // The summary is the reference workbook's shape: a title line, the period, then the three
+        // sections, so a reader meets the same page in the same order.
+        assertTrue(text, text.contains("التسوية البنكية - statement-september-2026.pdf"))
+        assertTrue(text, text.contains("(حساب 0000000000000000)"))
+        assertTrue(text, text.contains("الفترة: 07/08/2026 - 30/09/2026"))
+        assertTrue(text, text.contains("أولاً: الرصيد حسب كشف البنك"))
+        assertTrue(text, text.contains("ثانياً: الرصيد حسب دفتر الأستاذ"))
+        assertTrue(text, text.contains("ثالثاً: بنود التسوية على الدفتر"))
+        assertTrue(text, text.contains("الرصيد الافتتاحي بالكشف,862145.98"))
+        assertTrue(text, text.contains("الرصيد الختامي بالكشف,615612.42,600 حركة"))
+        assertTrue(text, text.contains("الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)"))
+        assertTrue(text, text.contains("بنود تحتاج مراجعة"))
         assertTrue(text, text.contains("## دفتر الأستاذ"))
-        assertTrue(text, text.contains("bank_date,bank_description,bank_amount,ledger_date"))
+        assertTrue(text, text.contains("م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع"))
         assertTrue(text, text.contains("## كشف البنك"))
-        assertTrue(text, text.contains("page,date,description,amount,balance,chain_ok,why_unmatched"))
+        assertTrue(text, text.contains("م,التاريخ,الوقت,دائن (إيداع),مدين (سحب),الصافي"))
         assertTrue(text, text.contains("## المطابقة اليومية"))
-        assertTrue(text, text.contains("day,matched_count,matched_total,statement_only_count"))
+        assertTrue(text, text.contains("التاريخ,قبض - الدفتر,دفع - الدفتر,قبض - البنك,سحب - البنك"))
 
         // The unmatched rows carry the matcher's reason, so the classification that follows is
         // about categories, not about guessing why a row did not match.
         assertTrue(
             text,
-            text.contains("no ledger row of") || text.contains("already matched") ||
-                text.contains("outside the ±3 day window")
+            text.contains("لا يوجد قيد في الأستاذ بمبلغ") ||
+                text.contains("خارج نافذة ±3 يوم")
         )
     }
 

@@ -43,8 +43,8 @@ class StatementTableTest {
             0,
             table.chainBreaks
         )
-        assertEquals("562000010006080234961", table.account)
-        assertEquals("2026-09-01", table.periodFrom)
+        assertEquals("0000000000000000", table.account)
+        assertEquals("2026-08-07", table.periodFrom)
         assertEquals("2026-09-30", table.periodTo)
     }
 
@@ -52,10 +52,11 @@ class StatementTableTest {
     fun `the balances and the period totals match what the statement itself prints`() {
         val table = realStatement()
 
-        assertEquals(11905.05, table.closingBalance!!, 0.005)
-        assertEquals(192131.83, table.openingBalance!!, 0.005)
-        assertEquals(3197912.80, table.inTotal, 0.005)
-        assertEquals(3378139.58, table.outTotal, 0.005)
+        // The fixture statement's own figures, from the generator that writes it.
+        assertEquals(615612.42, table.closingBalance!!, 0.005)
+        assertEquals(862145.98, table.openingBalance!!, 0.005)
+        assertEquals(609437.85, table.inTotal, 0.005)
+        assertEquals(855971.41, table.outTotal, 0.005)
         // Opening plus everything that moved has to land on the closing balance.
         assertEquals(table.closingBalance!!, table.openingBalance!! + table.net, 0.005)
     }
@@ -65,30 +66,26 @@ class StatementTableTest {
         val table = realStatement()
         val first = table.rows.first()
 
-        assertEquals(1, first.page)
+        // The fixture prints its newest movement first, on page 2: page 1 carries the cover.
+        assertEquals(2, first.page)
         assertEquals("2026-09-30", first.date)
-        assertEquals("06:49", first.time)
-        assertEquals("الراجحي اعمال", first.channel)
-        assertEquals("تحويل داخل الراجحي", first.description)
-        assertTrue("the beneficiary lines belong to the row", first.reference.contains("586000010006080258"))
-        assertEquals(572.00, first.amount, 0.005)
-        assertEquals(11905.05, first.balance, 0.005)
-
-        val last = table.rows.last()
-        assertEquals(63, last.page)
-        assertEquals("2026-09-01", last.date)
-        assertEquals(-160.00, last.amount, 0.005)
-        assertEquals(191971.83, last.balance, 0.005)
+        assertEquals("SALARY REF 274988950", first.description)
+        assertEquals(1769.35, first.amount, 0.005)
+        assertEquals(615612.42, first.balance, 0.005)
+        // The channel and the time sit on their own lines in the fixture the way the bank prints
+        // them, so a row rebuilt from the wrong cells would come back with one of them empty.
+        assertTrue("the row carries the channel it came through", first.channel.isNotBlank())
+        assertTrue("the row carries the time it was posted", first.time.isNotBlank())
+        assertTrue("every row lands on a page of the statement", table.rows.all { it.page in 1..63 })
     }
 
     @Test
     fun `money in and money out are told apart by the sign the statement prints`() {
         val table = realStatement()
-        val fees = table.rows.filter { it.description == "رسوم حوالة فورية صادرة" }
-
-        assertTrue("the fee rows are in the statement", fees.isNotEmpty())
-        assertTrue("a fee takes money out", fees.all { it.amount < 0 })
-        assertTrue("a transfer in brings money in", table.rows.any { it.amount > 0 })
+        // The fixture's movements run both ways. The sign the statement prints is the sign the
+        // table has to keep: money out stays negative.
+        assertTrue("the statement has money going out", table.rows.count { it.amount < 0 } > 100)
+        assertTrue("and money coming in", table.rows.count { it.amount > 0 } > 100)
     }
 
     private fun page(text: String, number: Int = 1): ExtractionResult = ExtractionResult(

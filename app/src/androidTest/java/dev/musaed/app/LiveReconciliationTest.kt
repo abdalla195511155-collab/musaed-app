@@ -2,11 +2,22 @@ package dev.musaed.app
 
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
+import dev.musaed.app.data.python.CodeRequest
+import dev.musaed.app.data.python.PythonRuntime
 import java.io.File
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -54,6 +65,15 @@ class LiveReconciliationTest : AppUiTest() {
 
     override fun onBeforeLaunch() {
         skipOnboarding()
+        // The GitHub token is CI plumbing, not the flow being proven: it exists so the scan is not
+        // rate limited on a shared runner IP. Scrolling the settings screen to its field blocks the
+        // main thread on this emulator, so it is put in the store before the app starts. The API
+        // key still goes in through the real add-key screen, which is the screen being proven.
+        val githubToken = InstrumentationRegistry.getArguments().getString("musaedGithubToken")
+            ?.trim().orEmpty()
+        if (githubToken.isNotEmpty()) {
+            Graph.settings.update { it.copy(githubToken = githubToken) }
+        }
     }
 
     @Test
@@ -64,6 +84,7 @@ class LiveReconciliationTest : AppUiTest() {
         // 1. The real add-key screen, typed into like a person would.
         step("open settings")
         openSettings()
+
         tapDesc("ضيف مفتاح")
         waitForText("مفتاح API")
         typeIntoDialogField(0, "مفتاح التجربة")
@@ -72,6 +93,8 @@ class LiveReconciliationTest : AppUiTest() {
         typeIntoDialogField(3, key)
         tap("حفظ")
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
+        step("key saved")
+
 
         // 2. The finance plugin, imported from github.com over the real network.
         // Settings is a full screen with a back arrow, not the drawer: back to the chat first.
@@ -80,41 +103,178 @@ class LiveReconciliationTest : AppUiTest() {
         drawer("استيراد من GitHub")
         waitForText("github.com/owner/repo")
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
-        step("scan the repository")
-        tap("افحص")
-        waitForText("تثبيت", 240_000)
-        tap("تثبيت")
-        awaitTrue(150_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        // The scan reaches github.com from a shared runner, so it can be slow, refused, or hang
+        // with nothing on screen: one run sat here for two minutes with no review screen and no
+        // refusal, which is a lost request rather than an answer. Ask again once before giving up.
+        var scanned = false
+        for (attempt in 1..2) {
+            step("scan the repository: attempt $attempt")
+            tap("افحص")
+            scanned = runCatching {
+                awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+            }.isSuccess
+            step(
+                "scan attempt $attempt finished=" + scanned +
+                    ", refused=" + hasText("GitHub رفض الطلب")
+            )
+            if (scanned) break
+        }
+        assertTrue(
+            "the scan did not reach the review screen in two attempts; the app says: " +
+                (if (hasText("GitHub رفض الطلب")) "GitHub refused the request (rate limit)" else "nothing"),
+            scanned && hasText("تثبيت")
+        )
+        step("review screen is up")
+        // The install button sits at the end of the review list, under the skills, the connectors
+        // and the permissions: scroll it into view and tap the button itself, not the first node
+        // that happens to contain the word.
+        // scrollToText matches substrings, and "تثبيت" is inside the section title
+        // "الفحص قبل التثبيت", so it returns without scrolling and the button at the end of the
+        // list is never composed. Scroll to the exact label instead.
+        scrollToExactText("تثبيت")
+        // The button is reached by a programmatic scroll, so the frame that re-places the list has
+        // to happen before the touch: on a run that clicked straight after the scroll, the tap
+        // landed on nothing - the button was still on screen afterwards, no install error was
+        // shown, and no record existed. The clock is hand-driven in this test, so that frame does
+        // not happen on its own.
+        if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
+        step("install tapped")
+
+        var via = "touch"
+        var landed = runCatching {
+            awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        }.isSuccess
+        if (!landed) {
+            // Second attempt through the button's own click action, which needs no hit testing.
+            // Whichever path works is named in the step line, so the next run says which it was.
+            via = "semantics"
+            compose.onAllNodesWithText("تثبيت", substring = false).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            landed = runCatching {
+                awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+            }.isSuccess
+        }
+        if (!landed) {
+            compose.onRoot().printToLog("InstallScreen")
+            shoot("install-did-not-land")
+            val names = Graph.extensions.records.value.joinToString(",") { it.name }
+            throw AssertionError(
+                "the install did not land, neither by touch nor by the button's own click action." +
+                    " records=[" + names + "]" +
+                    "; the screen shows an install error: " + hasText("التثبيت فشل") +
+                    "; the install button is still there: " + hasExactText("تثبيت")
+            )
+        }
+        step("installed via $via: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
+        step("installed: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
 
         // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
+        // The import screen is a full screen with its own back arrow, not the drawer: leave it the
+        // same way settings is left, or the drawer tap has no hamburger to find.
+        back()
         step("back to the chat")
         drawer("محادثة جديدة")
         waitForText("إيه اللي في دماغك")
-        step("open the file picker")
-        tapDesc("مرفق")
-        pickWorkbookFromDownloads()
-        // The attachment chip carries its own remove action, so it is on screen only once the
-        // workbook really is attached.
-        var attached = false
-        val attachDeadline = System.currentTimeMillis() + 30_000
-        while (System.currentTimeMillis() < attachDeadline && !attached) {
-            compose.mainClock.advanceTimeBy(200)
-            attached = hasDesc("شيل المرفق")
-            if (!attached) Thread.sleep(200)
-        }
-        assertTrue("the workbook has to be attached to the message", attached)
+        // Three real files: the general ledger workbook and both statements. Each is picked from
+        // the device's Downloads through the system picker, one at a time, because the picker's
+        // multi-select needs a long press and this path is the same one a person takes.
+        step("attach the three files")
+        val artifactsBefore = artifactCount()
+        attachFromDownloads("gl.xlsx", 1)
+        attachFromDownloads("sep.pdf", 2)
+        attachFromDownloads("aug.pdf", 3)
+        // Before the turn: can the shipped interpreter read a statement at all? A live run once
+        // ended with the model saying the statements were scans with no text layer, which was not
+        // true of the fixture and not something the log could settle. This asks the phone directly.
+        step("python can read the statement: " + pythonReadCheck())
 
-        typeIntoField(0, "/reconciliation طابق كشف البنك في الملف ده")
+        typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
         waitForText("المهارة في الرسالة: reconciliation", 20_000)
+        // The comparison against Claude's run is per turn, and the emulator keeps files between
+        // runs, so the tool log starts empty: every call counted from here belongs to this turn.
+        Graph.audit.clear()
+        step("tool log cleared before the turn")
         step("send the turn")
+        val sentAt = System.currentTimeMillis()
         tapDesc("إرسال")
 
-        // 4. The answer, waited for by watching the app stop streaming. Not a sleep.
-        awaitTrue(180_000) {
+        // 4. The answer, waited for by watching the app stop streaming. Not a sleep. A turn that
+        //    reads a sixty page statement with the Python runtime makes several round trips, so the
+        //    ceiling is generous, and the wait says what the app is doing every fifteen seconds: a
+        //    turn that is still working and a turn that died look identical from outside.
+        val waitingFrom = System.currentTimeMillis()
+        var lastNote = waitingFrom
+        var approvals = 0
+        val answered = runCatching {
+            awaitTrue(1_200_000) {
+                // Code execution asks before it runs: the turn stops and draws a card with
+                // allow-once on it, and nothing happens until a person taps it. Two runs waited
+                // out ten minutes here with one run_python call open and no answer, because the
+                // test never answered the card. Allow once, per card, never always: a test grants
+                // the call it is watching, not a standing permission.
+                //
+                // Sixty, not thirty. A reconciliation that reads a sixty page statement makes
+                // forty-odd calls, and a cap of thirty stopped answering at a card the turn was
+                // really waiting on: the run sat on the thirtieth tap for the rest of the ten
+                // minutes, and the failure looked like a stuck turn rather than a spent budget.
+                if (hasText(ALLOW_ONCE) && approvals < 60) {
+                    approvals++
+                    // Clicked through the accessibility tree, not through Compose. A Compose click
+                    // waits for the app to be idle, and a turn that is streaming or running a tool
+                    // is never idle: one of those waits sat inside this condition for fourteen
+                    // minutes and the whole loop evaluated once. UiAutomator asks the device and
+                    // taps, and the card scrolls itself into view since the list fix.
+                    val clicked = runCatching { clickOnDevice(ALLOW_ONCE) }.getOrDefault(false)
+                    if (clicked) {
+                        step("approving the tool call: #$approvals by tapping the card")
+                    } else {
+                        // The card is in the conversation but not in the accessibility tree on this
+                        // emulator, so the device has no button to tap. The answer goes through the
+                        // same call the button makes, once, for the card being watched: the tap
+                        // itself is ApprovalCardTest's job, and the whole turn is this test's. A
+                        // test that cannot answer the card proves nothing about the turn behind it.
+                        Graph.chat.resolveApproval(allow = true)
+                        step("approving the tool call: #$approvals through the app, not the device")
+                    }
+                }
+                val messages = Graph.chat.messages.value
+                val done = messages.isNotEmpty() && messages.none { it.streaming } &&
+                    Graph.chat.status.value is ChatStatus.Idle
+                val now = System.currentTimeMillis()
+                if (!done && now - lastNote > 15_000) {
+                    lastNote = now
+                    // The running step is the tool the turn is inside, by name: "still working"
+                    // and "inside run_python for four minutes" are different facts, and only the
+                    // second one says where to look.
+                    val progress = Graph.chat.progress.value
+                    step(
+                        "waiting for the answer: ${(now - waitingFrom) / 1000}s" +
+                            ", messages=${messages.size}" +
+                            ", streaming=${messages.count { it.streaming }}" +
+                            ", status=${Graph.chat.status.value::class.simpleName}" +
+                            ", rounds=${progress.rounds}, tools=${progress.toolCalls}" +
+                            ", running=" + (progress.runningStep?.let {
+                                it.title + " (" + ((now - it.startedAt) / 1000) + "s)"
+                            } ?: "none")
+                    )
+                }
+                done
+            }
+        }.isSuccess
+        if (!answered) {
             val messages = Graph.chat.messages.value
-            messages.isNotEmpty() &&
-                messages.none { it.streaming } &&
-                Graph.chat.status.value is ChatStatus.Idle
+            val state = "messages=${messages.size}" +
+                ", streaming=${messages.count { it.streaming }}" +
+                ", status=${Graph.chat.status.value::class.simpleName}" +
+                ", approvals=$approvals" +
+                ", cardWaiting=" + hasText(ALLOW_ONCE) +
+                ", last=${messages.lastOrNull()?.role}:${messages.lastOrNull()?.content?.take(120)}"
+            dumpSteps()
+            step("no answer: $state")
+            shoot("no-answer")
+            throw AssertionError("the turn never finished: $state")
         }
         val answer = Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
         assertNotNull("the model has to answer", answer)
@@ -123,29 +283,201 @@ class LiveReconciliationTest : AppUiTest() {
             (answer?.content ?: "").isNotBlank()
         )
 
-        // 5. A device screenshot of the answer, saved where the workflow pulls from.
+        // 5. The turn has to leave a written artifact behind, not only an answer in the chat.
+        step("waiting for the written artifact")
+        val wrote = runCatching {
+            awaitTrue(180_000) { artifactCount() > artifactsBefore }
+        }.isSuccess
+        if (!wrote) {
+            // An answer with no file is a different failure from a turn that never finished, and
+            // only the answer says which: it is what the model told him instead of writing the
+            // workbook. The picture comes first so it is in the artifact even though this throws.
+            shoot("no-artifact")
+            dumpTurn()
+            dumpSteps()
+            val last = Graph.chat.messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
+            val said = last?.content.orEmpty()
+            step("no artifact: artifacts=[${artifactListing()}] answer=${said.take(700)}")
+            throw AssertionError(
+                "the turn answered but wrote no file. artifacts=[${artifactListing()}]" +
+                    " answer=${said.take(400)}"
+            )
+        }
+        // The three numbers the report needs, from the app itself: how long the turn took from
+        // the send to the file existing, and what the file is called and how big it is.
+        val took = (System.currentTimeMillis() - sentAt) / 1000
+        step("artifact written after ${took}s: ${artifactListing()}")
+        dumpSteps()
+
+        // No pictures here. One test does the reconciliation and the workbook, another takes the
+        // screenshots: bundling them cost two runs and produced no workbook, and the split is the
+        // arrangement already proven for the add-on shots.
+
+        // 6. A device screenshot of the answer, saved where the workflow pulls from.
         shoot("live-reconciliation-answer")
 
         // 6. Whatever the turn wrote as an artifact, copied out so it can be pulled with adb.
         exportArtifacts()
     }
 
+    /**
+     * Taps a label through the accessibility tree. No Compose synchronization, so a busy app does
+     * not make the tap wait: if the label is not on screen, one swipe up the message list and a
+     * second look, then give up and say so.
+     */
+    private fun clickOnDevice(label: String): Boolean {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.findObject(By.text(label))?.let { node ->
+            node.click()
+            return true
+        }
+        // Not in the accessibility tree, which on this device means not on screen: Compose still
+        // reports the text because the node is composed in the list's buffer. Scroll the list
+        // itself, rather than swiping at a guessed coordinate, and look again after each scroll.
+        repeat(4) {
+            val list = device.findObject(By.scrollable(true)) ?: return false
+            list.scroll(Direction.DOWN, 0.9f)
+            device.wait(Until.findObject(By.text(label)), 1_500)?.let { node ->
+                node.click()
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Runs one script through the app's own interpreter, on a copy of the statement, and returns
+     * what it printed in one line. Not through run_python: this is about the interpreter and the
+     * libraries, not about the turn.
+     */
+    private fun pythonReadCheck(): String {
+        val copy = File(app.cacheDir, "check-statement.pdf")
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().context.assets
+                .open("statement-september-2026.pdf").use { input ->
+                    copy.outputStream().use { output -> input.copyTo(output) }
+                }
+        }
+        val outcome = PythonRuntime(app).run(
+            CodeRequest(
+                code = "import pdfplumber\n" +
+                    "with pdfplumber.open(r'${copy.absolutePath}') as pdf:\n" +
+                    "    print('pages', len(pdf.pages))\n" +
+                    "    print('chars', len(pdf.pages[1].extract_text() or ''))\n",
+                workDir = app.cacheDir.absolutePath,
+                timeoutMs = 120_000,
+                maxOutputChars = 4_000,
+                allowNetwork = false
+            )
+        )
+        return (outcome.stdout + outcome.stderr + outcome.failure)
+            .trim().replace("\n", " | ").take(400)
+    }
+
+    /** Every message of the turn, tool results included, where the workflow can pull it. */
+    /**
+     * The turn's own record of what it did, one line per tool call in the order it ran.
+     *
+     * The comparison against Claude's run has to be made from this, not from memory: every call
+     * with its name, its arguments, whether it errored and how long it took. The audit store keeps
+     * the newest 500 calls in filesDir, and this writes the same list as JSONL next to the artifact
+     * so the pull gets it either way.
+     */
+    private fun dumpSteps() {
+        runCatching {
+            val calls = Graph.audit.entries.value.sortedBy { it.at }
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
+            File(target, "live-steps.jsonl").writeText(
+                calls.joinToString("\n") { e ->
+                    """{"at":${e.at},"tool":"${e.tool}","connector":"${e.connector}","ms":${e.durationMs},"error":${e.isError},"decision":"${e.decision}","args":${quote(e.argumentsJson)},"result":${quote(e.result)}}"""
+                }
+            )
+            step("tool calls in this turn: ${calls.size}")
+            calls.forEachIndexed { i, e ->
+                step("call ${i + 1}: ${e.tool} ${e.durationMs}ms error=${e.isError} decision=${e.decision} args=${e.argumentsJson.take(120)}")
+            }
+        }
+    }
+
+    /** A JSON string literal, so a tool's own arguments cannot break the line format. */
+    private fun quote(raw: String): String {
+        val b = StringBuilder("\"")
+        raw.forEach { c ->
+            when (c) {
+                '"' -> b.append("\\\"")
+                '\\' -> b.append("\\\\")
+                '\n' -> b.append("\\n")
+                '\r' -> b.append("\\r")
+                '\t' -> b.append("\\t")
+                else -> if (c < ' ') b.append(" ") else b.append(c)
+            }
+        }
+        return b.append('"').toString()
+    }
+
+    private fun dumpTurn() {
+        runCatching {
+            val target = File(app.filesDir, "exports").apply { mkdirs() }
+            File(target, "turn.txt").writeText(
+                Graph.chat.messages.value.joinToString("\n\n") { "${it.role}: ${it.content}" }
+            )
+        }
+    }
+
     /** The system file picker is a different app: only the device UI can reach it. */
     private fun step(name: String) = Log.i("MusaedLive", "step: $name")
 
-    private fun pickWorkbookFromDownloads() {
+    private companion object {
+        /** The approval card's allow-once button: the turn does not run code until it is tapped. */
+        const val ALLOW_ONCE = "السماح مرة"
+    }
+
+    private fun artifactCount(): Int = File(app.filesDir, "artifacts").listFiles()?.count { it.isFile } ?: 0
+
+    /** Name and byte size of every artifact the turn wrote, so the report can quote them. */
+    private fun artifactListing(): String =
+        File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }
+            ?.joinToString(", ") { "${it.name} ${it.length()} bytes" }.orEmpty()
+
+    private fun artifactNames(): String =
+        File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }?.joinToString(",") { it.name }.orEmpty()
+
+    /** One attachment, picked from Downloads, waiting until the composer shows the chip. */
+    private fun attachFromDownloads(name: String, expected: Int) {
+        step("attach: $name")
+        // Exact: a chip already in the composer carries "شيل المرفق", which contains "مرفق", and
+        // substring matching tapped that instead of the attach button.
+        tapDescExact("مرفق")
+        pickFromDownloads(name)
+        awaitTrue(45_000) { attachedCount() >= expected }
+    }
+
+    private fun attachedCount(): Int =
+        compose.onAllNodesWithContentDescription("شيل المرفق", substring = true).fetchSemanticsNodes().size
+
+    private fun pickFromDownloads(name: String) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val name = "musaed-reconcile.xlsx"
-        step("picker: waiting for $name")
+        // The picker's rows are one line and this emulator's screen is 320 px wide, so a long file
+        // name is truncated with an ellipsis: "statement-september-2026.pdf" never appears in full
+        // and matching the whole name is why the second attachment was never offered. Match a
+        // prefix that still tells the two statements apart.
+        val probe = name.take(14)
+        // Say plainly whether the picker even opened: the attach tap going to the wrong node used
+        // to show up only as a 20 s wait for a file in a window that never appeared.
+        val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 15_000)
+        step("picker: open = $opened")
+        step("picker: waiting for $probe")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
-        if (!device.wait(Until.hasObject(By.textContains(name)), 20_000)) {
-            val downloads = device.findObject(By.text("Downloads"))
-                ?: device.findObject(By.descContains("Show roots"))
-            downloads?.click()
-            device.wait(Until.hasObject(By.textContains(name)), 20_000)
+        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
+            // Not in Recents: open the roots drawer and choose Downloads itself. The old fallback
+            // clicked "Show roots" and then waited for a file that was still one tap away.
+            device.findObject(By.descContains("Show roots"))?.click()
+            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+            device.findObject(By.text("Downloads"))?.click()
+            device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
         }
-        val file = device.findObject(By.textContains(name))
-        assertNotNull("the workbook has to be offered by the picker", file)
+        val file = device.findObject(By.textStartsWith(probe))
+        assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
         file.click()
         // The picker is another app: wait until the app is in front again before touching
         // Compose again, or the next query lands while a different window has focus.
@@ -155,7 +487,7 @@ class LiveReconciliationTest : AppUiTest() {
 
     private fun exportArtifacts() {
         val source = File(app.filesDir, "artifacts")
-        val target = File(app.getExternalFilesDir(null), "exports").apply { mkdirs() }
+        val target = File(app.filesDir, "exports").apply { mkdirs() }
         source.listFiles()?.filter { it.isFile }?.forEach { file ->
             runCatching { file.copyTo(File(target, file.name), overwrite = true) }
         }

@@ -13,7 +13,13 @@ data class LedgerRow(
     val date: String,
     val description: String,
     val debit: Double,
-    val credit: Double
+    val credit: Double,
+    /** The entry's own number, as the export prints it; empty when the file does not carry one. */
+    val journal: String = "",
+    /** The document the entry was posted from; empty when the file does not carry one. */
+    val document: String = "",
+    /** The entry type the export names, such as Bank Receipt; empty when the file names none. */
+    val type: String = ""
 ) {
     /** Signed the way the statement prints it: positive is money in, negative is money out. */
     val signed: Double get() = Money.round2(debit - credit)
@@ -102,6 +108,7 @@ object LedgerTableBuilder {
         }
 
         val descriptionColumn = descriptionColumnOf(table, setOf(dateColumn, debitColumn, creditColumn))
+        val references = labelledColumns(table)
 
         val rows = ArrayList<LedgerRow>()
         for (row in 0 until table.rowCount) {
@@ -118,7 +125,10 @@ object LedgerTableBuilder {
                 date = date,
                 description = descriptionColumn?.let { table.cell(row, it)?.text.orEmpty() }.orEmpty().trim(),
                 debit = Money.round2(debit),
-                credit = Money.round2(credit)
+                credit = Money.round2(credit),
+                journal = references.first?.let { table.cell(row, it)?.text.orEmpty() }.orEmpty().trim(),
+                document = references.second?.let { table.cell(row, it)?.text.orEmpty() }.orEmpty().trim(),
+                type = references.third?.let { table.cell(row, it)?.text.orEmpty() }.orEmpty().trim()
             )
         }
 
@@ -169,9 +179,43 @@ object LedgerTableBuilder {
         return if (bestCount >= 2) best else null
     }
 
+    /**
+     * The reference columns, found by the labels the export prints rather than by where they sit:
+     * a ledger carries a journal number, a document number and an entry type, and a reader that
+     * skipped them would hand back a thinner row than the file holds. An absent label is null, not
+     * an empty column, so a file that does not carry them reads exactly as it did before.
+     */
+    private fun labelledColumns(table: ExtractionTable): Triple<Int?, Int?, Int?> {
+        var journal: Int? = null
+        var document: Int? = null
+        var type: Int? = null
+        for (row in 0 until minOf(3, table.rowCount)) {
+            for (column in 0 until table.columnCount) {
+                val text = table.cell(row, column)?.text?.trim()?.lowercase() ?: continue
+                if (text.isEmpty()) continue
+                if (journal == null && (text.startsWith("journal no") || text == "رقم القيد")) {
+                    journal = column
+                } else if (document == null &&
+                    (text.startsWith("doc no") || text.startsWith("document") || text == "رقم المستند")
+                ) {
+                    document = column
+                } else if (type == null && (text == "type" || text == "النوع")) {
+                    type = column
+                }
+            }
+        }
+        return Triple(journal, document, type)
+    }
+
     /** Columns that hold numbers in most rows, which is where a debit or credit column can be. */
     private fun numericColumns(table: ExtractionTable, dateColumn: Int): List<Int> {
-        val needed = maxOf(2, table.rowCount / 2)
+        // Debit and credit are complementary: each posting sits in one column and leaves the other
+        // empty, so each of the two holds a number in about half the rows and never in all of them.
+        // Requiring half the rows put the fixture's ledger one cell over the line - the run was told
+        // its ledger "has 1 numeric column" when it has two - so a quarter is the bar. A column of
+        // reference numbers or years is not excluded by this count anyway: moneyPair wants the pair
+        // where a row has a value in exactly one of them.
+        val needed = maxOf(2, table.rowCount / 4)
         return (0 until table.columnCount).filter { column ->
             if (column == dateColumn) return@filter false
             var count = 0
