@@ -279,7 +279,10 @@ private fun RootScreen(startRoute: String? = null) {
                         onOpenLocalSkills = { navController.navigate("skills") },
                         onOpenAddOn = { id -> navController.navigate("addon/${android.net.Uri.encode(id)}") },
                         importedCount = imported.size,
-                        onOpenImported = { navController.navigate("extensions") }
+                        onOpenImported = { navController.navigate("extensions") },
+                        onImportComponent = { source ->
+                            navController.navigate("extensions-import?source=${android.net.Uri.encode(source)}")
+                        }
                     )
                 }
                 composable("skills") { SkillsScreen(skillsViewModel) }
@@ -301,12 +304,16 @@ private fun RootScreen(startRoute: String? = null) {
                         onImport = { navController.navigate("extensions-import") }
                     )
                 }
-                composable("extensions-import") {
+                composable(
+                    route = "extensions-import?source={source}",
+                    arguments = listOf(androidx.navigation.navArgument("source") { defaultValue = "" })
+                ) { entry ->
                     dev.musaed.app.ui.extensions.ExtensionImportScreen(
                         installer = Graph.extensionInstaller,
                         store = Graph.extensions,
                         onBack = { navController.popBackStack() },
-                        onOpenLibrary = { navController.navigate("extensions") }
+                        onOpenLibrary = { navController.navigate("extensions") },
+                        initialSource = entry.arguments?.getString("source").orEmpty()
                     )
                 }
                 composable("github") {

@@ -1,0 +1,53 @@
+package dev.musaed.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The legacy screen hands both real input forms to the same component review as the library. */
+class AddOnsSharedReviewTest : AppUiTest() {
+    override val startRoute = "addons"
+    override val manualClock = true
+
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+        seedKey()
+        val token = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+            .getString("musaedGithubToken").orEmpty()
+        if (token.isNotBlank()) Graph.settings.setGithubToken(token)
+    }
+
+    private fun preview(source: String) {
+        tapDesc("ضيف إضافة")
+        waitForText("owner/repo")
+        typeIntoDialogField(0, source)
+        tapExact("معاينة")
+        waitForText("استيراد من GitHub", 45_000)
+    }
+
+    private fun verifyReviewWithoutInstall(legacyBefore: Int, componentsBefore: Int) {
+        awaitTrue(90_000) { hasText("الفحص قبل التثبيت") || hasExactText("finance") }
+        assertTrue("The component review was not visible", scrollToExactText("الفحص قبل التثبيت"))
+        assertEquals("Do not create a legacy add-on", legacyBefore, Graph.addOns.addOns.value.size)
+        assertEquals("Do not install before confirmation", componentsBefore, Graph.extensions.records.value.size)
+    }
+
+    @Test
+    fun the_exact_clone_link_opens_catalog_then_finance_review() {
+        val legacyBefore = Graph.addOns.addOns.value.size
+        val componentsBefore = Graph.extensions.records.value.size
+        preview("https://github.com/anthropics/knowledge-work-plugins.git")
+        awaitTrue(90_000) { hasText("البلجنات اللي في الريبو") }
+        assertTrue("Finance is missing from the catalog", scrollToText("Finance") || scrollToText("finance"))
+        tap(if (hasText("Finance")) "Finance" else "finance")
+        verifyReviewWithoutInstall(legacyBefore, componentsBefore)
+    }
+
+    @Test
+    fun the_official_finance_folder_opens_the_same_review_directly() {
+        val legacyBefore = Graph.addOns.addOns.value.size
+        val componentsBefore = Graph.extensions.records.value.size
+        preview("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        verifyReviewWithoutInstall(legacyBefore, componentsBefore)
+    }
+}

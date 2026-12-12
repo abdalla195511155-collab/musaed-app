@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,9 +80,10 @@ fun ExtensionImportScreen(
     installer: ExtensionInstaller,
     store: ExtensionStore,
     onBack: () -> Unit,
-    onOpenLibrary: () -> Unit
+    onOpenLibrary: () -> Unit,
+    initialSource: String = ""
 ) {
-    var url by remember { mutableStateOf("") }
+    var url by remember(initialSource) { mutableStateOf(initialSource) }
     var busy by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf<InstallPlan?>(null) }
     var diff by remember { mutableStateOf<InstallDiff?>(null) }
@@ -122,6 +124,10 @@ fun ExtensionImportScreen(
                     "plan=${plan != null}, error=$error"
             )
         }
+    }
+
+    LaunchedEffect(initialSource) {
+        if (initialSource.isNotBlank()) analyse(initialSource)
     }
 
     fun pickPlugin(root: String) {
