@@ -16,12 +16,8 @@ import org.junit.Test
  */
 class SettingsPromptUpgradeTest {
 
-    private class FakeStorage(var blob: String? = null) : SettingsStorage {
+    private class FakeStorage : SettingsStorage {
         val values = LinkedHashMap<String, String>()
-
-        init {
-            blob?.let { values[KEY] = it }
-        }
 
         override fun getString(key: String): String? = values[key]
         override fun putString(key: String, value: String): Boolean {
@@ -43,7 +39,8 @@ class SettingsPromptUpgradeTest {
         override fun decrypt(blob: String): String? = blob.removePrefix("enc:").takeIf { it != blob }
     }
 
-    private val encryptedKey = SettingsStore.KEY_ENCRYPTED
+    // The store keeps these private, so the fake uses the same strings it writes.
+    private val encryptedKey = "settings_enc_v1"
 
     private fun storeWith(blob: String): SettingsStore {
         val storage = FakeStorage()
