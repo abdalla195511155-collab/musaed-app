@@ -261,8 +261,25 @@ abstract class AppUiTest {
             if (hasText(text)) return
             Thread.sleep(150)
         }
-        throw AssertionError("text never appeared: $text")
+        throw AssertionError("text never appeared: $text; on screen: ${screenText()}")
     }
+
+    /**
+     * Every node that carries text, joined. A root's own config holds no text on a normal screen,
+     * so asking the roots printed an empty line and read like a blank screen when the screen was
+     * there all along.
+     */
+    protected fun screenText(): String = runCatching {
+        compose.onAllNodes(
+            androidx.compose.ui.test.SemanticsMatcher("carries text") { node ->
+                node.config.contains(SemanticsProperties.Text)
+            }
+        ).fetchSemanticsNodes()
+            .flatMap { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
+            }
+            .joinToString(" | ")
+    }.getOrElse { "the tree could not be read: ${it.message}" }
 
     protected fun waitForDesc(desc: String, timeoutMs: Long = 15_000) {
         awaitTrue(timeoutMs) { hasDesc(desc) }
@@ -290,19 +307,7 @@ abstract class AppUiTest {
         runCatching { shoot("timeout-${timeoutMs}ms") }
         val roots = runCatching { compose.onAllNodes(isRoot()).fetchSemanticsNodes().size }
             .getOrElse { -1 }
-        // Every node that carries text, not just the roots: a root's own config holds no text on
-        // a normal screen, so asking the roots printed an empty line and read like a blank screen.
-        val onScreen = runCatching {
-            compose.onAllNodes(
-                androidx.compose.ui.test.SemanticsMatcher("carries text") { node ->
-                    node.config.contains(SemanticsProperties.Text)
-                }
-            ).fetchSemanticsNodes()
-                .flatMap { node ->
-                    node.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()
-                }
-                .joinToString(" | ")
-        }.getOrElse { "the tree could not be read: ${it.message}" }
+        val onScreen = screenText()
         Log.i("MusaedUi", "awaitTrue gave up with $roots root(s) and ${onScreen.length} characters of text")
         Log.i("MusaedUi", "awaitTrue gave up after ${timeoutMs}ms; on screen: $onScreen")
         throw AssertionError("condition never held within ${timeoutMs}ms; on screen: $onScreen")
@@ -312,6 +317,22 @@ abstract class AppUiTest {
     protected fun tap(text: String) {
         waitForText(text)
         val node = compose.onAllNodesWithText(text, substring = true).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        settle()
+    }
+
+    /**
+     * Tap the last node showing this text.
+     *
+     * A drawer is drawn over the screen it covers, so when the screen behind shows the same label
+     * as the drawer row (the import screen's own title is "استيراد من GitHub", and so is the row
+     * that opens it) the first match can be the one underneath, and the tap does nothing while the
+     * drawer closes. The last match is the one on top, which is the one a finger reaches.
+     */
+    protected fun tapLast(text: String) {
+        waitForText(text)
+        val node = compose.onAllNodesWithText(text, substring = true).onLast()
         runCatching { node.performScrollTo() }
         node.performClick()
         settle()
@@ -466,7 +487,7 @@ abstract class AppUiTest {
             // believing it navigated. Let the open animation finish first.
             compose.mainClock.advanceTimeBy(600)
         }
-        tap(label)
+        tapLast(label)
     }
 
     /**
