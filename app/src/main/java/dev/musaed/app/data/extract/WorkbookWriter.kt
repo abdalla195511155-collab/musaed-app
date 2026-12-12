@@ -47,7 +47,9 @@ internal object WorkbookWriter {
          * Whether the header row is frozen. A sheet read as a table wants it; a sheet that is a page
          * of sections, like the reconciliation summary, does not.
          */
-        val freezeHeader: Boolean = true
+        val freezeHeader: Boolean = true,
+        /** Merged ranges as Excel writes them, such as "A34:C34". */
+        val merges: List<String> = emptyList()
     )
 
     // Style indexes into cellXfs, below. Named so the sheet code never counts positions.
@@ -280,6 +282,14 @@ internal object WorkbookWriter {
         }
 
         sheet.append("</sheetData>")
+        // Merged ranges come straight after the data, which is where a reader looks for them.
+        if (plan.merges.isNotEmpty()) {
+            sheet.append("<mergeCells count=\"").append(plan.merges.size).append("\">")
+            plan.merges.forEach { range ->
+                sheet.append("<mergeCell ref=\"").append(range).append("\"/>")
+            }
+            sheet.append("</mergeCells>")
+        }
         // Printing: one page wide, every page the same, so labels and amounts never separate.
         sheet.append("""<pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>""")
         sheet.append(
@@ -315,6 +325,13 @@ internal object WorkbookWriter {
         style: Int,
         shared: LinkedHashMap<String, Int>
     ) {
+        if (value.startsWith("=")) {
+            // A derived figure is written as the formula that produces it, so the workbook can be
+            // audited: the number is recomputed by the sheet, not copied in as an answer.
+            sheet.append("<c r=\"").append(Cell.addressOf(row, column)).append("\" s=\"").append(style)
+                .append("\"><f>").append(escape(value.removePrefix("="))).append("</f></c>")
+            return
+        }
         val id = shared.getOrPut(value) { shared.size }
         sheet.append("<c r=\"").append(Cell.addressOf(row, column)).append("\" s=\"").append(style)
             .append("\" t=\"s\"><v>").append(id).append("</v></c>")

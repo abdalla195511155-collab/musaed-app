@@ -204,8 +204,15 @@ object ArtifactWriter {
                 rows = rows,
                 title = title,
                 widths = RECONCILIATION_WIDTHS[sheetTitle.trim()].orEmpty(),
-                // The summary is a page of sections, not a table: the reference leaves it unfrozen.
-                freezeHeader = sheetTitle.trim() != "التسوية البنكية"
+                // The summary is a page of sections, not a table: the reference leaves it unfrozen,
+                // and merges each of its note rows across the three columns so the sentence reads
+                // as one line rather than being cut at the column edge.
+                freezeHeader = sheetTitle.trim() != "التسوية البنكية",
+                merges = if (sheetTitle.trim() == "التسوية البنكية") {
+                    (34..39).map { "A$it:C$it" }
+                } else {
+                    emptyList()
+                }
             )
         }
         return sheets

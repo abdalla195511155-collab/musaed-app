@@ -80,6 +80,39 @@ class WorkbookStyleTest {
         assertTrue("dates have their own format", styles.contains("yyyy-mm-dd"))
     }
 
+    @Test
+    fun `the summary's note rows are merged across its three columns`() {
+        val summary = parts(report()).getValue("xl/worksheets/sheet1.xml")
+        assertTrue("the sheet declares merged ranges", summary.contains("<mergeCells count=\"6\">"))
+        for (row in 34..39) {
+            assertTrue(
+                "note row $row is merged across A:C, as the reference merges it",
+                summary.contains("<mergeCell ref=\"A$row:C$row\"/>")
+            )
+        }
+    }
+
+    @Test
+    fun `the derived figures are formulas that point at the right sheets, not answers`() {
+        val summary = parts(report()).getValue("xl/worksheets/sheet1.xml")
+        assertTrue("the computed closing sums the statement side", summary.contains("<f>SUM(B5:B7)</f>"))
+        assertTrue("the check subtracts the printed closing", summary.contains("<f>ROUND(B8-B9,2)</f>"))
+        assertTrue("the adjusted bank balance uses the two transit rows", summary.contains("<f>B9+B11-B12</f>"))
+        assertTrue(
+            "the debit total sums the ledger sheet's own column",
+            summary.contains("<f>SUM(&apos;دفتر الأستاذ&apos;!H2:H241)</f>")
+        )
+        assertTrue(
+            "the credit total sums the ledger sheet's other column",
+            summary.contains("<f>-SUM(&apos;دفتر الأستاذ&apos;!I2:I241)</f>")
+        )
+        assertTrue(
+            "the residual comes off the daily sheet's running total",
+            summary.contains("!I62</f>")
+        )
+        assertTrue("the final difference is the two adjusted balances", summary.contains("<f>ROUND(B13-B24,2)</f>"))
+    }
+
     /** The workbook the app itself would write for the fixture: same report, same writer. */
     private fun report(): ByteArray {
         val text = ReconcileFiles.run(

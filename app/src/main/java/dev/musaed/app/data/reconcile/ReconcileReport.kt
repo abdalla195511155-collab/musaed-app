@@ -148,6 +148,18 @@ object ReconcileReport {
         summary.append(row(period, "", "")).append('\n')
         summary.append(row("", "", "")).append('\n')
 
+        // The formulas below point at rows on the sheets this report writes, so the last row of
+        // each is needed before the summary is built: the ledger sheet is its header plus one row
+        // per pair, the daily sheet its header plus one row per day that had any activity.
+        val ledgerLastRow = 1 + result.pairs.size
+        val dailyLastRow = 1 + (statement.rows.map { it.date } + ledger.rows.map { it.date })
+            .distinct()
+            .count { day ->
+                val ledgerMoved = ledger.rows.any { it.date == day && (it.debit != 0.0 || it.credit != 0.0) }
+                val bankMoved = statement.rows.any { it.date == day && it.amount != 0.0 }
+                ledgerMoved || bankMoved
+            }
+
         val bankOpening = statement.openingBalance
         val bankClosing = statement.closingBalance
         val computedClosing = bankOpening?.let { it + statement.net }
@@ -155,28 +167,24 @@ object ReconcileReport {
         summary.append(row("الرصيد الافتتاحي بالكشف", show(bankOpening), "")).append('\n')
         summary.append(row("إجمالي الإيداعات (من الكشف)", Money.format(statement.inTotal), "")).append('\n')
         summary.append(row("إجمالي السحوبات (من الكشف)", Money.format(-statement.outTotal), "")).append('\n')
-        summary.append(row("الرصيد الختامي المحسوب", show(computedClosing), "")).append('\n')
+        summary.append(row("الرصيد الختامي المحسوب", "=SUM(B5:B7)", "")).append('\n')
         summary.append(
             row("الرصيد الختامي بالكشف", show(bankClosing), statement.rows.size.toString() + " حركة")
         ).append('\n')
         summary.append(
-            row(
-                "فحص: المحسوب - الفعلي",
-                show(if (computedClosing != null && bankClosing != null) computedClosing - bankClosing else null),
-                ""
-            )
+            row("فحص: المحسوب - الفعلي", "=ROUND(B8-B9,2)", "")
         ).append('\n')
         summary.append(row("(+) إيداعات في الطريق", "0", "")).append('\n')
         summary.append(row("(-) مدفوعات معلقة", "0", "")).append('\n')
-        summary.append(row("الرصيد البنكي المعدّل", show(bankClosing), "")).append('\n')
+        summary.append(row("الرصيد البنكي المعدّل", "=B9+B11-B12", "")).append('\n')
         summary.append(row("", "", "")).append('\n')
 
         summary.append(row("ثانياً: الرصيد حسب دفتر الأستاذ", "", "")).append('\n')
         summary.append(row("الرصيد الافتتاحي بالدفتر", show(ledger.opening), "")).append('\n')
-        summary.append(row("إجمالي المدين (القبض)", Money.format(ledger.inTotal), "")).append('\n')
-        summary.append(row("إجمالي الدائن (الدفع)", Money.format(-ledger.outTotal), "")).append('\n')
+        summary.append(row("إجمالي المدين (القبض)", "=SUM('دفتر الأستاذ'!H2:H${ledgerLastRow})", "")).append('\n')
+        summary.append(row("إجمالي الدائن (الدفع)", "=-SUM('دفتر الأستاذ'!I2:I${ledgerLastRow})", "")).append('\n')
         summary.append(
-            row("الرصيد الختامي بالدفتر", show(ledger.closing), ledger.rows.size.toString() + " قيداً")
+            row("الرصيد الختامي بالدفتر", "=SUM(B16:B18)", ledger.rows.size.toString() + " قيداً")
         ).append('\n')
         summary.append(row("", "", "")).append('\n')
 
@@ -191,24 +199,24 @@ object ReconcileReport {
         summary.append(
             row(
                 "(+) فرق الرصيد الافتتاحي (الكشف - الدفتر)",
-                show(openingGap),
+                "=ROUND(B5-B16,2)",
                 "الكشف يبدأ من " + (statement.periodFrom?.let { Dates.printed(it) } ?: "تاريخ غير مذكور")
             )
         ).append('\n')
         summary.append(
             row(
                 "(-) صافي الحركات بلا مقابل",
-                show(residual),
+                "='المطابقة اليومية'!I$dailyLastRow",
                 result.bankOnly.size.toString() + " حركة بالكشف و" + result.ledgerOnly.size +
                     " قيداً بالدفتر"
             )
         ).append('\n')
-        summary.append(row("الرصيد الدفتري المعدّل", show(adjustedLedger), "")).append('\n')
+        summary.append(row("الرصيد الدفتري المعدّل", "=B19+B22+B23", "")).append('\n')
         summary.append(row("", "", "")).append('\n')
         summary.append(
             row(
                 "الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)",
-                show(finalGap),
+                "=ROUND(B13-B24,2)",
                 "يجب أن يكون صفراً"
             )
         ).append('\n')
