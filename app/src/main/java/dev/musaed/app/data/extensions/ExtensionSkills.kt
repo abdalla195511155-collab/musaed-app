@@ -82,6 +82,18 @@ class ExtensionSkills(
         return entries.joinToString("\n") { "- ${it[0]} (read ${it[2]})" }
     }
 
+    /**
+     * What a skill says about how it runs: its own model, and the tools it is allowed.
+     *
+     * Empty model means the conversation's own; an empty tool list means no restriction, which is
+     * the same as Claude's default and the opposite of "no tools at all".
+     */
+    fun policy(recordId: String, entryPath: String): SkillPolicy? {
+        val record = records().firstOrNull { it.id == recordId } ?: return null
+        val skill = record.skills.firstOrNull { it.entryPath == entryPath } ?: return null
+        return SkillPolicy(model = skill.model, allowedTools = skill.allowedTools)
+    }
+
     /** Bodies for the skills this message named, within a character budget. */
     fun bodies(userText: String, mentioned: String?, maxChars: Int = 8_000): List<String> {
         val lower = userText.lowercase()
@@ -182,3 +194,9 @@ class ExtensionSkills(
     /** Skills the model can see right now: enabled records only. */
     fun enabled(): List<InstallRecord> = records().filter { it.enabled && it.skills.isNotEmpty() }
 }
+
+/** A skill's own instructions about the model and the tools it runs with. */
+data class SkillPolicy(
+    val model: String = "",
+    val allowedTools: List<String> = emptyList()
+)
