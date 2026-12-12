@@ -14,6 +14,11 @@ data class TurnStep(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val detail: String = "",
+    /**
+     * What the row shows when it is opened: the same answer, further in. The line is what the
+     * panel draws while it is closed, and the whole answer stays in the transcript.
+     */
+    val more: String = "",
     val status: StepStatus = StepStatus.PENDING,
     val source: StepSource = StepSource.TOOL,
     val startedAt: Long = 0L,
@@ -66,6 +71,9 @@ object TurnSteps {
     /** The most of a tool's answer the panel shows. The whole answer is in the transcript. */
     const val DETAIL_CHARS = 140
 
+    /** The most an opened row shows, so a two-hundred-thousand-character answer stays readable. */
+    const val OPENED_CHARS = 1200
+
     /** Opens a row for a tool call that is about to run. */
     fun begin(steps: List<TurnStep>, title: String, now: Long): Pair<List<TurnStep>, TurnStep> {
         val step = TurnStep(
@@ -84,6 +92,7 @@ object TurnSteps {
             else step.copy(
                 status = if (ok) StepStatus.DONE else StepStatus.FAILED,
                 detail = line(resultText),
+                more = if (resultText.length > DETAIL_CHARS) resultText.take(OPENED_CHARS) else "",
                 endedAt = now
             )
         }

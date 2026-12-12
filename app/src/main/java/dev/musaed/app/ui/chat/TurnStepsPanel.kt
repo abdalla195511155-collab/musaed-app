@@ -1,5 +1,11 @@
 package dev.musaed.app.ui.chat
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,18 +51,29 @@ internal fun TurnStepsPanel(progress: TurnProgress, modifier: Modifier = Modifie
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (hidden > 0) {
-            StepRow(glyph = "…", title = "و$hidden خطوة قبل كده", detail = "", status = StepStatus.DONE)
+            StepRow(
+                step = TurnStep(title = "و$hidden خطوة قبل كده", status = StepStatus.DONE),
+                glyph = "…"
+            )
         }
-        shown.forEach { step -> StepRow(glyph = glyphOf(step), title = step.title, detail = step.detail, status = step.status) }
+        shown.forEach { step -> StepRow(step = step, glyph = glyphOf(step)) }
     }
 }
 
 @Composable
-private fun StepRow(glyph: String, title: String, detail: String, status: StepStatus) {
+private fun StepRow(step: TurnStep, glyph: String) {
+    val title = step.title
+    val detail = step.detail
+    val status = step.status
+    // A row says what happened in one line; tapping it opens the answer further in, and tapping
+    // it again closes it. The line is never replaced by the body, so the list stays a list.
+    var open by remember(step.id) { mutableStateOf(false) }
+    val canOpen = step.more.isNotBlank()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 1.dp),
+            .padding(vertical = 1.dp)
+            .then(if (canOpen) Modifier.clickable { open = !open } else Modifier),
         verticalAlignment = Alignment.Top
     ) {
         Text(
@@ -81,6 +98,13 @@ private fun StepRow(glyph: String, title: String, detail: String, status: StepSt
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (canOpen) {
+                Text(
+                    text = if (open) "▲" else "▼",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (detail.isNotBlank()) {
                 Text(
                     text = detail,
@@ -92,6 +116,17 @@ private fun StepRow(glyph: String, title: String, detail: String, status: StepSt
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (open && canOpen) {
+                Text(
+                    text = step.more,
+                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.labelSmall),
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 12,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }

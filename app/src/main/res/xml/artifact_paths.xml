@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The only thing the app hands to another app: a single file out of its own artifacts folder,
+  by the exact name it stored. Nothing else in the app's files is reachable through this.
+-->
+<paths>
+    <files-path name="artifacts" path="artifacts/" />
+</paths>

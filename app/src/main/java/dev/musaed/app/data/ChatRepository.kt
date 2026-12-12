@@ -673,6 +673,13 @@ class ChatRepository(
                             val startedAt = System.currentTimeMillis()
                             val run = runTool(use, tools)
                             val result = run.result
+                            // A file this call wrote is bound to this call's id, and only then
+                            // can the turn show it. A failed call binds nothing, and a name in
+                            // the model's words is never taken as proof of a file.
+                            if (!result.isError) {
+                                artifacts.newestSince(_currentId.value, startedAt)
+                                    ?.let { artifacts.bindCall(it, use.callId) }
+                            }
                             opening?.let { (_, step) ->
                                 _progress.value = _progress.value.copy(
                                     steps = TurnSteps.finish(
@@ -841,12 +848,12 @@ class ChatRepository(
      * page, a count or a path: never the rows. The model's context stays the same size whether the
      * file is 600 rows or 600,000.
      */
-    private fun scaleTool(tool: String, argumentsJson: String): McpToolResult {
+    private fun scaleTool(tool: String, argumentsJson: String, callId: String = ""): McpToolResult {
         val answer = ScaleTools.run(
             tool = tool,
             argumentsJson = argumentsJson,
             lookup = { name -> sourceFile(name) },
-            artifacts = { name, written, mime -> saveWritten(name, written, mime) }
+            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) }
         )
         return McpToolResult(answer.text, answer.isError)
     }
@@ -870,14 +877,17 @@ class ChatRepository(
     }
 
     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
-    private fun saveWritten(name: String, written: File, mime: String): String {
+    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String {
         val extension = if (mime == "text/csv") "csv" else "xlsx"
+        // The store hands back the record it wrote, so the binding here is the file's own id and
+        // not a name matched later.
         val artifact = artifacts.saveFile(
             name = ArtifactWriter.safeName(name, extension),
             kind = ArtifactKind.DOCUMENT,
             mime = mime,
             source = written,
-            conversationId = _currentId.value
+            conversationId = _currentId.value,
+            callId = callId.ifBlank { null }
         )
         return artifact.name
     }
@@ -998,7 +1008,7 @@ class ChatRepository(
         // Past this line the call runs. What the row records is the decision that let it, taken
         // here rather than inferred from the answer that comes back.
         val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
-        return ToolRun(runDecided(call), decided)
+        return ToolRun(runDecided(call, use.callId), decided)
     }
 
     /**
@@ -1008,7 +1018,7 @@ class ChatRepository(
      * connector's, a connector that failed - comes back through the one place that knows what
      * decision let it run.
      */
-    private suspend fun runDecided(call: ToolBridge.ToolCall): McpToolResult {
+    private suspend fun runDecided(call: ToolBridge.ToolCall, callId: String = ""): McpToolResult {
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
@@ -1040,7 +1050,7 @@ class ChatRepository(
                 )
             }
             if (ScaleTools.handles(call.tool)) {
-                return scaleTool(call.tool, call.arguments.toString())
+                return scaleTool(call.tool, call.arguments.toString(), callId)
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.

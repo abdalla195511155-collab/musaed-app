@@ -37,6 +37,8 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
@@ -110,6 +112,7 @@ fun ChatHomeScreen(
     val conversations by viewModel.conversations.collectAsState()
     val currentId by viewModel.currentId.collectAsState()
     val selectedSkill by viewModel.selectedSkill.collectAsState()
+    val artifacts by viewModel.artifacts.collectAsState()
     val pendingInsertion by viewModel.composerInsertion.collectAsState()
     val projectName = conversations.firstOrNull { it.id == currentId }
         ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
@@ -202,11 +205,31 @@ fun ChatHomeScreen(
             } else {
                 Conversation(
                     messages = messages,
+                    artifacts = artifacts,
                     listState = listState,
                     approval = approval,
                     onSaveCode = { language, code -> viewModel.saveArtifact(language, code) },
                     onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
                     onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
+                    onOpenArtifact = { artifact ->
+                        val file = viewModel.fileFor(artifact)
+                        val chooser = if (file == null) null else ArtifactOpen.chooser(context, artifact, file)
+                        when {
+                            file == null -> scope.launch {
+                                snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي")
+                            }
+                            chooser == null -> scope.launch {
+                                snackbar.showSnackbar(
+                                    "مفيش تطبيق على الجهاز بيفتح الملف ده. الملف موجود في «المخرجات»"
+                                )
+                            }
+                            else -> runCatching { context.startActivity(chooser) }.onFailure {
+                                scope.launch {
+                                    snackbar.showSnackbar("مش قادر أفتح الملف ده، جرّب من «المخرجات»")
+                                }
+                            }
+                        }
+                    },
                     onAllowOnce = { viewModel.resolveApproval(true) },
                     onAlways = { viewModel.resolveApproval(true, always = true) },
                     onDeny = { viewModel.resolveApproval(false) },
@@ -432,11 +455,13 @@ private fun Greeting(
 @Composable
 private fun Conversation(
     messages: List<ChatMessage>,
+    artifacts: List<dev.musaed.app.data.Artifact>,
     listState: androidx.compose.foundation.lazy.LazyListState,
     approval: ToolApproval?,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
+    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
     onAllowOnce: () -> Unit,
     onAlways: () -> Unit,
     onDeny: () -> Unit,
@@ -453,9 +478,11 @@ private fun Conversation(
         items(messages, key = { it.id }) { message ->
             MessageRow(
                 message = message,
+                artifacts = artifacts,
                 onSaveCode = onSaveCode,
                 onVerify = onVerify,
-                onSaveAttachment = onSaveAttachment
+                onSaveAttachment = onSaveAttachment,
+                onOpenArtifact = onOpenArtifact
             )
         }
         approval?.let { pending ->
@@ -475,9 +502,11 @@ private fun Conversation(
 @Composable
 private fun MessageRow(
     message: ChatMessage,
+    artifacts: List<dev.musaed.app.data.Artifact>,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
-    onSaveAttachment: (Attachment) -> Unit
+    onSaveAttachment: (Attachment) -> Unit,
+    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit
 ) {
     when (message.role) {
         ChatMessage.Role.SYSTEM -> Text(
@@ -536,23 +565,53 @@ private fun MessageRow(
         }
 
         ChatMessage.Role.TOOL -> Column(Modifier.fillMaxWidth()) {
+            // One line while the turn runs, the body only when it is asked for: a tool result can
+            // be two hundred thousand characters and the step is what the person needs here.
+            var open by remember(message.id) { mutableStateOf(false) }
+            val more = ChatToolSummary.hasDetail(message.content)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (more) Modifier.clickable { open = !open } else Modifier
+                    )
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text(
-                        text = "نتيجة الأداة",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = message.content.take(1200),
-                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.TaskAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = ChatToolSummary.line(message.content),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (more) {
+                            Text(
+                                text = if (open) "أقل" else "التفاصيل",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (open) {
+                        Text(
+                            text = ChatToolSummary.detail(message.content),
+                            style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -580,6 +639,11 @@ private fun MessageRow(
             }
             if (message.content.isNotBlank()) {
                 MarkdownText(text = message.content, onSaveCode = onSaveCode)
+            }
+            // A file card appears here only when a call of this turn really wrote a file: the
+            // binding is the store's own record, not the model's sentence about it.
+            ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
+                ArtifactCard(artifact = artifact, onOpen = { onOpenArtifact(artifact) })
             }
             if (message.streaming) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -789,11 +853,38 @@ internal fun Composer(
                 selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
                 else -> null
             }
+            // No skill chosen yet: say how to choose one, in the same place the chosen one will
+            // be named, so the state and the way to change it are the same row.
+            if (line == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+                        .clickable { onSkills() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "مفيش مهارة مختارة · اضغط تختار مهارة",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             line?.let { (text, ok) ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 4.dp, top = 2.dp),
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+                        .clickable { onSkills() },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -986,6 +1077,79 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+/**
+ * A file the assistant wrote, in the turn that wrote it.
+ *
+ * The card is drawn only from a stored artifact, so it cannot appear for a file that does not
+ * exist. Tapping it asks Android to open it, and when nothing can, the app says that instead of
+ * pretending the tap worked.
+ */
+@Composable
+private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clickable { onOpen() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Outlined.Description,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = artifact.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOf(
+                        artifact.name.substringAfterLast('.', "").uppercase(),
+                        dev.musaed.app.ui.extensions.bytesText(artifact.sizeBytes),
+                        "افتحه في تطبيق متوافق"
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            // The affordance the person taps, named: the same tap the whole card takes, said in
+            // words so it is not a mystery icon.
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "فتح باستخدام",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
     }
 }
