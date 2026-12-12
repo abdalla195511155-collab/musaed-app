@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +66,8 @@ fun AddOnsScreen(
     /** Components imported from GitHub (skills, Claude plugins, connectors) live in their own
      *  library; this row is how someone who thinks of them as add-ons finds them. */
     importedCount: Int = 0,
-    onOpenImported: () -> Unit = {}
+    onOpenImported: () -> Unit = {},
+    onImportComponent: (String) -> Unit
 ) {
     val addOns by viewModel.addOns.collectAsState()
     val state by viewModel.state.collectAsState()
@@ -75,6 +77,15 @@ fun AddOnsScreen(
     var tab by remember { mutableStateOf(AddOnTab.ALL) }
     var query by remember { mutableStateOf("") }
     var showAdd by remember { mutableStateOf(false) }
+
+    LaunchedEffect(preview) {
+        val handoff = preview as? InstallPreview.ComponentImport ?: return@LaunchedEffect
+        if (showAdd) {
+            showAdd = false
+            viewModel.cancelPreview()
+            onImportComponent(handoff.source)
+        }
+    }
 
     val visible = addOns.filter { addOn ->
         val matchesTab = when (tab) {
@@ -261,7 +272,10 @@ fun AddOnsScreen(
             onPreview = viewModel::preview,
             onConfirm = viewModel::confirmInstall,
             onCancelPreview = viewModel::cancelPreview,
-            onDismiss = { showAdd = false }
+            onDismiss = {
+                viewModel.cancelPreview()
+                showAdd = false
+            }
         )
     }
 }
@@ -424,7 +438,7 @@ private fun AddAddOnDialog(
                         SourceField(source) { source = it }
                     }
 
-                    is InstallPreview.Loading -> {
+                    is InstallPreview.Loading, is InstallPreview.ComponentImport -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
@@ -437,8 +451,7 @@ private fun AddAddOnDialog(
 
                     is InstallPreview.None -> {
                         Text(
-                            "الصق ريبو بصيغة owner/repo أو لينك github.com. الريبو محتاج " +
-                                "ملف addon.json أو SKILL.md واحد على الأقل.",
+                            "الصق owner/repo أو لينك GitHub لريبو أو مجلد إضافة.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -454,7 +467,8 @@ private fun AddAddOnDialog(
             } else {
                 TextButton(
                     onClick = { onPreview(source) },
-                    enabled = source.isNotBlank() && preview !is InstallPreview.Loading
+                    enabled = source.isNotBlank() && preview !is InstallPreview.Loading &&
+                        preview !is InstallPreview.ComponentImport
                 ) { Text("معاينة") }
             }
         },

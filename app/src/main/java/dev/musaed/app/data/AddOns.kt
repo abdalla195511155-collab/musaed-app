@@ -214,6 +214,8 @@ object AddOnParser {
  */
 class AddOnInstaller(private val github: GitHubClient) {
 
+    class NoLegacyLayout : Exception("No addon.json or SKILL.md found at the repository root")
+
     suspend fun inspect(input: String): AddOn {
         val ref = github.parseRepoInput(input)
             ?: throw GitHubException("Enter a GitHub repo, e.g. owner/repo")
@@ -227,7 +229,7 @@ class AddOnInstaller(private val github: GitHubClient) {
         }
 
         if (skills.isEmpty() && manifest == null) {
-            throw GitHubException("No addon.json and no SKILL.md found in ${ref.fullName}")
+            throw NoLegacyLayout()
         }
 
         val kind = when (manifest?.type?.lowercase()) {

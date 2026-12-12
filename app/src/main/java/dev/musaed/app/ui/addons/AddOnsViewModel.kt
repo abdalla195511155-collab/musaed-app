@@ -7,6 +7,9 @@ import dev.musaed.app.data.DamageReport
 import dev.musaed.app.data.AddOnInstaller
 import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.GitHubException
+import dev.musaed.app.data.extensions.ExtensionUrl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +23,7 @@ sealed interface InstallPreview {
     data object Loading : InstallPreview
     data class Ready(val addOn: AddOn) : InstallPreview
     data class Failed(val message: String) : InstallPreview
+    data class ComponentImport(val source: String) : InstallPreview
 }
 
 class AddOnsViewModel(
@@ -46,13 +50,30 @@ class AddOnsViewModel(
     private val _preview = MutableStateFlow<InstallPreview>(InstallPreview.None)
     val preview: StateFlow<InstallPreview> = _preview.asStateFlow()
 
-    /** Reads the repo first: name, kind, version, commit and how many skills, before anything installs. */
+    private var previewJob: Job? = null
+
+    /** Keep root legacy add-ons on the old path; components use the library's permission review. */
     fun preview(source: String) {
         if (source.isBlank()) return
+        previewJob?.cancel()
+        val parsed = ExtensionUrl.parse(source)
+        if (ExtensionUrl.parsePluginSpec(source) != null ||
+            (parsed != null && (parsed.path.isNotBlank() || parsed.ref.isNotBlank()))) {
+            _preview.value = InstallPreview.ComponentImport(source)
+            return
+        }
+        if (parsed == null) {
+            _preview.value = InstallPreview.Failed("اكتب owner/repo أو لينك GitHub.")
+            return
+        }
         _preview.value = InstallPreview.Loading
-        viewModelScope.launch {
+        previewJob = viewModelScope.launch {
             _preview.value = try {
-                InstallPreview.Ready(installer.inspect(source))
+                InstallPreview.Ready(installer.inspect(parsed.fullName))
+            } catch (_: AddOnInstaller.NoLegacyLayout) {
+                InstallPreview.ComponentImport(source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (t: Throwable) {
                 InstallPreview.Failed(arabicError(t))
             }
@@ -67,6 +88,7 @@ class AddOnsViewModel(
     }
 
     fun cancelPreview() {
+        previewJob?.cancel()
         _preview.value = InstallPreview.None
     }
 
