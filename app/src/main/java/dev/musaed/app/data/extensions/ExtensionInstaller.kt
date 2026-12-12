@@ -397,6 +397,7 @@ class ExtensionInstaller(
             componentId = "${source.fullName.lowercase()}/${rootPrefix.ifBlank { "root" }}",
             license = plugin.license,
             homepage = plugin.homepage,
+            defaultEnabled = plugin.defaultEnabled,
             keywords = plugin.keywords,
             permissions = permissions,
             skills = refined,

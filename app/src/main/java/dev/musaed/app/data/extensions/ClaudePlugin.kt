@@ -18,6 +18,11 @@ data class ClaudePlugin(
     val name: String,
     /** `displayName`: what the plugin calls itself in a menu, when it says so. */
     val displayName: String = "",
+    /**
+     * `defaultEnabled`: Claude installs a plugin enabled or disabled as its manifest declares.
+     * Absent means enabled, which is Claude's default.
+     */
+    val defaultEnabled: Boolean = true,
     val version: String = "",
     val description: String = "",
     val author: String = "",
@@ -124,6 +129,8 @@ object ClaudePluginReader {
         return ClaudePlugin(
             name = name,
             displayName = obj.str("displayName").orEmpty().trim(),
+            defaultEnabled = !obj.str("defaultEnabled").orEmpty().trim()
+                .equals("false", ignoreCase = true),
             version = obj.str("version").orEmpty().trim(),
             description = obj.str("description").orEmpty().trim(),
             author = author.trim(),

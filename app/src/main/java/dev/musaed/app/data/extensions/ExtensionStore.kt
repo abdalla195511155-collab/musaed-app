@@ -207,7 +207,9 @@ class ExtensionStore(filesDir: File) {
             sourcePath = plan.source.path,
             ref = plan.source.ref,
             commit = plan.commit,
-            enabled = existing?.enabled ?: true,
+            // A reinstall keeps the user's choice; a new install follows the plugin's own
+            // defaultEnabled, so a plugin that asked to start off does not switch itself on.
+            enabled = existing?.enabled ?: plan.defaultEnabled,
             verified = TrustPolicy.isVerified(plan.source.fullName),
             endpoint = plan.endpoint,
             tools = plan.tools,

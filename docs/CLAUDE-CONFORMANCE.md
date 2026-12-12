@@ -30,7 +30,7 @@ row.
 | `userConfig` (values the user is prompted for) | Prompted at install, substituted into `${user_config.KEY}` | No config surface for an imported plugin | - | Docs, plugin manifest reference | missing |
 | `${CLAUDE_PLUGIN_ROOT}` in paths and configs | Substituted | Ignored | - | Docs, plugin manifest reference | missing |
 | `dependencies` between plugins | Installed as a dependency | Ignored for a Claude plugin (the app's own manifest format has them) | `ExtensionManifest.kt:17` | Docs, plugin manifest reference | missing |
-| `defaultEnabled` | Installs enabled or disabled as declared | Everything installs enabled | `ExtensionStore.kt:181-205` | Docs, plugin manifest reference | missing |
+| `defaultEnabled` | Installs enabled or disabled as declared | A new install follows the manifest; a reinstall keeps the user's choice; and a disabled component's skills are absent from the model's catalog, so disabled is a state and not a label | `ClaudePlugin.kt:17-32`, `InstallPlan.kt:52-62`, `ExtensionStore.kt:196-215` | Docs, plugin manifest reference | matching - `DefaultEnabledTest` |
 | Unrecognized top-level keys | Stripped, and `claude plugin validate` warns | Ignored silently (`ignoreUnknownKeys`) | `ClaudePlugin.kt:88` | Docs, plugin manifest reference | different - no warning reaches the user |
 | Path containment | A path outside the plugin root is an error | Reads are contained to the installed copy | `ExtensionStore.kt:163-171` | Docs, plugin manifest reference | matching |
 
