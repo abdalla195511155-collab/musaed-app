@@ -310,24 +310,38 @@ abstract class AppUiTest {
         tap(label)
     }
 
-    /** Settings is reached the way a person reaches it: drawer, account row, then الإعدادات. */
-    protected fun openSettings() = withManualClock {
-        tapDesc("القائمة")
-        // Same reason as drawer(): the account row is composed while the sheet is still sliding
-        // in, and a click on a row that is not where the tree says it is gets swallowed, leaving
-        // the app on the chat with no account sheet and no settings screen to find.
-        compose.mainClock.advanceTimeBy(600)
-        tap("على الجهاز")
-        tap("الإعدادات")
+    /**
+     * Settings is reached the way a person reaches it: drawer, account row, then the settings row.
+     *
+     * The manual clock covers the taps only. The account row opens a ModalBottomSheet, and a sheet
+     * composes its rows from its enter animation: with the clock frozen and nothing advancing it,
+     * the sheet's own text never exists, so the tap after it waits out the whole timeout on a
+     * screen that is not there. Each step advances the animation it just started, and the wait at
+     * the end runs with the clock back on.
+     */
+    protected fun openSettings() {
+        withManualClock {
+            tapDesc("القائمة")
+            // Same reason as drawer(): the account row is composed while the sheet is still
+            // sliding in, and a click on a row that is not where the tree says it is gets
+            // swallowed, leaving the app on the chat with no account sheet.
+            compose.mainClock.advanceTimeBy(600)
+            tap("على الجهاز")
+            compose.mainClock.advanceTimeBy(1_000)
+            tap("الإعدادات")
+        }
         waitForText("المفاتيح والموديل")
     }
 
-    protected fun openConnectorsFromSettings() = withManualClock {
-        tapDesc("القائمة")
-        compose.mainClock.advanceTimeBy(600)
-        tap("على الجهاز")
-        tap("الإعدادات")
-        tap("الكونكتورز")
+    protected fun openConnectorsFromSettings() {
+        withManualClock {
+            tapDesc("القائمة")
+            compose.mainClock.advanceTimeBy(600)
+            tap("على الجهاز")
+            compose.mainClock.advanceTimeBy(1_000)
+            tap("الإعدادات")
+            tap("الكونكتورز")
+        }
         waitForText("ضيف كونكتور")
     }
 }
