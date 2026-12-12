@@ -116,7 +116,7 @@ fi
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   "${SELECTION[@]}"
   "${LIVE_ARGS[@]}"
-  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000
+  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=${TEST_TIMEOUT_MSEC:-300000}
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
 

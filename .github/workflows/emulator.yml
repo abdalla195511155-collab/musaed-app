@@ -71,6 +71,11 @@ jobs:
       # The run's own token lifts the app's GitHub rate limit from 60 requests an hour per IP
       # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it.
       MUSAED_GITHUB_TOKEN: ${{ github.event.inputs.live_test == 'true' && secrets.GITHUB_TOKEN || '' }}
+      # The per-test ceiling the runner enforces. One run_python call is allowed five minutes by
+      # the app's own tool schema, so a live turn that reads a statement can legitimately outlast
+      # the five minute default: the run that hit it had the app still in RunningTool at 256
+      # seconds. Ordinary runs keep the default; a live run gets fifteen minutes.
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '900000' || '300000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
