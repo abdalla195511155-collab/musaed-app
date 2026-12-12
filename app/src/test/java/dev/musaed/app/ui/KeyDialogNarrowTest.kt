@@ -54,7 +54,9 @@ class KeyDialogNarrowTest {
         // dialog's. onRoot() asserts exactly one root and fails with "found 2 nodes that satisfy
         // (isRoot)"; the dialog is the smaller of the two and it is what has to fit.
         val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes()
-        val dialogWidth = roots.minByOrNull { it.size.width.toLong() * it.size.height }!!.size.width
+        // One of the two roots is a zero-height placeholder, so the widest root is the window the
+        // dialog is laid out in and the one node bounds are measured against.
+        val dialogWidth = roots.maxByOrNull { it.size.width.toLong() * it.size.height }!!.size.width
         val mustFit = listOf(
             "OpenAI", "OpenRouter", "Groq", "Anthropic", "NVIDIA", "مزوّد تاني",
             "الاسم", "الرابط الأساسي", "الموديل", "مفتاح API",

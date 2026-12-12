@@ -168,15 +168,19 @@ class PythonToolLoopTest {
             "and it saw the file it now has",
             bodies[1].contains("reconciliation.xlsx")
         )
-        // One request, and the message says how many there were when it is not one: ".single()"
-        // on a list of two only says "List has more than one element", which names neither the
-        // count nor the code that was run.
+        // The model's code runs first. A second request is the app's own read-back of the workbook
+        // it wrote - the check that counts numbers stored as text - and nothing else may run.
         assertEquals(
-            "the loop has to run the model's code once: ${python.requests.map { it.code }}",
-            1,
-            python.requests.size
+            "the model's code has to be what runs first: ${python.requests.map { it.code }}",
+            "import openpyxl\nprint('rows 314')",
+            python.requests.first().code
         )
-        assertEquals("import openpyxl\nprint('rows 314')", python.requests.first().code)
+        val extra = python.requests.drop(1)
+        assertTrue(
+            "only the app's own workbook read-back may run after the model's code, got " +
+                extra.map { it.code.take(60) }.toString(),
+            extra.all { it.code.contains("glob.glob('outputs/*.xlsx')") }
+        )
 
         val step = chat.progress.value.steps.single { it.source == StepSource.TOOL }
         assertTrue("the panel names the step: ${step.title}", step.title.contains("بايثون"))
