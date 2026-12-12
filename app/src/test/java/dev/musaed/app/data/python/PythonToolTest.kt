@@ -10,12 +10,16 @@ import dev.musaed.app.data.McpTool
 import dev.musaed.app.data.ToolBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -79,6 +83,51 @@ class PythonToolTest {
             runner = runner,
             root = File(dir, "python")
         )
+
+    private suspend fun runOffThread(
+        arguments: String,
+        runner: CodeRunner
+    ): dev.musaed.app.data.McpToolResult =
+        PythonTool.runOffThread(
+            files = records,
+            artifacts = artifacts,
+            conversationId = "conv-1",
+            argumentsJson = arguments,
+            runner = runner,
+            root = File(dir, "python")
+        )
+
+    /**
+     * The script must not run on the thread that asked for it. The turn asks from the main thread,
+     * a script may hold the interpreter for five minutes, and a main thread waiting on an
+     * interpreter delivers no taps: the card the turn is asking about cannot be answered and the
+     * app looks stuck while it is only waiting. This is the shape that caught a live turn sitting
+     * in RunningTool for ten minutes with nothing happening.
+     */
+    @Test
+    fun the_script_runs_off_the_thread_that_asked_for_it() {
+        val caller = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        try {
+            var askedOn = ""
+            var ranOn = ""
+            val runner = FakeRunner(CodeOutcome(stdout = "ok")) {
+                ranOn = Thread.currentThread().name
+            }
+            runBlocking {
+                withContext(caller) {
+                    askedOn = Thread.currentThread().name
+                    runOffThread("""{"code":"print(1)"}""", runner)
+                }
+            }
+            assertNotEquals(
+                "the script ran on the thread that asked for it, so a turn that asks blocks the app",
+                askedOn,
+                ranOn
+            )
+        } finally {
+            caller.close()
+        }
+    }
 
     @Test
     fun `the conversation's files are mounted by name and what the script writes becomes a file`() {
