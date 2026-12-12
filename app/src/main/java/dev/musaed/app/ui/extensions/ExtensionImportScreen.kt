@@ -59,6 +59,7 @@ import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TrustPolicy
+import dev.musaed.app.data.extensions.notImportedLines
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -429,6 +430,15 @@ fun ReviewContent(
                         )
                     }
                     InfoLine("الأذونات", plan.permissions.size.toString())
+                    // Said before the install, not after it: these files are read and kept, but
+                    // they do not run here, and a review that stayed quiet would promise them.
+                    for (line in plan.notImportedLines()) {
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             if (plan.skills.isNotEmpty()) {

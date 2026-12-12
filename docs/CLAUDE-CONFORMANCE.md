@@ -72,7 +72,7 @@ row.
 | Behaviour | Claude | Musaed | Our code | Reference | Status |
 | --- | --- | --- | --- | --- | --- |
 | `commands/*.md` become slash commands | Yes | Not imported at all, and the review screen does not say so | `ExtensionInstaller.kt:340-350` | `product-management/commands/brainstorm.md` | missing |
-| Commands merged into skills | A command file is a skill with a body | Not applicable | - | Docs, skills | missing |
+| Commands merged into skills | A command file is a skill with a body | Not imported at all: the review says, before the install, how many commands, agents and hooks the plugin ships and that they are not imported | `ExtensionInstaller.kt:375-400`, `InstallPlan.kt:66-105`, `ExtensionImportScreen.kt:430-440` | `product-management/commands/brainstorm.md` | different - the review is honest about it; making a command run is still open |
 | `agents/*.md` are subagents | Yes | Not imported | `ExtensionInstaller.kt:340-350` | `partner-built/brand-voice/agents/` | missing |
 | `hooks/hooks.json` runs at lifecycle points | Yes | Not imported, and not supported on purpose: there are no hook points, and a hook is code execution | - | Docs, plugins overview | missing - deliberate |
 | `lspServers`, `outputStyles`, `experimental.themes` | Loaded | Not imported | - | Docs, plugin manifest reference | missing |
