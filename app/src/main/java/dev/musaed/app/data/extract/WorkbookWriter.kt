@@ -83,7 +83,10 @@ internal object WorkbookWriter {
      * have to declare it: every non-empty value has to fit, or the column stays text.
      */
     fun inferKind(values: List<String>, header: String = ""): Kind {
-        val present = values.map { it.trim() }.filter { it.isNotEmpty() }
+        // A derived figure is a formula, not data: it must not decide the column's type. Judging a
+        // summary column on "=SUM(B5:B7)" turned the whole column text, so the amounts beside it were
+        // stored as strings and the workbook check failed.
+        val present = values.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("=") }
         if (present.isEmpty()) return Kind.TEXT
         if (present.all { DATE_TEXT.matches(it) }) return Kind.DATE
         if (!present.all { MONEY_TEXT.matches(it) }) return Kind.TEXT

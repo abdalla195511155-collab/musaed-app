@@ -217,6 +217,23 @@ class WorkbookWriterTest {
     }
 
     @Test
+    fun `a summary column of amounts beside its formulas is money, not text`() {
+        // The exact column B of the reconciliation summary the app writes: ten amounts and ten
+        // formulas. Judged with the formulas in, nothing matched and every amount was stored as text.
+        val column = listOf(
+            "900000.00", "598362.81", "-854421.83", "=SUM(B5:B7)", "643940.98",
+            "=ROUND(B8-B9,2)", "0", "0", "=B9+B11-B12", "900000.00",
+            "=SUM('دفتر الأستاذ'!H2:H250)", "=-SUM('دفتر الأستاذ'!I2:I250)",
+            "=SUM(B16:B18)", "=ROUND(B5-B16,2)", "='المطابقة اليومية'!I62",
+            "=B19+B22+B23", "=ROUND(B13-B24,2)", "65", "351", "249"
+        )
+        assertEquals(WorkbookWriter.Kind.MONEY, WorkbookWriter.inferKind(column))
+        // A column of nothing but formulas has no data to type: it stays text, and the formulas still
+        // go in as formulas.
+        assertEquals(WorkbookWriter.Kind.TEXT, WorkbookWriter.inferKind(listOf("=A1", "=A2")))
+    }
+
+    @Test
     fun `every part is well-formed XML, so a real spreadsheet app can open the file`() {
         // The app's own reader is forgiving: it walks the parts it needs and ignores the rest.
         // Excel, LibreOffice and anything else that opens the file are not, so every part has to
