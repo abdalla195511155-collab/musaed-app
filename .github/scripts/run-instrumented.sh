@@ -142,12 +142,18 @@ fi
 # Pictures of what the tests saw, when this shard ran the tour, and whatever the live turn wrote.
 # Say what came back: a pull that quietly failed left a failed tour and a failed live run with no
 # picture at all, and a picture is worth most exactly then.
+# On API 30 the shell cannot read another app's external files directory ("Permission denied"),
+# so the files are streamed out as the app's own uid with run-as and untarred here. That is the
+# only path that works for both the tour's pictures and the live turn's workbook.
+adb exec-out run-as dev.musaed.app tar -cf - \
+  -C /storage/emulated/0/Android/data/dev.musaed.app/files screenshots exports \
+  > device-files.tar 2>/dev/null || true
+tar -xf device-files.tar 2>/dev/null || true
 for dir in screenshots exports; do
-  adb pull "/sdcard/Android/data/dev.musaed.app/files/$dir" "./$dir" 2>&1 | tail -2 || true
   echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
 done
 # Whatever the test framework itself photographed, on a failed test.
 adb pull /sdcard/Android/media/dev.musaed.app/additional_test_output ./additional_test_output 2>&1 | tail -2 || true
-echo "additional_test_output: $(find ./additional_test_output -type f 2>/dev/null | wc -l) file(s)"
+echo "additional_test_output: $(find ./additional_test_output 2>/dev/null | wc -l) file(s)"
 
 exit "$STATUS"
