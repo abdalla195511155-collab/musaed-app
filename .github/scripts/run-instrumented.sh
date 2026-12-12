@@ -134,8 +134,12 @@ if [ "$STATUS" -ne 0 ] && grep -qE "429 Too Many Requests|Could not GET" "$LOG";
   echo "::error::The suite failed while downloading dependencies, not in a test."
 fi
 
-# Pictures of what the tests saw, when this shard ran the tour.
-adb pull /sdcard/Android/data/dev.musaed.app/files/screenshots ./screenshots || true
-adb pull /sdcard/Android/data/dev.musaed.app/files/exports ./exports || true
+# Pictures of what the tests saw, when this shard ran the tour, and whatever the live turn wrote.
+# Say what came back: a pull that quietly failed left a failed tour and a failed live run with no
+# picture at all, and a picture is worth most exactly then.
+for dir in screenshots exports; do
+  adb pull "/sdcard/Android/data/dev.musaed.app/files/$dir" "./$dir" 2>&1 | tail -2 || true
+  echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
+done
 
 exit "$STATUS"
