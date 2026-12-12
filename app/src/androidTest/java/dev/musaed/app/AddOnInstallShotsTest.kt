@@ -49,10 +49,10 @@ class AddOnInstallShotsTest : AppUiTest() {
         step("library open after ${since(started)}s")
 
         val scanFrom = System.currentTimeMillis()
-        // The library screen carries this label and so does the drawer row that opens the same
-        // screen, so the first match can be the one underneath and the tap does nothing. Take the
-        // last match, and let the import screen itself decide whether it worked.
-        tapLast("استيراد من GitHub")
+        // The library screen's own import button, not the drawer row with the same words: a closed
+        // drawer keeps its content composed, so the last match is the offscreen row and clicking
+        // it does nothing. The screen's button comes first in the tree. The wait below decides.
+        tap("استيراد من GitHub")
         awaitTrue(20_000) { hasText("الصق لينك ريبو GitHub") }
         awaitTrue(15_000) { fieldCount() > 0 }
         typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
