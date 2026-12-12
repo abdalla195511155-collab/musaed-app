@@ -77,12 +77,23 @@ echo "animation scales: $(adb shell settings get global window_animation_scale |
 # package is actually gone is the difference between a gate and a coin toss.
 remove_package() {
   local package="$1"
-  for attempt in $(seq 1 30); do
+  local listing
+  for attempt in $(seq 1 40); do
     adb wait-for-device >/dev/null 2>&1 || true
-    if ! adb shell pm list packages 2>/dev/null | tr -d '\r' | grep -qx "package:$package"; then
-      [ "$attempt" -gt 1 ] && echo "$package is gone after $attempt attempts"
+    listing="$(adb shell pm list packages 2>/dev/null | tr -d '\r')"
+    # An offline device answers nothing, and an empty answer is not an empty device: the first
+    # version of this took "no match" for "not installed", the package stayed, and the run died at
+    # the install with INSTALL_FAILED_UPDATE_INCOMPATIBLE again. Wait for a real listing.
+    if [ -z "$listing" ]; then
+      echo "the device is not answering package manager yet (attempt $attempt)"
+      sleep 3
+      continue
+    fi
+    if ! printf '%s\n' "$listing" | grep -qx "package:$package"; then
+      echo "$package is not installed (attempt $attempt)"
       return 0
     fi
+    adb shell pm uninstall --user 0 "$package" >/dev/null 2>&1 || true
     adb uninstall "$package" >/dev/null 2>&1 || true
     sleep 2
   done
