@@ -52,6 +52,15 @@ class DefaultEnabledTest {
             name = plugin.name,
             displayName = plugin.displayName,
             defaultEnabled = plugin.defaultEnabled,
+            files = listOf(
+                dev.musaed.app.data.extensions.PlannedFile(
+                    path = "${plugin.name}/.claude-plugin/plugin.json",
+                    bytes = manifest.toByteArray().size.toLong(),
+                    sha256 = "0".repeat(64),
+                    text = manifest,
+                    role = "manifest"
+                )
+            ),
             skills = listOf(
                 PluginSkill(
                     name = "$name-skill",
