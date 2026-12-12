@@ -609,10 +609,7 @@ internal fun KeyEditorDialog(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                FlowRow(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
+                FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "البروتوكول:",
                         style = MaterialTheme.typography.labelSmall,
