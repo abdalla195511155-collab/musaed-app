@@ -18,8 +18,11 @@ android {
         // GITHUB_RUN_NUMBER is set by Actions and only ever increases for the repo; a local build
         // falls back to the last released number.
         val ciBuild = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
-        versionCode = ciBuild?.let { 10_000 + it } ?: 48
-        versionName = ciBuild?.let { "1.48.$it" } ?: "1.48.0"
+        // The build number is what he reads in Settings, so it has to only ever go up. The first
+        // repository's runs reached 10257; this offset keeps every build from here above that and
+        // leaves room for a hundred thousand more.
+        versionCode = ciBuild?.let { 30_000 + it } ?: 30_000
+        versionName = ciBuild?.let { "1.49.$it" } ?: "1.49.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }

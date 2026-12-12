@@ -43,7 +43,7 @@ class StatementTableTest {
             0,
             table.chainBreaks
         )
-        assertEquals("562000010006080234961", table.account)
+        assertEquals("0000000000000000", table.account)
         assertEquals("2026-09-01", table.periodFrom)
         assertEquals("2026-09-30", table.periodTo)
     }
@@ -52,8 +52,9 @@ class StatementTableTest {
     fun `the balances and the period totals match what the statement itself prints`() {
         val table = realStatement()
 
-        assertEquals(11905.05, table.closingBalance!!, 0.005)
-        assertEquals(192131.83, table.openingBalance!!, 0.005)
+        // The fixture statement's own figures, from the generator that writes it.
+        assertEquals(615612.42, table.closingBalance!!, 0.005)
+        assertEquals(862145.98, table.openingBalance!!, 0.005)
         assertEquals(3197912.80, table.inTotal, 0.005)
         assertEquals(3378139.58, table.outTotal, 0.005)
         // Opening plus everything that moved has to land on the closing balance.

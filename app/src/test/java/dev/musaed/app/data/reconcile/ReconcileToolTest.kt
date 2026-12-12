@@ -33,12 +33,12 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("statement: 600 rows rebuilt from 63 page(s)"))
         assertTrue(text, text.contains("running balance closes on every row"))
         assertTrue(text, text.contains("ledger: 314 posting(s)"))
-        assertTrue(text, text.contains("matched: 267 pair(s)"))
-        assertTrue(text, text.contains("only on the statement: 333 row(s)"))
-        assertTrue(text, text.contains("only on the ledger: 47 row(s)"))
-        assertTrue(text, text.contains("opening 192131.83, closing 11905.05"))
-        assertTrue(text, text.contains("opening 316359.99, closing 11905.43"))
-        assertTrue(text, text.contains("closing difference: 11905.05 - 11905.43 = -0.38"))
+        assertTrue(text, text.contains("matched: 273 pair(s)"))
+        assertTrue(text, text.contains("only on the statement: 327 row(s)"))
+        assertTrue(text, text.contains("only on the ledger: 41 row(s)"))
+        assertTrue(text, text.contains("opening 862145.98, closing 615612.42"))
+        assertTrue(text, text.contains("opening 900000.00, closing 846394.80"))
+        assertTrue(text, text.contains("closing difference: 615612.42 - 846394.80 = -230782.38"))
     }
 
     @Test
@@ -55,7 +55,7 @@ class ReconcileToolTest {
         assertTrue(text, text.contains("@ الأستاذ: gl-september-2026.xlsx"))
         assertTrue(text, text.contains("==كشف الحساب: 600 حركة"))
         assertTrue(text, text.contains("==دفتر الأستاذ: 314 قيد"))
-        assertTrue(text, text.contains("==المطابقة: 267 زوج مطابق"))
+        assertTrue(text, text.contains("==المطابقة: 273 زوج مطابق"))
         assertTrue(text, text.contains("## دفتر الأستاذ"))
         assertTrue(text, text.contains("bank_date,bank_description,bank_amount,ledger_date"))
         assertTrue(text, text.contains("## كشف البنك"))

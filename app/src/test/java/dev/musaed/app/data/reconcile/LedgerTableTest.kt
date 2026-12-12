@@ -39,21 +39,24 @@ class LedgerTableTest {
         assertEquals(314, ledger.rows.size)
         assertEquals(0, ledger.problems.size)
         val layout = ledger.layout!!
-        assertEquals("C", layout.letter(layout.dateColumn))
-        assertEquals("K", layout.letter(layout.descriptionColumn))
-        assertEquals("T", layout.letter(layout.debitColumn))
-        assertEquals("U", layout.letter(layout.creditColumn))
-        assertEquals(1, layout.openingSheetRow)
-        assertEquals(316359.99, ledger.opening!!, 0.005)
+        // The fixture's columns: Account, Date, Journal, Description, Debit, Credit.
+        assertEquals("B", layout.letter(layout.dateColumn))
+        assertEquals("D", layout.letter(layout.descriptionColumn))
+        assertEquals("E", layout.letter(layout.debitColumn))
+        assertEquals("F", layout.letter(layout.creditColumn))
+        assertEquals(2, layout.openingSheetRow)
+        assertEquals(900000.00, ledger.opening!!, 0.005)
     }
 
     @Test
     fun `the ledger's own totals land on its closing balance`() {
         val ledger = realLedger()
 
-        assertEquals(3202412.80, ledger.inTotal, 0.005)
-        assertEquals(3506867.36, ledger.outTotal, 0.005)
-        assertEquals(11905.43, ledger.closing!!, 0.005)
+        // The fixture's own totals: 1,224,971.29 of debits including the 900,000 opening row and
+        // 378,576.49 of credits, so 324,971.29 in against 378,576.49 out.
+        assertEquals(324971.29, ledger.inTotal, 0.005)
+        assertEquals(378576.49, ledger.outTotal, 0.005)
+        assertEquals(846394.80, ledger.closing!!, 0.005)
         assertEquals(ledger.closing!!, ledger.opening!! + ledger.net, 0.005)
     }
 
