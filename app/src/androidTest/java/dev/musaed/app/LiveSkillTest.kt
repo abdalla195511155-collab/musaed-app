@@ -226,18 +226,26 @@ abstract class LiveSkillTest : AppUiTest() {
      * and the whole thing is tried again before anything is called a failure.
      */
     private fun reachTheChat() {
-        repeat(4) { attempt ->
+        repeat(5) { attempt ->
             if (hasText(CHAT_PROMPT)) return
             step("reaching the chat: attempt ${attempt + 1}")
-            if (!hasText("بحث في المحادثات")) {
-                openDrawer()
+            if (attempt < 2) {
+                // The install leaves the review screen on top of the import screen, so the first
+                // back lands on the import screen and the second on the chat. Pressing back on the
+                // chat itself would leave the app, which is why the check comes first.
+                back()
+            } else {
+                // The drawer has two rows carrying this label - the navigation row and one under
+                // "الأخيرة" - and the last of the two is not the one that navigates: the tap did
+                // nothing on every attempt of the first two runs. Take the first exact match.
+                if (!hasText("بحث في المحادثات")) openDrawer()
                 if (manualClock) compose.mainClock.advanceTimeBy(800)
                 compose.waitForIdle()
+                runCatching { tapExact("محادثة جديدة") }
             }
-            tapLast("محادثة جديدة")
-            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            if (manualClock) compose.mainClock.advanceTimeBy(900)
             compose.waitForIdle()
-            runCatching { awaitTrue(15_000) { hasText(CHAT_PROMPT) } }
+            runCatching { awaitTrue(10_000) { hasText(CHAT_PROMPT) } }
         }
         if (!hasText(CHAT_PROMPT)) {
             shoot("no-chat")
