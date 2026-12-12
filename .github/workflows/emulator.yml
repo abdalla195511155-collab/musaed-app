@@ -307,6 +307,36 @@ jobs:
           done
           exit "$failed"
 
+      # The workbook has to be right about the two documents, not only shaped like the reference.
+      # The figures below are worked out here, outside the app, from the same statement exports and
+      # ledger it was given: the statement's closing balance, the ledger's opening and closing, and
+      # therefore the difference the reconciliation exists to explain.
+      - name: Check the reconciliation's figures against the documents
+        if: always()
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          case "${TEST_CLASS:-}" in
+            ""|*LiveReconciliationTest*) ;;
+            *) echo "not a reconciliation run: no figures to check"; exit 0 ;;
+          esac
+          books=(exports/*.xlsx)
+          if [ ${#books[@]} -eq 0 ]; then
+            echo "no workbook to check"
+            exit 0
+          fi
+          sudo apt-get update -qq >/dev/null 2>&1 || true
+          sudo apt-get install -y -qq poppler-utils >/dev/null 2>&1 || true
+          python3 -m pip install --quiet openpyxl
+          failed=0
+          for b in "${books[@]}"; do
+            python3 .github/scripts/expected-reconciliation-figures.py \
+              app/src/androidTest/assets --check "$b" | tee -a "$GITHUB_STEP_SUMMARY"
+            status=${PIPESTATUS[0]}
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          exit "$failed"
+
       # Each skill's own output, held to the contract that skill states for itself: the sections and
       # tables it says it produces, and the figures, against expectations computed here from the
       # fixture documents rather than taken from the app.
