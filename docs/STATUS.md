@@ -37,6 +37,9 @@ describes names the pull request instead of its own squash commit, which does no
 | A skill is chosen by what it does: the catalog names each skill's file, the model reads it, and a name in the message no longer drags the body in | `74592b6` | run `48942639002`, 532 tests, `SkillChoiceByDescriptionTest`, proved on finance and product-management |
 | A skill a plugin hid with `user-invocable: false` leaves the `/` menu and stays in the model's catalog | `9305f02` | run `48944777605`, 535 tests, `UserInvocableTest`, proved on zoom-plugin, apollo and finance |
 | A plugin's `~~category` is answered with what the user has set up, and says plainly when nothing is | `66fe919` | run `48947758669`, 540 tests, `ConnectorPlaceholderTest`, proved on finance and product-management |
+| A skill's relative links resolve where the file sits, and a link that leaves the component is marked, not followed | `e5f1478` | run `48948862747` attempt 3 on the pull request: `testDebugUnitTest` BUILD SUCCESSFUL in 2m 26s, red only at the artifact upload (quota); `RelativeLinkTest`, proved on finance and product-management |
+| A skill's front matter is read as YAML: folded and literal blocks, quoted values, lists, nested keys, and the body's first line when no description is declared | `6dd6197` | run `48949874739` attempt 2: `testDebugUnitTest` BUILD SUCCESSFUL in 4m 18s, red only at the artifact upload (quota); `FrontMatterTest`, proved on brand-voice, zoom-plugin and apollo |
+| A skill's name is qualified by its component when two plugins share it | `99e094c` | run `48949878412` attempt 2: `testDebugUnitTest` BUILD SUCCESSFUL in 4m 11s, red only at the artifact upload (quota); `SkillNamespaceTest`, proved with two components shipping `reconciliation` |
 
 ## The two numbers this merge was asked for
 
