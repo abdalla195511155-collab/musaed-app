@@ -44,8 +44,11 @@ class ReconcileToolTest {
                 0.005
             )
         }
-        // the last cumulative figure is the difference the summary reports
-        assertEquals(-230782.38, running, 0.005)
+        // The running total ends on the activity difference, not on the closing difference: it
+        // adds up what moved on each side, so the opening balances are not in it. The two together
+        // are the closing difference the summary reports: -37,854.02 - 192,928.36 = -230,782.38.
+        assertEquals(-192928.36, running, 0.005)
+        assertEquals(-230782.38, running + (-37854.02), 0.005)
     }
 
     @Test
