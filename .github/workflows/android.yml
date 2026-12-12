@@ -16,10 +16,14 @@ on:
         default: 'false'
 
 concurrency:
-  # Superseding an older build of the same ref is right for the fast gate: it is cheap and
-  # only the newest commit matters. The emulator lives in its own workflow so it is never cut.
+  # Superseding an older build of the same ref is right for a pull request: it is cheap and only
+  # the newest commit matters. It is wrong for a push to main. With more than one agent merging,
+  # every push cancelled the previous commit's run, so almost no commit on main ever got a
+  # verdict and "green on this exact sha" could not be claimed for any of them. On main a run now
+  # finishes even when a newer commit arrives: a slightly late verdict on a superseded commit is
+  # worth more than a wall of cancelled ones. The emulator lives in its own workflow, same rule.
   group: fast-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Fast gate: JVM unit tests and a debug APK in about two minutes, so a red build says why
