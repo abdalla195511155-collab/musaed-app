@@ -33,6 +33,13 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // An unsigned APK cannot be installed at all, so a release that is only meant to be
+            // put on a phone tonight is signed with the debug key, and only when the build asks
+            // for it: -PdebugSign. An ordinary release build is untouched, and a real signing key
+            // is still the only thing that ships to a store.
+            if (providers.gradleProperty("debugSign").isPresent) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 

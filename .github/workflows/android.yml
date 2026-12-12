@@ -152,8 +152,11 @@ jobs:
         with:
           cache-read-only: false
 
+      # Debug-signed on purpose: an unsigned APK cannot be installed, and this build exists to be
+      # put on a phone. -Parm64Only keeps the emulator's ABI out, so it is the size a phone
+      # actually downloads.
       - name: Build the arm64-only release APK
-        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only --no-daemon --stacktrace
+        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only -PdebugSign --no-daemon --stacktrace
 
       - name: Measure it
         run: |
@@ -168,6 +171,16 @@ jobs:
           echo "| $(basename "$apk") | $(stat -c%s "$apk") | $(awk -v b="$(stat -c%s "$apk")" 'BEGIN{printf "%.1f", b/1048576}') |" >> "$GITHUB_STEP_SUMMARY"
           echo "--- native and python payload ---"
           unzip -l "$apk" | awk '{print $1, $4}' | grep -E "lib/|chaquopy|assets/chaquopy" | sort -rn | head -20 || true
+
+      - name: Check it is signed
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          if [[ "$apk" == *unsigned* ]]; then
+            echo "the release APK came out unsigned, so it cannot be installed"; exit 1
+          fi
+          signer=$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner 2>/dev/null | sort | tail -1)
+          "$signer" verify --print-certs "$apk"
 
       - name: Upload it
         uses: actions/upload-artifact@v4
