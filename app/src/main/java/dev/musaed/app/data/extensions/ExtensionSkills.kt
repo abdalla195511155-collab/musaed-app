@@ -76,7 +76,7 @@ class ExtensionSkills(
         }
         if (entries.isEmpty()) return ""
         fun render(description: (String) -> String): String = entries.joinToString("\n") {
-            "- ${it[0]}: ${description(it[1])} (read ${it[2]})"
+            "- ${it[0]}: ${description(it[1])} (${it[2]})"
         }
         val full = render { it }
         if (full.length <= maxChars) return full
