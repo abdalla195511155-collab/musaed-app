@@ -24,7 +24,8 @@ class ExtensionSkills(
      * plugin's own instructions is rewritten and nothing is claimed on its behalf.
      */
     private fun withConnectors(record: InstallRecord, text: String): String {
-        if (!text.contains("~~")) return text
+        val withRoot = substitutePluginRoot(record, text)
+        if (!withRoot.contains("~~")) return withRoot
         // The installed copy keeps the component's own folder in the path, and older installs did
         // not, so both layouts are tried before the note is dropped.
         val doc = listOf(
@@ -35,11 +36,22 @@ class ExtensionSkills(
             .filter { it.isNotBlank() }
             .firstNotNullOfOrNull { readFile(record, it) }
         val footer = ConnectorPlaceholders.footer(
-            text = text,
+            text = withRoot,
             connectorsDoc = doc,
             connected = connected().map { it.trim().lowercase() }.toSet()
-        ) ?: return text
-        return text.trimEnd() + "\n\n" + footer + "\n"
+        ) ?: return withRoot
+        return withRoot.trimEnd() + "\n\n" + footer + "\n"
+    }
+
+    /**
+     * `${CLAUDE_PLUGIN_ROOT}` is where the plugin is installed, and a file that says it means the
+     * real place. Musaed handed the placeholder to the model as written, so a path built from it
+     * pointed nowhere. The installed component's own folder is what it stands for here.
+     */
+    private fun substitutePluginRoot(record: InstallRecord, text: String): String {
+        if (!text.contains(CLAUDE_PLUGIN_ROOT)) return text
+        val root = record.name.trim('/').ifBlank { record.sourcePath.trim('/') }
+        return text.replace(CLAUDE_PLUGIN_ROOT, root)
     }
 
     /**
@@ -211,3 +223,6 @@ data class SkillPolicy(
     val model: String = "",
     val allowedTools: List<String> = emptyList()
 )
+
+/** The placeholder a plugin's own files use for the place it is installed. */
+const val CLAUDE_PLUGIN_ROOT = "\${CLAUDE_PLUGIN_ROOT}"
