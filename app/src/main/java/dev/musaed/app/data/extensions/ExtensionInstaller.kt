@@ -60,6 +60,13 @@ class ExtensionInstaller(
             val choices = ClaudePluginReader.catalog(files, catalog)
             val wanted = choices.firstOrNull { it.name.equals(spec.plugin, ignoreCase = true) }
                 ?: choices.firstOrNull { it.shownName.equals(spec.plugin, ignoreCase = true) }
+            // Its files are in another repository at a pinned sha. That is a source, not a
+            // refusal: read it there, at exactly that commit, and plan from it.
+            if (wanted != null && wanted.elsewhereUrl.isNotBlank()) {
+                val follow = followSource(wanted)
+                if (follow != null) return analyse(follow)
+            }
+
             val refusal = when {
                 wanted == null -> Refusal(
                     title = "مفيش بلجن اسمه \"${spec.plugin}\" في الريبو ده",
@@ -70,10 +77,10 @@ class ExtensionInstaller(
                     },
                     alternative = "الصق لينك الريبو وهتلاقي القائمة، أو اكتب الاسم زي ما هو في الكتالوج."
                 )
-                wanted.elsewhere.isNotBlank() -> Refusal(
-                    title = "بلجن ${spec.plugin} ملفاته في ريبو تاني",
-                    reason = "الكتالوج بيشير لـ ${wanted.elsewhere}، ومفيش فولدر ليه في الريبو ده.",
-                    alternative = "هات لينك الريبو اللي فيه ملفاته، أو استورد بلجن تاني من نفس الكتالوج."
+                wanted.elsewhereUrl.isNotBlank() -> Refusal(
+                    title = "مش عارف أوصل لبلجن ${spec.plugin}",
+                    reason = "الكتالوج بيشير لـ ${wanted.elsewhere}، واللينك ده مش ريبو GitHub ينفع نقراه.",
+                    alternative = "هات لينك الريبو اللي فيه ملفاته بنفسك."
                 )
                 else -> null
             }
@@ -632,6 +639,26 @@ class ExtensionInstaller(
         }
         if (plan.files.size > 20) risks += "عدد الملفات كبير (${plan.files.size} ملف)."
         if (plan.totalBytes > 1_000_000) risks += "الحجم الإجمالي أكبر من 1 م.ب."
+    }
+
+    /**
+     * The link for a plugin whose files live in another repository at a pinned sha.
+     *
+     * Claude reads those at exactly the sha the catalog pins, so the sha goes in the ref position
+     * and the subdirectory after it. Null when the catalog's url is not a repository we can read.
+     */
+    private fun followSource(choice: PluginChoice): String? {
+        val url = choice.elsewhereUrl.trim()
+        if (url.isEmpty()) return null
+        val repo = ExtensionUrl.parse(url) ?: return null
+        val ref = choice.elsewhereSha.ifBlank { repo.ref }
+        if (ref.isBlank()) return null
+        val path = listOf(choice.elsewherePath, repo.path)
+            .map { it.trim('/') }
+            .filter { it.isNotBlank() }
+            .joinToString("/")
+        val base = "https://github.com/${repo.fullName}/tree/$ref"
+        return if (path.isBlank()) base else "$base/$path"
     }
 
     /**

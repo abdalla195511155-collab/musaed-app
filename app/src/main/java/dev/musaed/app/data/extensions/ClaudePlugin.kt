@@ -127,7 +127,9 @@ data class MarketplaceEntry(
     val displayName: String = "",
     val description: String = "",
     val path: String = "",
-    val elsewhere: String = ""
+    val url: String = "",
+    val elsewherePath: String = "",
+    val sha: String = ""
 )
 
 /** One plugin a repository holds, as the picker shows it before anything is fetched. */
@@ -143,11 +145,18 @@ data class PluginChoice(
     val description: String = "",
     /**
      * Where the plugin really lives, when the catalog points at another repository at a pinned
-     * sha. Empty means its files are in this repository.
+     * sha. Empty url means its files are in this repository.
      */
-    val elsewhere: String = ""
+    val elsewhereUrl: String = "",
+    val elsewherePath: String = "",
+    val elsewhereSha: String = ""
 ) {
-    val installable: Boolean get() = elsewhere.isBlank() && skills > 0 && !hasScripts
+    /** True when its files are in another repository. */
+    val elsewhere: String
+        get() = if (elsewhereUrl.isBlank()) "" else
+            listOf(elsewhereUrl, elsewherePath, elsewhereSha).filter { it.isNotBlank() }.joinToString(" ")
+
+    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0 && !hasScripts
     val shownName: String get() = displayName.ifBlank { name }
 }
 
@@ -487,11 +496,14 @@ object ClaudePluginReader {
                 displayName = entry.str("displayName").orEmpty().trim(),
                 description = entry.str("description").orEmpty().trim(),
                 path = local.removePrefix("./").trimEnd('/'),
-                elsewhere = if (git != null && git.str("source").orEmpty() == "git-subdir") {
-                    val url = git.str("url").orEmpty()
-                    val path = git.str("path").orEmpty()
-                    val sha = git.str("sha").orEmpty().ifBlank { git.str("ref").orEmpty() }
-                    listOf(url, path, sha).filter { it.isNotBlank() }.joinToString(" ")
+                url = if (git != null && git.str("source").orEmpty() == "git-subdir") {
+                    git.str("url").orEmpty()
+                } else {
+                    ""
+                },
+                elsewherePath = if (git != null) git.str("path").orEmpty() else "",
+                sha = if (git != null) {
+                    git.str("sha").orEmpty().ifBlank { git.str("ref").orEmpty() }
                 } else {
                     ""
                 }
@@ -518,7 +530,9 @@ object ClaudePluginReader {
                 hasScripts = here?.hasScripts ?: false,
                 displayName = entry.displayName,
                 description = entry.description,
-                elsewhere = entry.elsewhere
+                elsewhereUrl = entry.url,
+                elsewherePath = entry.elsewherePath,
+                elsewhereSha = entry.sha
             )
         }
         // A folder the catalog never mentions is still in the repository, so it is still offered.
