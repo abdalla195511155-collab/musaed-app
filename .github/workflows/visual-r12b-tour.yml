@@ -246,6 +246,32 @@ jobs:
         set -euo pipefail
         ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
         ls -la app/build/outputs/apk/debug app/build/outputs/apk/androidTest/debug
+    - name: Enable KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: AVD cache
+      uses: actions/cache@v4
+      id: avd-cache
+      with:
+        path: |
+          ~/.android/avd/*
+          ~/.android/adb*
+          ~/.android/debug.keystore
+        key: avd-api30-pixel5-x86_64-v2
+    - name: Create AVD and generate snapshot for caching
+      if: steps.avd-cache.outputs.cache-hit != 'true'
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: false
+        script: echo "AVD created for the cache"
     - name: Take the tour
       uses: reactivecircus/android-emulator-runner@v2
       with:
@@ -253,7 +279,7 @@ jobs:
         profile: pixel_5
         target: default
         arch: x86_64
-        force-avd-creation: true
+        force-avd-creation: false
         emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
         disable-animations: true
         script: bash tour-driver.sh
