@@ -113,6 +113,33 @@ jobs:
         PYEOF
 
         '
+    - name: Wait for the Arabic names the add-on page shows
+      run: |
+        set -euo pipefail
+        python3 - <<'PYEOF'
+        p = 'app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt'
+        s = open(p, encoding='utf-8').read()
+
+        anchor = '        const val SKILL = "reconciliation"'
+        assert s.count(anchor) == 1, 'the SKILL constant was not found exactly once'
+        added = anchor + '\n        const val SKILL_LABEL = "\u0645\u0637\u0627\u0628\u0642\u0629 \u0643\u0634\u0641 \u0627\u0644\u0628\u0646\u0643"'
+        s = s.replace(anchor, added)
+
+        wait_old = 'awaitTrue(30_000) { hasText(SKILL) && hasText("\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629") }'
+        wait_new = 'awaitTrue(30_000) { hasText(SKILL_LABEL) && hasText("\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629") }'
+        assert s.count(wait_old) == 1, 'the screen-4 wait was not found exactly once'
+        s = s.replace(wait_old, wait_new)
+
+        tap_old = 'withManualClock { tapExact(SKILL) }'
+        tap_new = 'withManualClock { tapExact(SKILL_LABEL) }'
+        assert s.count(tap_old) == 1, 'the screen-5 skill tap was not found exactly once'
+        s = s.replace(tap_old, tap_new)
+
+        open(p, 'w', encoding='utf-8').write(s)
+        print('the walk waits for and taps the Arabic skill name; the graph check keeps the wire name')
+        PYEOF
+        git diff -- app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt || true
+
     - name: Clone the public fixtures
       run: 'set -euo pipefail
 
