@@ -1,0 +1,27 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index bf5b66f..73acf2f 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -1124,9 +1124,10 @@ internal fun Composer(
+                     ComposerDisc(
+                         onClick = onAddMenu,
+                         contentDescription = "قائمة الإضافة",
+-                        container = MaterialTheme.colorScheme.surface,
++                        container = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        icon = Icons.Outlined.Add
++                        icon = Icons.Outlined.Add,
++                        iconSide = 12.dp
+                     )
+                     Spacer(Modifier.weight(1f))
+                     IconButton(onClick = onVoice, modifier = Modifier.size(48.dp)) {
+@@ -1140,7 +1141,8 @@ internal fun Composer(
+                     ComposerDisc(
+                         onClick = { if (busy) onStop() else onSend() },
+                         contentDescription = if (busy) "إيقاف" else "إرسال",
+-                        container = if (value.isBlank() && !busy) MaterialTheme.colorScheme.surface
++                        container = if (value.isBlank() && !busy)
++                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                         else MaterialTheme.colorScheme.primary,
+                         tint = if (value.isBlank() && !busy) MaterialTheme.colorScheme.onSurfaceVariant
+                         else MaterialTheme.colorScheme.onPrimary,
