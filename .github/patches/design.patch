@@ -355,6 +355,29 @@ index cd742f9..b6af5f9 100644
 +        const val CHAT_PLACEHOLDER = "اختار مهارة"
      }
  }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index e95278b..47e85e5 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -20,6 +20,18 @@
+             <action android:name="android.intent.action.VIEW" />
+             <data android:scheme="content" android:mimeType="application/pdf" />
+         </intent>
++        <intent>
++            <action android:name="android.intent.action.VIEW" />
++            <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
++        </intent>
++        <intent>
++            <action android:name="android.intent.action.VIEW" />
++            <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
++        </intent>
++        <intent>
++            <action android:name="android.intent.action.VIEW" />
++            <data android:scheme="content" android:mimeType="text/markdown" />
++        </intent>
+         <intent>
+             <action android:name="android.intent.action.VIEW" />
+             <data android:scheme="content" android:mimeType="text/plain" />
 diff --git a/app/src/main/java/dev/musaed/app/MainActivity.kt b/app/src/main/java/dev/musaed/app/MainActivity.kt
 index 168f8fa..408646f 100644
 --- a/app/src/main/java/dev/musaed/app/MainActivity.kt
@@ -404,10 +427,55 @@ index 168f8fa..408646f 100644
                  }
                  composable("composer-addons/{componentId}") { entry ->
 diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
-index 0fdf8fd..2e5c616 100644
+index 0fdf8fd..1119853 100644
 --- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 +++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
-@@ -686,6 +686,13 @@ class ChatRepository(
+@@ -382,12 +382,17 @@ class ChatRepository(
+      * once when the answer settles.
+      */
+     private fun setMessages(messages: List<ChatMessage>, persist: Boolean = true) {
+-        _messages.value = messages
++        // Every message gets the moment it was written, here and not at each call site: there are
++        // a dozen places that append a message, and one of them forgetting would be a row with no
++        // time on it. A message that already has one keeps it.
++        val now = System.currentTimeMillis()
++        val stamped = messages.map { if (it.createdAt == 0L) it.copy(createdAt = now) else it }
++        _messages.value = stamped
+         val id = _currentId.value
+         val updated = _conversations.value.map { conversation ->
+             if (conversation.id != id) conversation
+             else conversation.copy(
+-                messages = messages,
++                messages = stamped,
+                 title = titleFor(messages, conversation.title),
+                 updatedAt = System.currentTimeMillis()
+             )
+@@ -419,6 +424,24 @@ class ChatRepository(
+         settle("وقفت الدور")
+     }
+ 
++    /**
++     * Runs the last turn again: the same prompt and the same files, with everything that turn
++     * produced dropped first. Refused while a turn is running, and when there is no prompt.
++     *
++     * The transcript is written whole on every change, so dropping the tail and sending again is
++     * the same thing to the writer as any other edit.
++     */
++    suspend fun regenerate() {
++        if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
++        val messages = _messages.value
++        val lastUser = messages.indexOfLast { it.role == ChatMessage.Role.USER }
++        if (lastUser < 0) return
++        val prompt = messages[lastUser]
++        if (prompt.content.isBlank() && prompt.attachments.isEmpty()) return
++        setMessages(messages.take(lastUser))
++        send(prompt.content, prompt.attachments)
++    }
++
+     suspend fun send(text: String, attachments: List<Attachment> = emptyList()) {
+         val raw = text.trim()
+         if (raw.isEmpty() && attachments.isEmpty()) return
+@@ -686,6 +709,13 @@ class ChatRepository(
                              val run = runTool(use, tools)
                              if (generation != stopGeneration) return
                              val result = run.result
@@ -441,10 +509,23 @@ index 9f70b04..058624c 100644
  
  /**
 diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
-index 2d2e290..f85ff0b 100644
+index 2d2e290..d3163ce 100644
 --- a/app/src/main/java/dev/musaed/app/data/Models.kt
 +++ b/app/src/main/java/dev/musaed/app/data/Models.kt
-@@ -223,7 +223,12 @@ data class ChatMessage(
+@@ -208,6 +208,12 @@ const val DEFAULT_SYSTEM_PROMPT =
+ data class ChatMessage(
+     val id: String = UUID.randomUUID().toString(),
+     val role: Role,
++    /**
++     * When the message was written, in epoch milliseconds. 0 on transcripts saved before this
++     * existed; the repository stamps those the first time it sees them, so nothing shows a time
++     * it cannot stand behind.
++     */
++    val createdAt: Long = 0L,
+     val content: String = "",
+     val streaming: Boolean = false,
+     val error: String? = null,
+@@ -223,7 +229,12 @@ data class ChatMessage(
      val costUsd: Double = 0.0,
      /** Set when this answer is a second provider's take on another message. */
      val verificationOf: String? = null,
@@ -458,6 +539,63 @@ index 2d2e290..f85ff0b 100644
  ) {
      enum class Role(val wire: String) {
          USER("user"), ASSISTANT("assistant"), SYSTEM("system"), TOOL("tool")
+diff --git a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+index 1792843..bf956da 100644
+--- a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
++++ b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+@@ -179,6 +179,52 @@ object TurnSteps {
+         return parts.joinToString(" · ")
+     }
+ 
++    /**
++     * How long a step took: `2.0 ث`, or `1:12` once it passes a minute. Empty when the app never
++     * saw it start or finish, because a number it did not measure is not shown.
++     */
++    fun duration(startedAt: Long, endedAt: Long): String {
++        if (startedAt <= 0L || endedAt <= startedAt) return ""
++        val ms = endedAt - startedAt
++        return if (ms >= 60_000L) clock(ms) else String.format(java.util.Locale.US, "%.1f ث", ms / 1000.0)
++    }
++
++    /**
++     * The only two strings a step's row may draw: the sentence, and the value beside it.
++     *
++     * This is the rule, kept in one place so no screen can forget it. A row says what the step is
++     * doing in words the app wrote, and how long it took. Never the tool's identifier, never the
++     * arguments it was called with, never a line of what it answered: a tool's answer starts with
++     * its own wire name often enough - `reconcile_files: statement "sep.pdf" against ledger
++     * "gl.xlsx", window ±3 day(s)` is one - that drawing any of it is how the plumbing ends up in
++     * the conversation. The step still keeps that line in `detail`, for the transcript and for
++     * nothing on screen.
++     */
++    fun rowLines(step: TurnStep): Pair<String, String> = step.title to valueOf(step)
++
++    /**
++     * What a step's card shows at its far side: the time the app measured for it, and nothing else.
++     *
++     * Deliberately not the tool's name, its arguments or the first line of what it answered: a
++     * panel that prints those has put the plumbing in front of the person. The one exception is a
++     * step that failed without ever running, which has no time to show and says so.
++     */
++    fun valueOf(step: TurnStep): String {
++        val measured = duration(step.startedAt, step.endedAt)
++        return when {
++            measured.isNotEmpty() -> measured
++            step.status == StepStatus.FAILED -> "فشلت"
++            else -> ""
++        }
++    }
++
++    /** How long a whole group of steps took, from the first one to start to the last one to end. */
++    fun spanOf(steps: List<TurnStep>): String {
++        val started = steps.filter { it.startedAt > 0L }.minOfOrNull { it.startedAt } ?: return ""
++        val ended = steps.filter { it.endedAt > 0L }.maxOfOrNull { it.endedAt } ?: return ""
++        return duration(started, ended)
++    }
++
+     /** `1:12`, or `0:07`. Empty when there is nothing to say. */
+     fun clock(ms: Long): String {
+         if (ms <= 0L) return ""
 diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
 index 016c8c0..24e69ff 100644
 --- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
@@ -740,8 +878,44 @@ index 0000000..a0d135e
 +    fun isSpreadsheet(name: String, mime: String = ""): Boolean =
 +        kind(name, mime) == "Spreadsheet"
 +}
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt
+index 1e089f0..b8ce3db 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt
+@@ -44,6 +44,31 @@ object ArtifactOpen {
+         }
+     }
+ 
++    /**
++     * The apps on this phone that say they can open this file.
++     *
++     * Android 11 returns only the packages the manifest declares an interest in, which is why the
++     * manifest carries a VIEW query for the types the app produces: without it this list would be
++     * empty on a phone that has a perfectly good reader.
++     */
++    fun viewers(context: Context, artifact: Artifact): List<Viewer> {
++        val intent = Intent(Intent.ACTION_VIEW).apply {
++            type = artifact.mime.ifBlank { "application/octet-stream" }
++        }
++        val manager = context.packageManager
++        val found = runCatching { manager.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
++        return found.mapNotNull { info ->
++            val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
++            if (packageName == context.packageName) return@mapNotNull null
++            val label = runCatching { info.loadLabel(manager).toString() }.getOrDefault(packageName)
++            Viewer(packageName, label.ifBlank { packageName })
++        }.distinctBy { it.packageName }
++    }
++
++    /** The same view intent, aimed at one app: the sheet's rows each open the one they name. */
++    fun openWith(context: Context, artifact: Artifact, file: File, packageName: String): Intent =
++        viewIntent(context, artifact, file).setPackage(packageName)
++
+     /** The system chooser for this file. The grant travels with it, on this one uri only. */
+     fun chooser(context: Context, artifact: Artifact, file: File): Intent =
+         Intent.createChooser(viewIntent(context, artifact, file), "افتح ${artifact.name}").apply {
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-index 44a7f3c..f773151 100644
+index 44a7f3c..09ba779 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 @@ -3,7 +3,6 @@ package dev.musaed.app.ui.chat
@@ -752,7 +926,7 @@ index 44a7f3c..f773151 100644
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Box
-@@ -22,25 +21,29 @@ import androidx.compose.foundation.layout.widthIn
+@@ -22,25 +21,33 @@ import androidx.compose.foundation.layout.widthIn
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
  import androidx.compose.foundation.lazy.rememberLazyListState
@@ -770,6 +944,10 @@ index 44a7f3c..f773151 100644
  import androidx.compose.material.icons.outlined.AutoAwesome
  import androidx.compose.material.icons.outlined.Build
  import androidx.compose.material.icons.outlined.Close
++import androidx.compose.material.icons.outlined.ContentCopy
++import androidx.compose.material.icons.outlined.Download
++import androidx.compose.material.icons.outlined.Refresh
++import androidx.compose.material.icons.outlined.Share
 +import androidx.compose.foundation.BorderStroke
 +import androidx.compose.material.icons.outlined.ChevronLeft
  import androidx.compose.material.icons.outlined.Description
@@ -785,15 +963,21 @@ index 44a7f3c..f773151 100644
  import androidx.compose.material.icons.outlined.Mic
  import androidx.compose.material.icons.outlined.Stop
  import androidx.compose.material3.Button
-@@ -70,6 +73,7 @@ import androidx.compose.ui.Alignment
+@@ -69,7 +76,13 @@ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.vector.ImageVector
  import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalLayoutDirection
++import androidx.compose.ui.unit.LayoutDirection
++import androidx.compose.runtime.CompositionLocalProvider
++import android.content.Intent
 +import androidx.compose.ui.platform.testTag
  import androidx.compose.ui.text.style.TextAlign
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
-@@ -82,7 +86,6 @@ import dev.musaed.app.data.ToolApproval
+@@ -82,7 +95,6 @@ import dev.musaed.app.data.ToolApproval
  import dev.musaed.app.data.composer.AddOnComponent
  import dev.musaed.app.data.composer.ComponentSkill
  import dev.musaed.app.data.composer.SelectedSkill
@@ -801,7 +985,7 @@ index 44a7f3c..f773151 100644
  import dev.musaed.app.ui.composer.ComposerAddMenuSheet
  import kotlinx.coroutines.launch
  
-@@ -93,10 +96,7 @@ fun ChatHomeScreen(
+@@ -93,10 +105,7 @@ fun ChatHomeScreen(
      userName: String,
      onOpenDrawer: () -> Unit,
      onOpenSettings: () -> Unit,
@@ -813,7 +997,54 @@ index 44a7f3c..f773151 100644
  ) {
      val messages by viewModel.messages.collectAsState()
      val status by viewModel.status.collectAsState()
-@@ -154,35 +154,19 @@ fun ChatHomeScreen(
+@@ -117,20 +126,44 @@ fun ChatHomeScreen(
+         ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
+ 
+     val context = LocalContext.current
++    // Both are used by the launchers below, so they are declared before them: a lambda cannot
++    // capture a local that is declared after it.
++    val snackbar = remember { SnackbarHostState() }
++    val scope = rememberCoroutineScope()
+     val filePicker = rememberLauncherForActivityResult(
+         contract = ActivityResultContracts.OpenMultipleDocuments()
+     ) { uris -> viewModel.attach(context, uris) }
+ 
++    // Saving an answer's file where the person chooses: the picker's grant is the permission, so
++    // nothing asks for storage access and nothing is written anywhere they did not point at.
++    var pendingSave by remember { mutableStateOf<dev.musaed.app.data.Artifact?>(null) }
++    val saveLauncher = rememberLauncherForActivityResult(
++        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
++    ) { uri ->
++        val artifact = pendingSave
++        pendingSave = null
++        if (uri != null && artifact != null) {
++            val file = viewModel.fileFor(artifact)
++            val problem = if (file == null) {
++                "الملف مش موجود على الجهاز دلوقتي"
++            } else {
++                dev.musaed.app.data.FileExport.write(context, uri, file)
++            }
++            scope.launch {
++                snackbar.showSnackbar(problem ?: "اتحفظ: ${artifact.name}")
++            }
++        }
++    }
++
+     val keys = settings.enabledKeys
+     val activeKey = keys.firstOrNull { it.id == settings.activeKeyId } ?: keys.firstOrNull()
+ 
++    var openWithArtifact by remember { mutableStateOf<dev.musaed.app.data.Artifact?>(null) }
+     var showModels by remember { mutableStateOf(false) }
+     var showProjects by remember { mutableStateOf(false) }
+     var showSkills by remember { mutableStateOf(false) }
+     var showAddMenu by remember { mutableStateOf(false) }
+ 
+-    val snackbar = remember { SnackbarHostState() }
+-    val scope = rememberCoroutineScope()
+     val listState = rememberLazyListState()
+ 
+     // A new message scrolls itself into view, and so does the approval card. The card is not a
+@@ -154,35 +187,19 @@ fun ChatHomeScreen(
      Scaffold(
          snackbarHost = { SnackbarHost(snackbar) },
          topBar = {
@@ -862,7 +1093,7 @@ index 44a7f3c..f773151 100644
          }
      ) { padding ->
          Column(
-@@ -196,11 +180,7 @@ fun ChatHomeScreen(
+@@ -196,11 +213,7 @@ fun ChatHomeScreen(
                      modifier = Modifier.weight(1f)
                  )
              } else if (messages.isEmpty()) {
@@ -875,7 +1106,102 @@ index 44a7f3c..f773151 100644
              } else {
                  Conversation(
                      messages = messages,
-@@ -337,16 +317,8 @@ fun ChatHomeScreen(
+@@ -210,27 +223,19 @@ fun ChatHomeScreen(
+                     onSaveCode = { language, code -> viewModel.saveArtifact(language, code) },
+                     onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
+                     onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
+-                    onOpenArtifact = { artifact ->
+-                        val file = viewModel.fileFor(artifact)
+-                        if (file == null) {
+-                            scope.launch { snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي") }
+-                        } else {
+-                            // The chooser is the honest answer: what it lists is what the device
+-                            // says can open this type. If nothing can, starting it fails and the
+-                            // person is told, rather than a preflight guessing on their behalf.
+-                            runCatching { context.startActivity(ArtifactOpen.chooser(context, artifact, file)) }
+-                                .onFailure {
+-                                    scope.launch {
+-                                        snackbar.showSnackbar(
+-                                            "مفيش تطبيق على الجهاز بيفتح الملف ده. الملف موجود في «المخرجات»"
+-                                        )
+-                                    }
+-                                }
+-                        }
+-                    },
++                    // The card asks which app first: the sheet lists what the phone really has,
++                    // so the person picks from things that exist instead of from a picture.
++                    onOpenArtifact = { artifact -> openWithArtifact = artifact },
+                     onAllowOnce = { viewModel.resolveApproval(true) },
+                     onAlways = { viewModel.resolveApproval(true, always = true) },
+                     onDeny = { viewModel.resolveApproval(false) },
++                    onSaveFile = { artifact ->
++                        pendingSave = artifact
++                        saveLauncher.launch(
++                            dev.musaed.app.data.FileExport.suggestName(artifact.name, artifact.mime)
++                        )
++                    },
++                    onRegenerate = viewModel::regenerate,
+                     modifier = Modifier.weight(1f)
+                 )
+             }
+@@ -252,7 +257,10 @@ fun ChatHomeScreen(
+ 
+             TurnStepsPanel(progress = progress)
+ 
+-            StatusLine(status = status)
++            // While the panel is on screen it says what the turn is doing, in the present tense
++            // and in words; the status line would only say the same thing twice, and would name
++            // the tool by its wire name.
++            StatusLine(status = status, panelSpeaks = progress.running && !progress.isEmpty)
+ 
+             Composer(
+                 value = input,
+@@ -285,6 +293,44 @@ fun ChatHomeScreen(
+         }
+     }
+ 
++    openWithArtifact?.let { artifact ->
++        val viewers = remember(artifact.id) { ArtifactOpen.viewers(context, artifact) }
++        OpenWithSheet(
++            artifact = artifact,
++            viewers = viewers,
++            onOpenWith = { viewer ->
++                openWithArtifact = null
++                val file = viewModel.fileFor(artifact)
++                if (file == null) {
++                    scope.launch { snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي") }
++                } else {
++                    runCatching {
++                        context.startActivity(ArtifactOpen.openWith(context, artifact, file, viewer.packageName))
++                    }.onFailure {
++                        scope.launch { snackbar.showSnackbar("مفيش تطبيق على الجهاز بيفتح الملف ده") }
++                    }
++                }
++            },
++            onOtherApp = {
++                openWithArtifact = null
++                val file = viewModel.fileFor(artifact)
++                if (file == null) {
++                    scope.launch { snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي") }
++                } else {
++                    runCatching { context.startActivity(ArtifactOpen.chooser(context, artifact, file)) }
++                        .onFailure {
++                            scope.launch {
++                                snackbar.showSnackbar(
++                                    "مفيش تطبيق على الجهاز بيفتح الملف ده. الملف موجود في «المخرجات»"
++                                )
++                            }
++                        }
++                }
++            },
++            onDismiss = { openWithArtifact = null }
++        )
++    }
++
+     if (showModels) {
+         ModelSheet(
+             keys = keys,
+@@ -337,16 +383,8 @@ fun ChatHomeScreen(
                  showAddMenu = false
                  onOpenAddOns()
              },
@@ -894,7 +1220,7 @@ index 44a7f3c..f773151 100644
          )
      }
  }
-@@ -401,12 +373,14 @@ private fun NoKeysOnboarding(onOpenSettings: () -> Unit, modifier: Modifier = Mo
+@@ -401,12 +439,14 @@ private fun NoKeysOnboarding(onOpenSettings: () -> Unit, modifier: Modifier = Mo
      }
  }
  
@@ -914,7 +1240,7 @@ index 44a7f3c..f773151 100644
      Column(
          modifier = modifier
              .fillMaxWidth()
-@@ -414,42 +388,103 @@ private fun Greeting(
+@@ -414,42 +454,103 @@ private fun Greeting(
          verticalArrangement = Arrangement.Center,
          horizontalAlignment = Alignment.CenterHorizontally
      ) {
@@ -1038,7 +1364,16 @@ index 44a7f3c..f773151 100644
  @Composable
  private fun Conversation(
      messages: List<ChatMessage>,
-@@ -474,7 +509,7 @@ private fun Conversation(
+@@ -463,6 +564,8 @@ private fun Conversation(
+     onAllowOnce: () -> Unit,
+     onAlways: () -> Unit,
+     onDeny: () -> Unit,
++    onSaveFile: (dev.musaed.app.data.Artifact) -> Unit,
++    onRegenerate: () -> Unit,
+     modifier: Modifier = Modifier
+ ) {
+     // A tool result is drawn from the call that produced it, so the card can say what the step
+@@ -474,7 +577,7 @@ private fun Conversation(
      }
      LazyColumn(
          state = listState,
@@ -1047,7 +1382,29 @@ index 44a7f3c..f773151 100644
              .fillMaxWidth()
              .padding(horizontal = 14.dp),
          verticalArrangement = Arrangement.spacedBy(12.dp)
-@@ -532,24 +567,27 @@ private fun MessageRow(
+@@ -488,7 +591,9 @@ private fun Conversation(
+                 onSaveCode = onSaveCode,
+                 onVerify = onVerify,
+                 onSaveAttachment = onSaveAttachment,
+-                onOpenArtifact = onOpenArtifact
++                onOpenArtifact = onOpenArtifact,
++                onSaveFile = onSaveFile,
++                onRegenerate = onRegenerate
+             )
+         }
+         approval?.let { pending ->
+@@ -514,7 +619,9 @@ private fun MessageRow(
+     onSaveCode: (String, String) -> Unit,
+     onVerify: (String) -> Unit,
+     onSaveAttachment: (Attachment) -> Unit,
+-    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit
++    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
++    onSaveFile: (dev.musaed.app.data.Artifact) -> Unit,
++    onRegenerate: () -> Unit
+ ) {
+     when (message.role) {
+         ChatMessage.Role.SYSTEM -> Text(
+@@ -532,24 +639,27 @@ private fun MessageRow(
              modifier = Modifier.fillMaxWidth()
          ) {
              if (message.attachments.isNotEmpty()) {
@@ -1079,7 +1436,7 @@ index 44a7f3c..f773151 100644
                      }
                  }
              }
-@@ -663,6 +701,11 @@ private fun MessageRow(
+@@ -663,11 +773,33 @@ private fun MessageRow(
              if (message.content.isNotBlank()) {
                  MarkdownText(text = message.content, onSaveCode = onSaveCode)
              }
@@ -1091,7 +1448,47 @@ index 44a7f3c..f773151 100644
              // A file card appears here only when a call of this turn really wrote a file: the
              // binding is the store's own record, not the model's sentence about it.
              ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
-@@ -803,82 +846,22 @@ internal fun Composer(
+                 ArtifactCard(artifact = artifact, onOpen = { onOpenArtifact(artifact) })
+             }
++            // What can be done with the answer, and when it was written. The download is offered
++            // only when the turn really wrote a file: an icon that cannot do anything is worse
++            // than no icon.
++            if (!message.streaming && message.content.isNotBlank()) {
++                MessageActionsRow(
++                    message = message,
++                    file = ChatArtifacts.forTurn(message, artifacts).firstOrNull(),
++                    onSaveFile = onSaveFile,
++                    onRegenerate = onRegenerate
++                )
++                Text(
++                    text = "Musaed قد يخطئ — راجع الأرقام قبل أي قرار",
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    modifier = Modifier.padding(top = 6.dp)
++                )
++            }
+             if (message.streaming) {
+                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                     CircularProgressIndicator(
+@@ -732,12 +864,15 @@ private fun MessageRow(
+ }
+ 
+ @Composable
+-private fun StatusLine(status: ChatStatus) {
++private fun StatusLine(status: ChatStatus, panelSpeaks: Boolean = false) {
++    if (panelSpeaks && (status is ChatStatus.Thinking || status is ChatStatus.RunningTool)) return
+     val text = when (status) {
+         is ChatStatus.Idle -> return
+         is ChatStatus.NoKeys -> "ضيف مفتاح API من الإعدادات عشان نبدأ"
+         is ChatStatus.Thinking -> "${status.keyLabel} · بيفكّر…"
+-        is ChatStatus.RunningTool -> "بيشغّل ${status.name}…"
++        // The label the rest of the app uses, never the tool's wire name.
++        is ChatStatus.RunningTool -> "بيشغّل " +
++            dev.musaed.app.data.TurnSteps.label(status.name, "").ifBlank { "خطوة" } + "…"
+         is ChatStatus.Switching -> "اتبدل ${status.from} ← ${status.to} · ${status.reason}"
+         is ChatStatus.Failed -> ErrorText.arabic(status.message)
+     }
+@@ -803,82 +938,22 @@ internal fun Composer(
              .padding(horizontal = 10.dp, vertical = 8.dp)
      ) {
          Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -1183,7 +1580,7 @@ index 44a7f3c..f773151 100644
                  Row(
                      modifier = Modifier
                          .fillMaxWidth()
-@@ -901,31 +884,34 @@ internal fun Composer(
+@@ -901,31 +976,34 @@ internal fun Composer(
                          overflow = TextOverflow.Ellipsis
                      )
                  }
@@ -1230,7 +1627,7 @@ index 44a7f3c..f773151 100644
                      )
                      if (selectedSkill != null) {
                          IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
-@@ -933,14 +919,86 @@ internal fun Composer(
+@@ -933,14 +1011,86 @@ internal fun Composer(
                                  Icons.Outlined.Close,
                                  contentDescription = "شيل المهارة",
                                  modifier = Modifier.size(13.dp),
@@ -1318,7 +1715,7 @@ index 44a7f3c..f773151 100644
                  IconButton(onClick = onAddMenu) {
                      Icon(
                          Icons.Outlined.Add,
-@@ -948,20 +1006,6 @@ internal fun Composer(
+@@ -948,20 +1098,6 @@ internal fun Composer(
                          tint = MaterialTheme.colorScheme.onSurfaceVariant
                      )
                  }
@@ -1339,7 +1736,7 @@ index 44a7f3c..f773151 100644
                  Spacer(Modifier.weight(1f))
                  IconButton(onClick = onVoice) {
                      Icon(
-@@ -1003,61 +1047,80 @@ private fun AttachmentChip(
+@@ -1003,61 +1139,80 @@ private fun AttachmentChip(
       * In the composer the chip owns its row: the whole file name on one line, because a name cut
       * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
       */
@@ -1461,7 +1858,7 @@ index 44a7f3c..f773151 100644
              if (onSave != null) {
                  TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
                      Text("حفظ", style = MaterialTheme.typography.labelSmall)
-@@ -1118,59 +1181,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+@@ -1118,59 +1273,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
   */
  @Composable
  private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
@@ -1561,13 +1958,448 @@ index 44a7f3c..f773151 100644
                      Text(
                          text = "فتح باستخدام",
                          style = MaterialTheme.typography.labelSmall,
-@@ -1181,3 +1259,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
+@@ -1181,3 +1351,72 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
          }
      }
  }
 +
++/**
++ * What can be done with a finished answer: copy it, share it, save the file it wrote, or run the
++ * turn again. The time it was written sits at the other end of the same row.
++ *
++ * The icons are laid out left to right on purpose: the design draws them in that order, and in a
++ * right-to-left row the first one would land on the far side of the group.
++ */
++@Composable
++private fun MessageActionsRow(
++    message: ChatMessage,
++    file: dev.musaed.app.data.Artifact?,
++    onSaveFile: (dev.musaed.app.data.Artifact) -> Unit,
++    onRegenerate: () -> Unit
++) {
++    val context = LocalContext.current
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(top = 6.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        Text(
++            text = MessageTime.label(message.createdAt, System.currentTimeMillis()),
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant
++        )
++        Spacer(Modifier.weight(1f))
++        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                MessageAction("نسخ الإجابة", Icons.Outlined.ContentCopy) {
++                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
++                        as? android.content.ClipboardManager
++                    clipboard?.setPrimaryClip(
++                        android.content.ClipData.newPlainText("Musaed", message.content)
++                    )
++                }
++                MessageAction("مشاركة الإجابة", Icons.Outlined.Share) {
++                    val send = Intent(Intent.ACTION_SEND).apply {
++                        type = "text/plain"
++                        putExtra(Intent.EXTRA_TEXT, message.content)
++                    }
++                    runCatching {
++                        context.startActivity(Intent.createChooser(send, "شارك الإجابة"))
++                    }
++                }
++                if (file != null) {
++                    MessageAction("احفظ الملف", Icons.Outlined.Download) { onSaveFile(file) }
++                }
++                MessageAction("أعد التوليد", Icons.Outlined.Refresh) { onRegenerate() }
++            }
++        }
++    }
++}
++
++@Composable
++private fun MessageAction(description: String, icon: ImageVector, onClick: () -> Unit) {
++    IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
++        Icon(
++            imageVector = icon,
++            contentDescription = description,
++            modifier = Modifier.size(15.dp),
++            tint = MaterialTheme.colorScheme.onSurfaceVariant
++        )
++    }
++}
++
 +/** Excel's own green, so a spreadsheet is recognised before the name is read. */
 +private val ExcelGreen = Color(0xFF1E7B45)
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt
+index 2f3ac3b..53b200a 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt
+@@ -157,6 +157,11 @@ class ChatViewModel(
+ 
+     fun stop() = chat.stop()
+ 
++    /** Runs the last turn again, dropping the answer it produced. */
++    fun regenerate() {
++        viewModelScope.launch { chat.regenerate() }
++    }
++
+     fun verifyWithAnotherKey(messageId: String) {
+         viewModelScope.launch { chat.verifyWithAnotherKey(messageId) }
+     }
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/MessageTime.kt b/app/src/main/java/dev/musaed/app/ui/chat/MessageTime.kt
+new file mode 100644
+index 0000000..0041c37
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/chat/MessageTime.kt
+@@ -0,0 +1,49 @@
++package dev.musaed.app.ui.chat
++
++import java.util.Calendar
++import java.util.Locale
++import java.util.TimeZone
++
++/**
++ * The time on an answer, in the smallest unit that is still true.
++ *
++ * "الآن" for something written in the last minute, minutes for the last hour, the clock for
++ * anything from today, and the date before that. Pure, so the wording is testable without a clock,
++ * and the hour is passed in rather than read inside, so a test does not depend on when it runs.
++ */
++object MessageTime {
++
++    fun label(createdAt: Long, now: Long, zone: TimeZone = TimeZone.getDefault()): String {
++        if (createdAt <= 0L) return ""
++        val delta = (now - createdAt).coerceAtLeast(0L)
++        if (delta < 60_000L) return "الآن"
++        if (delta < 60L * 60_000L) {
++            val minutes = (delta / 60_000L).toInt()
++            return when (minutes) {
++                1 -> "قبل دقيقة"
++                2 -> "قبل دقيقتين"
++                in 3..10 -> "قبل $minutes دقايق"
++                else -> "قبل $minutes دقيقة"
++            }
++        }
++        val written = Calendar.getInstance(zone).apply { timeInMillis = createdAt }
++        val today = Calendar.getInstance(zone).apply { timeInMillis = now }
++        val sameDay = written.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
++            written.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
++        return if (sameDay) {
++            String.format(
++                Locale.US,
++                "%02d:%02d",
++                written.get(Calendar.HOUR_OF_DAY),
++                written.get(Calendar.MINUTE)
++            )
++        } else {
++            String.format(
++                Locale.US,
++                "%02d/%02d",
++                written.get(Calendar.DAY_OF_MONTH),
++                written.get(Calendar.MONTH) + 1
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/OpenWith.kt b/app/src/main/java/dev/musaed/app/ui/chat/OpenWith.kt
+new file mode 100644
+index 0000000..cf59848
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/chat/OpenWith.kt
+@@ -0,0 +1,292 @@
++package dev.musaed.app.ui.chat
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.ChangeHistory
++import androidx.compose.material.icons.outlined.GridOn
++import androidx.compose.material.icons.outlined.OpenInNew
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ModalBottomSheet
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import dev.musaed.app.data.Artifact
++import dev.musaed.app.ui.SelectionDot
++import java.util.Locale
++
++/** One app on this phone that says it can open a file. */
++data class Viewer(val packageName: String, val label: String)
++
++/**
++ * The four apps the design draws, matched by package name so their marks are the right ones.
++ *
++ * Matching by package and not by label is the point: an app's name is whatever its publisher
++ * translated it to, and a row is only allowed to wear a brand's mark when it really is that app.
++ */
++enum class Brand(
++    val packageName: String,
++    val label: String,
++    /** The colour of the tile in the design. */
++    val color: Long
++) {
++    EXCEL("com.microsoft.office.excel", "Microsoft Excel", 0xFF1E7B45),
++    SHEETS("com.google.android.apps.docs.editors.sheets", "Google Sheets", 0xFF1E7B45),
++    WPS("cn.wps.moffice_eng", "WPS Office", 0xFF6B2A2A),
++    DRIVE("com.google.android.apps.docs", "Drive", 0xFF2A3F6B);
++
++    companion object {
++        fun of(packageName: String): Brand? = values().firstOrNull { it.packageName == packageName }
++    }
++}
++
++/**
++ * What the sheet shows and in what order.
++ *
++ * Pure, so the order can be tested without a phone: the design's four first, in the design's order,
++ * then everything else by name. Nothing is invented - the list is whatever the device answered -
++ * and the first row is the one the sheet badges «الأفضل».
++ */
++object OpenWith {
++
++    fun rank(viewers: List<Viewer>): List<Viewer> {
++        val known = Brand.values().map { it.packageName }
++        return viewers.sortedWith(
++            compareBy(
++                { viewer ->
++                    val at = known.indexOf(viewer.packageName)
++                    if (at < 0) known.size else at
++                },
++                { it.label.lowercase(Locale.ROOT) }
++            )
++        )
++    }
++
++    /** The name to draw: the brand's own when the package is one of the four, else the app's. */
++    fun labelOf(viewer: Viewer): String = Brand.of(viewer.packageName)?.label ?: viewer.label
++
++    /** The package the sheet marks «الأفضل», or null when the phone has nothing that can open it. */
++    fun best(viewers: List<Viewer>): String? = rank(viewers).firstOrNull()?.packageName
++
++    /** `<name> · <FORMAT>`, the line under the sheet's title. */
++    fun subtitle(artifact: Artifact): String {
++        val format = artifact.name.substringAfterLast('.', "").uppercase(Locale.ROOT)
++        return if (format.isBlank()) artifact.name else "${artifact.name} · $format"
++    }
++}
++
++/**
++ * The sheet that asks which app opens this file.
++ *
++ * It lists what the phone really has. On a phone with only one of the four the sheet shows one row,
++ * which is honest and is what the person can actually tap; a fixed list of four would be a picture
++ * of a phone that is not this one.
++ */
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun OpenWithSheet(
++    artifact: Artifact,
++    viewers: List<Viewer>,
++    onOpenWith: (Viewer) -> Unit,
++    onOtherApp: () -> Unit,
++    onDismiss: () -> Unit
++) {
++    ModalBottomSheet(onDismissRequest = onDismiss) {
++        OpenWithContent(
++            artifact = artifact,
++            viewers = viewers,
++            onOpenWith = onOpenWith,
++            onOtherApp = onOtherApp
++        )
++    }
++}
++
++/**
++ * The sheet's body on its own, so a JVM render test can photograph it: a ModalBottomSheet lives in
++ * its own window and never shows up in a capture of the activity's decor view.
++ */
++@Composable
++internal fun OpenWithContent(
++    artifact: Artifact,
++    viewers: List<Viewer>,
++    onOpenWith: (Viewer) -> Unit,
++    onOtherApp: () -> Unit
++) {
++    val ranked = OpenWith.rank(viewers)
++    val best = OpenWith.best(viewers)
++
++    Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
++        Column(Modifier.padding(start = 6.dp, bottom = 10.dp)) {
++            Text(
++                "فتح باستخدام",
++                style = MaterialTheme.typography.titleLarge,
++                fontWeight = FontWeight.SemiBold,
++                color = MaterialTheme.colorScheme.onSurface
++            )
++            Text(
++                OpenWith.subtitle(artifact),
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                maxLines = 1,
++                overflow = TextOverflow.Ellipsis
++            )
++        }
++
++        if (ranked.isEmpty()) {
++            Text(
++                "مفيش تطبيق على الجهاز قال إنه بيفتح النوع ده. جرّب تطبيق تاني من تحت.",
++                style = MaterialTheme.typography.bodyMedium,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)
++            )
++        }
++
++        ranked.forEach { viewer ->
++            OpenWithRow(
++                viewer = viewer,
++                best = viewer.packageName == best,
++                onClick = { onOpenWith(viewer) }
++            )
++        }
++
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .clickable(onClick = onOtherApp)
++                .padding(horizontal = 6.dp, vertical = 14.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Icon(
++                Icons.Outlined.OpenInNew,
++                contentDescription = null,
++                modifier = Modifier.size(18.dp),
++                tint = MaterialTheme.colorScheme.onSurfaceVariant
++            )
++            Spacer(Modifier.width(10.dp))
++            Text(
++                "فتح باستخدام تطبيق آخر",
++                style = MaterialTheme.typography.bodyLarge,
++                color = MaterialTheme.colorScheme.onSurface,
++                modifier = Modifier.weight(1f)
++            )
++        }
++
++        Text(
++            "صلاحية قراءة مؤقتة للملف — بيتقفل بعد الفتح",
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
++        )
++        Spacer(Modifier.height(16.dp))
++    }
++}
++
++@Composable
++private fun OpenWithRow(viewer: Viewer, best: Boolean, onClick: () -> Unit) {
++    val brand = Brand.of(viewer.packageName)
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .clickable(onClick = onClick)
++            .padding(horizontal = 6.dp, vertical = 8.dp),
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.Start
++    ) {
++        BrandTile(brand = brand, label = OpenWith.labelOf(viewer))
++        Spacer(Modifier.width(12.dp))
++        Text(
++            OpenWith.labelOf(viewer),
++            style = MaterialTheme.typography.bodyLarge,
++            color = MaterialTheme.colorScheme.onSurface,
++            maxLines = 1,
++            overflow = TextOverflow.Ellipsis,
++            modifier = Modifier.weight(1f)
++        )
++        if (best) {
++            Surface(
++                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
++                shape = RoundedCornerShape(10.dp)
++            ) {
++                Text(
++                    "الأفضل",
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.primary,
++                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
++                )
++            }
++            Spacer(Modifier.width(10.dp))
++        }
++        // The ring the design draws on every row. Tapping the row is what opens the file; the ring
++        // is the row's own mark, not a choice that waits for a second confirmation.
++        SelectionDot(selected = false)
++    }
++}
++
++/** The app's tile: the brand's own colour and mark when the package is one of the four. */
++@Composable
++private fun BrandTile(brand: Brand?, label: String) {
++    Box(
++        contentAlignment = Alignment.Center,
++        modifier = Modifier
++            .size(40.dp)
++            .background(
++                brand?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
++                RoundedCornerShape(10.dp)
++            )
++    ) {
++        when (brand) {
++            Brand.EXCEL -> Text(
++                "X",
++                style = MaterialTheme.typography.titleMedium,
++                fontWeight = FontWeight.Bold,
++                color = Color.White
++            )
++
++            Brand.WPS -> Text(
++                "W",
++                style = MaterialTheme.typography.titleMedium,
++                fontWeight = FontWeight.Bold,
++                color = Color.White
++            )
++
++            Brand.SHEETS -> Icon(
++                Icons.Outlined.GridOn,
++                contentDescription = null,
++                modifier = Modifier.size(20.dp),
++                tint = Color.White
++            )
++
++            Brand.DRIVE -> Icon(
++                Icons.Outlined.ChangeHistory,
++                contentDescription = null,
++                modifier = Modifier.size(20.dp),
++                tint = Color(0xFFFFC64B)
++            )
++
++            null -> Text(
++                label.take(1).uppercase(Locale.ROOT),
++                style = MaterialTheme.typography.titleMedium,
++                color = MaterialTheme.colorScheme.primary
++            )
++        }
++    }
++}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt b/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt
 new file mode 100644
 index 0000000..4f7400c
@@ -1794,6 +2626,383 @@ index 0000000..33e5421
 +        return if (h in 4..11) "صباح الخير" else "مساء الخير"
 +    }
 +}
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+index d5f9edd..6cade8f 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+@@ -1,125 +1,135 @@
+ package dev.musaed.app.ui.chat
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.text.font.FontFamily
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.KeyboardArrowDown
++import androidx.compose.material.icons.outlined.KeyboardArrowUp
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import dev.musaed.app.data.StepStatus
+ import dev.musaed.app.data.TurnProgress
+ import dev.musaed.app.data.TurnStep
++import dev.musaed.app.data.TurnSteps
+ 
+ /**
+- * The turn's steps, live, above the composer.
++ * The turn's steps, live, above the composer: one card per step, the measured time on its far side,
++ * and the running step at the bottom.
+  *
+- * A run that takes minutes looks exactly like a hang unless it says what it is doing. This is that
+- * saying: the tasks the model published for itself, then one row per tool the turn actually ran,
+- * each closed with the first line of what it answered. When the turn ends the list settles to a
+- * summary, so the panel stays as the record of how the answer was reached.
++ * Every card says only what the app itself knows: the human sentence for the step (the same label
++ * the answer's own rows use) and how long it took. The tool's identifier, the arguments it was
++ * called with and the first line of what it answered are deliberately not drawn here - that is wire
++ * material, and a chat that prints it has leaked the plumbing into the conversation. The numbers a
++ * tool derived stay one tap away, under the card, with the note that says where they came from.
+  *
+- * No animation and no ticking clock on purpose: every row is a fact that already happened, so the
+- * panel changes only when the turn does.
++ * No animation and no ticking clock: every row is a fact that already happened, so the panel changes
++ * only when the turn does.
+  */
+ @Composable
+ internal fun TurnStepsPanel(progress: TurnProgress, modifier: Modifier = Modifier) {
+     if (progress.isEmpty) return
+-    val rows = progress.plan + progress.tools
+-    val shown = if (rows.size <= MAX_ROWS) rows else rows.takeLast(MAX_ROWS)
+-    val hidden = rows.size - shown.size
++    val tools = progress.tools
++    val shown = if (tools.size <= MAX_ROWS) tools else tools.takeLast(MAX_ROWS)
++    var openStep by remember { mutableStateOf<String?>(null) }
++    var groupOpen by remember { mutableStateOf(true) }
+ 
+     Column(
+         modifier = modifier
+             .fillMaxWidth()
+-            .padding(horizontal = 18.dp, vertical = 4.dp)
++            .padding(horizontal = 14.dp, vertical = 4.dp),
++        verticalArrangement = Arrangement.spacedBy(6.dp)
+     ) {
+-        Text(
+-            text = if (progress.running) "خطوات الدور" else progress.summary,
+-            style = MaterialTheme.typography.labelMedium,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant
+-        )
+-        if (hidden > 0) {
+-            StepRow(
+-                step = TurnStep(title = "و$hidden خطوة قبل كده", status = StepStatus.DONE),
+-                glyph = "…"
++        // The settled line stays: it is the record of what the turn cost in time and steps. While
++        // the turn runs, the last card says the same thing in the present tense.
++        if (!progress.running && progress.summary.isNotBlank()) {
++            Text(
++                text = progress.summary,
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                modifier = Modifier.padding(start = 4.dp)
++            )
++        }
++        shown.forEach { step ->
++            StepCard(
++                step = step,
++                open = openStep == step.id,
++                onToggle = { openStep = if (openStep == step.id) null else step.id }
+             )
+         }
+-        shown.forEach { step -> StepRow(step = step, glyph = glyphOf(step)) }
++        if (progress.plan.isNotEmpty()) {
++            PlanCard(
++                steps = progress.plan,
++                open = groupOpen,
++                onToggle = { groupOpen = !groupOpen }
++            )
++        }
++        if (progress.running) RunningCard(progress)
+     }
+ }
+ 
++/** One step: the sentence, the time it took, and the numbers it derived when it is opened. */
+ @Composable
+-private fun StepRow(step: TurnStep, glyph: String) {
+-    val title = step.title
+-    val detail = step.detail
+-    val status = step.status
+-    // A row says what happened in one line; tapping it opens the answer further in, and tapping
+-    // it again closes it. The line is never replaced by the body, so the list stays a list.
+-    var open by remember(step.id) { mutableStateOf(false) }
++private fun StepCard(step: TurnStep, open: Boolean, onToggle: () -> Unit) {
+     val canOpen = step.facts.isNotEmpty()
+-    Row(
++    // The only two strings this card may draw, decided in one place (see TurnSteps.rowLines).
++    val (title, value) = TurnSteps.rowLines(step)
++    Surface(
++        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
++        shape = RoundedCornerShape(14.dp),
+         modifier = Modifier
+             .fillMaxWidth()
+-            .padding(vertical = 1.dp)
+-            .then(if (canOpen) Modifier.clickable { open = !open } else Modifier),
+-        verticalAlignment = Alignment.Top
++            .then(if (canOpen) Modifier.clickable(onClick = onToggle) else Modifier)
+     ) {
+-        Text(
+-            text = glyph,
+-            style = MaterialTheme.typography.labelMedium,
+-            color = when (status) {
+-                StepStatus.FAILED -> MaterialTheme.colorScheme.error
+-                StepStatus.DONE -> MaterialTheme.colorScheme.primary
+-                else -> MaterialTheme.colorScheme.onSurfaceVariant
+-            },
+-            modifier = Modifier.width(18.dp)
+-        )
+-        Column(modifier = Modifier.fillMaxWidth()) {
+-            Text(
+-                text = title,
+-                style = MaterialTheme.typography.labelMedium,
+-                color = if (status == StepStatus.PENDING) {
+-                    MaterialTheme.colorScheme.onSurfaceVariant
+-                } else {
+-                    MaterialTheme.colorScheme.onSurface
+-                },
+-                maxLines = 1,
+-                overflow = TextOverflow.Ellipsis
+-            )
+-            if (canOpen) {
++        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                if (canOpen) Chevron(open = open)
+                 Text(
+-                    text = if (open) "▲" else "▼",
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                    text = title,
++                    style = MaterialTheme.typography.labelMedium,
++                    color = when (step.status) {
++                        StepStatus.FAILED -> MaterialTheme.colorScheme.error
++                        StepStatus.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
++                        else -> MaterialTheme.colorScheme.onSurface
++                    },
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.weight(1f)
+                 )
+-            }
+-            if (detail.isNotBlank()) {
++                Spacer(Modifier.width(8.dp))
+                 Text(
+-                    text = detail,
++                    text = value,
+                     style = MaterialTheme.typography.labelSmall,
+-                    color = if (status == StepStatus.FAILED) {
+-                        MaterialTheme.colorScheme.error
+-                    } else {
+-                        MaterialTheme.colorScheme.onSurfaceVariant
+-                    },
+-                    maxLines = 1,
+-                    overflow = TextOverflow.Ellipsis
++                    color = if (step.status == StepStatus.FAILED) MaterialTheme.colorScheme.error
++                    else MaterialTheme.colorScheme.onSurfaceVariant,
++                    maxLines = 1
+                 )
+             }
+             if (open && canOpen) {
+-                Column(Modifier.padding(top = 2.dp)) {
++                Column(Modifier.padding(top = 6.dp)) {
+                     step.facts.forEach { fact ->
+                         Text(
+                             text = "· $fact",
+@@ -129,8 +139,8 @@ private fun StepRow(step: TurnStep, glyph: String) {
+                             overflow = TextOverflow.Ellipsis
+                         )
+                     }
+-                    // A count read out of the answer's words is not a count the app checked
+-                    // against the files, and the row says which it is looking at.
++                    // A count read out of the answer's words is not a count the app checked against
++                    // the files, and the card says which it is looking at.
+                     if (!step.factsVerified) {
+                         Text(
+                             text = "الأرقام دي من نص نتيجة الأداة، مش من بيانات منظمة",
+@@ -146,12 +156,146 @@ private fun StepRow(step: TurnStep, glyph: String) {
+     }
+ }
+ 
+-private fun glyphOf(step: TurnStep): String = when (step.status) {
+-    StepStatus.DONE -> "✓"
+-    StepStatus.FAILED -> "✕"
+-    StepStatus.RUNNING -> "›"
+-    StepStatus.PENDING -> "•"
++/** The model's own task list, folded into one card that opens into its steps. */
++@Composable
++private fun PlanCard(steps: List<TurnStep>, open: Boolean, onToggle: () -> Unit) {
++    Surface(
++        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
++        shape = RoundedCornerShape(14.dp),
++        modifier = Modifier
++            .fillMaxWidth()
++            .clickable(onClick = onToggle)
++    ) {
++        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                Chevron(open = open)
++                Text(
++                    text = "شغّل ${steps.size} " + if (steps.size == 1) "خطوة" else "خطوات",
++                    style = MaterialTheme.typography.labelMedium,
++                    color = MaterialTheme.colorScheme.onSurface,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.weight(1f)
++                )
++                Spacer(Modifier.width(8.dp))
++                Text(
++                    text = TurnSteps.spanOf(steps),
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    maxLines = 1
++                )
++            }
++            if (open) {
++                Surface(
++                    color = MaterialTheme.colorScheme.surface,
++                    shape = RoundedCornerShape(12.dp),
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(top = 8.dp)
++                ) {
++                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
++                        steps.forEach { step ->
++                            Row(
++                                modifier = Modifier
++                                    .fillMaxWidth()
++                                    .padding(vertical = 3.dp),
++                                verticalAlignment = Alignment.CenterVertically
++                            ) {
++                                Box(
++                                    modifier = Modifier
++                                        .size(6.dp)
++                                        .background(dotColor(step.status), CircleShape)
++                                )
++                                Spacer(Modifier.width(8.dp))
++                                Text(
++                                    text = step.title,
++                                    style = MaterialTheme.typography.labelSmall,
++                                    color = if (step.status == StepStatus.PENDING) {
++                                        MaterialTheme.colorScheme.onSurfaceVariant
++                                    } else {
++                                        MaterialTheme.colorScheme.onSurface
++                                    },
++                                    maxLines = 1,
++                                    overflow = TextOverflow.Ellipsis,
++                                    modifier = Modifier.weight(1f)
++                                )
++                                Spacer(Modifier.width(8.dp))
++                                Text(
++                                    text = TurnSteps.valueOf(step),
++                                    style = MaterialTheme.typography.labelSmall,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    maxLines = 1
++                                )
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
+ }
+ 
++/** The bottom card while the turn runs: the spinner, what it is doing now, and that it is working. */
++@Composable
++private fun RunningCard(progress: TurnProgress) {
++    Surface(
++        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
++        shape = RoundedCornerShape(14.dp),
++        modifier = Modifier.fillMaxWidth()
++    ) {
++        Row(
++            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            CircularProgressIndicator(
++                modifier = Modifier.size(15.dp),
++                strokeWidth = 1.8.dp,
++                color = MaterialTheme.colorScheme.primary
++            )
++            Spacer(Modifier.width(10.dp))
++            Text(
++                text = progress.runningStep?.title?.ifBlank { null } ?: "جارى التفكير",
++                style = MaterialTheme.typography.labelMedium,
++                color = MaterialTheme.colorScheme.onSurface,
++                maxLines = 1,
++                overflow = TextOverflow.Ellipsis,
++                modifier = Modifier.weight(1f)
++            )
++            Spacer(Modifier.width(8.dp))
++            Text(
++                text = "شغّال",
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                maxLines = 1
++            )
++        }
++    }
++}
++
++@Composable
++private fun Chevron(open: Boolean) {
++    Icon(
++        imageVector = if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
++        contentDescription = if (open) "اقفل" else "افتح",
++        modifier = Modifier
++            .size(17.dp)
++            .padding(end = 4.dp),
++        tint = MaterialTheme.colorScheme.onSurfaceVariant
++    )
++}
++
++private fun dotColor(status: StepStatus): Color = when (status) {
++    StepStatus.DONE -> DONE_DOT
++    StepStatus.FAILED -> FAILED_DOT
++    StepStatus.RUNNING -> RUNNING_DOT
++    StepStatus.PENDING -> PENDING_DOT
++}
++
++/** The three dots the design uses: done, failed, and not yet. Fixed colours, readable in both themes. */
++private val DONE_DOT = Color(0xFF3E9A6B)
++private val FAILED_DOT = Color(0xFFC0563A)
++private val RUNNING_DOT = Color(0xFFC0563A)
++private val PENDING_DOT = Color(0xFF8A8F8A)
++
+ /** How many rows the panel shows before it starts hiding the oldest ones. */
+ private const val MAX_ROWS = 6
 diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
 index 3b5bf6f..cd7830b 100644
 --- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
@@ -3442,6 +4651,104 @@ index f9cb334..339045f 100644
              )
          }
      }
+diff --git a/app/src/test/java/dev/musaed/app/data/TurnStepValueTest.kt b/app/src/test/java/dev/musaed/app/data/TurnStepValueTest.kt
+new file mode 100644
+index 0000000..bcb05ba
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/data/TurnStepValueTest.kt
+@@ -0,0 +1,92 @@
++package dev.musaed.app.data
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * What a step's card shows at its far side. The rule is the same one the panel relies on: only what
++ * the app measured, never the tool's name, its arguments or a line of its answer.
++ */
++class TurnStepValueTest {
++
++    private fun step(
++        status: StepStatus = StepStatus.DONE,
++        startedAt: Long = 1_000L,
++        endedAt: Long = 3_200L
++    ) = TurnStep(title = "مطابقة الكشف مع دفتر الأستاذ", status = status, startedAt = startedAt, endedAt = endedAt)
++
++    @Test
++    fun aFinishedStepShowsHowLongItTook() {
++        assertEquals("2.2 ث", TurnSteps.valueOf(step()))
++    }
++
++    @Test
++    fun aStepPastAMinuteShowsMinutesAndSeconds() {
++        assertEquals("1:12", TurnSteps.valueOf(step(startedAt = 0L + 1_000L, endedAt = 1_000L + 72_000L)))
++    }
++
++    @Test
++    fun aStepThatNeverRanShowsNothingRatherThanZero() {
++        assertEquals("", TurnSteps.valueOf(step(startedAt = 0L, endedAt = 0L)))
++        assertEquals("", TurnSteps.duration(0L, 0L))
++        assertEquals("", TurnSteps.duration(5_000L, 5_000L))
++    }
++
++    @Test
++    fun aFailedStepWithNoTimeSaysItFailed() {
++        assertEquals("فشلت", TurnSteps.valueOf(step(status = StepStatus.FAILED, startedAt = 0L, endedAt = 0L)))
++    }
++
++    @Test
++    fun aFailedStepThatRanShowsItsTimeAndTheRowStaysRed() {
++        assertEquals("2.2 ث", TurnSteps.valueOf(step(status = StepStatus.FAILED)))
++    }
++
++    @Test
++    fun theGroupTakesItsSpanFromTheFirstStartToTheLastEnd() {
++        val steps = listOf(
++            step(startedAt = 1_000L, endedAt = 2_200L),
++            step(startedAt = 2_200L, endedAt = 2_800L),
++            step(startedAt = 2_800L, endedAt = 4_000L)
++        )
++        assertEquals("3.0 ث", TurnSteps.spanOf(steps))
++    }
++
++    @Test
++    fun aGroupWithNoTimesSaysNothing() {
++        assertEquals("", TurnSteps.spanOf(listOf(step(startedAt = 0L, endedAt = 0L))))
++    }
++
++    /**
++     * The rule, tested against the text that actually leaked: a reconcile receipt's own first line.
++     * The step keeps that line, and the row still cannot show it.
++     */
++    @Test
++    fun aRowCannotShowTheToolsOwnText() {
++        val receipt = "reconcile_files: statement \"sep.pdf\" against ledger \"gl.xlsx\", window ±3 day(s)\n" +
++            "statement: 600 rows rebuilt\nledger: 314 posting(s)\nIt holds the four sheets already"
++        val (opened, step) = TurnSteps.begin(
++            emptyList(),
++            "مطابقة الكشف مع دفتر الأستاذ · sep.pdf + gl.xlsx",
++            1_000L
++        )
++        val closed = TurnSteps.finish(opened, step.id, ok = true, resultText = receipt, now = 3_200L)
++        val (title, value) = TurnSteps.rowLines(closed.first())
++        val drawn = title + "\n" + value
++
++        // The raw line really is in the step - that is where it came from.
++        assertTrue(closed.first().detail.contains("reconcile_files"))
++        // None of it reaches the row.
++        listOf(
++            "musaed__reconcile_files",
++            "reconcile_files:",
++            "statement: 600 rows rebuilt",
++            "ledger: 314 posting(s)",
++            "It holds the four sheets already",
++            "window"
++        ).forEach { leak -> assertFalse("the row printed $leak", drawn.contains(leak)) }
++        assertEquals("2.2 ث", value)
++    }
++}
 diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt
 new file mode 100644
 index 0000000..3f88b52
@@ -3807,5 +5114,244 @@ index 0000000..3b8bc33
 +        assertEquals("صباح الخير", GreetingText.forHour(28))
 +        assertEquals("مساء الخير", GreetingText.forHour(-1))
 +        assertEquals("مساء الخير", GreetingText.forHour(24))
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/ui/chat/MessageTimeTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/MessageTimeTest.kt
+new file mode 100644
+index 0000000..7d67d42
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/chat/MessageTimeTest.kt
+@@ -0,0 +1,45 @@
++package dev.musaed.app.ui.chat
++
++import java.util.TimeZone
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++/** The time on an answer, in the smallest unit that is still true. */
++class MessageTimeTest {
++
++    private val zone = TimeZone.getTimeZone("Asia/Riyadh")
++    private val now = 1_767_000_000_000L // a fixed instant, so the test does not depend on today
++
++    @Test
++    fun aMessageFromTheLastMinuteSaysNow() {
++        assertEquals("الآن", MessageTime.label(now - 5_000L, now, zone))
++        assertEquals("الآن", MessageTime.label(now, now, zone))
++    }
++
++    @Test
++    fun theLastHourIsCountedInMinutes() {
++        assertEquals("قبل دقيقة", MessageTime.label(now - 60_000L, now, zone))
++        assertEquals("قبل دقيقتين", MessageTime.label(now - 2 * 60_000L, now, zone))
++        assertEquals("قبل 5 دقايق", MessageTime.label(now - 5 * 60_000L, now, zone))
++        assertEquals("قبل 40 دقيقة", MessageTime.label(now - 40 * 60_000L, now, zone))
++    }
++
++    @Test
++    fun anOlderMessageFromTodayShowsTheClock() {
++        val label = MessageTime.label(now - 5 * 60 * 60_000L, now, zone)
++        assertEquals(5, label.length)
++        assertEquals(':', label[2])
++    }
++
++    @Test
++    fun aMessageFromAnotherDayShowsTheDate() {
++        val label = MessageTime.label(now - 3 * 24 * 60 * 60_000L, now, zone)
++        assertEquals(5, label.length)
++        assertEquals('/', label[2])
++    }
++
++    @Test
++    fun aMessageWithNoTimeSaysNothing() {
++        assertEquals("", MessageTime.label(0L, now, zone))
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/ui/chat/OpenWithSheetTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/OpenWithSheetTest.kt
+new file mode 100644
+index 0000000..120d945
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/chat/OpenWithSheetTest.kt
+@@ -0,0 +1,102 @@
++package dev.musaed.app.ui.chat
++
++import android.app.Application
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.test.junit4.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.test.core.app.ApplicationProvider
++import dev.musaed.app.data.Artifact
++import dev.musaed.app.data.ArtifactKind
++import dev.musaed.app.ui.theme.MusaedTheme
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++/**
++ * The open-with sheet as the device would draw it, with the list of viewers handed in: what the
++ * sheet shows for a phone with two of the design's four, and for one that has none.
++ */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "ar-rSA-ldrtl-w411dp-h891dp-xxhdpi", application = Application::class)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class OpenWithSheetTest {
++
++    @get:Rule
++    val compose = createComposeRule()
++
++    private val artifact = Artifact(
++        id = "a1",
++        name = "تقرير المطابقة يناير 2026.xlsx",
++        kind = ArtifactKind.DOCUMENT,
++        mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
++        sizeBytes = 24_576
++    )
++
++    @Test
++    fun theSheetListsWhatThePhoneHasAndMarksTheBestOne() {
++        var opened: String? = null
++        var other = false
++        compose.setContent {
++            MusaedTheme(darkTheme = false) {
++                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
++                    OpenWithContent(
++                        artifact = artifact,
++                        viewers = listOf(
++                            Viewer("com.google.android.apps.docs", "Drive"),
++                            Viewer("com.microsoft.office.excel", "Excel")
++                        ),
++                        onOpenWith = { opened = it.packageName },
++                        onOtherApp = { other = true }
++                    )
++                }
++            }
++        }
++        compose.waitForIdle()
++
++        compose.onNodeWithText("فتح باستخدام").assertExists()
++        compose.onNodeWithText("تقرير المطابقة يناير 2026.xlsx · XLSX").assertExists()
++        // The brand's own name, not whatever the device translated it to.
++        compose.onNodeWithText("Microsoft Excel").assertExists()
++        compose.onNodeWithText("Drive").assertExists()
++        // One badge, on the row the rank puts first.
++        compose.onNodeWithText("الأفضل").assertExists()
++        compose.onNodeWithText("صلاحية قراءة مؤقتة للملف — بيتقفل بعد الفتح").assertExists()
++
++        compose.onNodeWithText("Microsoft Excel").performClick()
++        assertEquals("com.microsoft.office.excel", opened)
++
++        compose.onNodeWithText("فتح باستخدام تطبيق آخر").performClick()
++        assertEquals(true, other)
++    }
++
++    @Test
++    fun aPhoneWithNothingThatOpensItSaysSoAndStillOffersTheChooser() {
++        var other = false
++        compose.setContent {
++            MusaedTheme(darkTheme = false) {
++                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
++                    OpenWithContent(
++                        artifact = artifact,
++                        viewers = emptyList(),
++                        onOpenWith = {},
++                        onOtherApp = { other = true }
++                    )
++                }
++            }
++        }
++        compose.waitForIdle()
++
++        compose.onNodeWithText("مفيش تطبيق على الجهاز قال إنه بيفتح النوع ده", substring = true).assertExists()
++        compose.onNodeWithText("الأفضل").assertDoesNotExist()
++        compose.onNodeWithText("فتح باستخدام تطبيق آخر").performClick()
++        assertEquals(true, other)
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/ui/chat/OpenWithTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/OpenWithTest.kt
+new file mode 100644
+index 0000000..19888fe
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/chat/OpenWithTest.kt
+@@ -0,0 +1,74 @@
++package dev.musaed.app.ui.chat
++
++import dev.musaed.app.data.Artifact
++import dev.musaed.app.data.ArtifactKind
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++/** What the open-with sheet lists and in what order, without a phone. */
++class OpenWithTest {
++
++    private fun viewer(packageName: String, label: String) = Viewer(packageName, label)
++
++    @Test
++    fun theDesignsFourComeFirstInTheDesignsOrder() {
++        val ranked = OpenWith.rank(
++            listOf(
++                viewer("com.google.android.apps.docs", "Drive"),
++                viewer("com.example.viewer", "Any Viewer"),
++                viewer("cn.wps.moffice_eng", "WPS Office"),
++                viewer("com.google.android.apps.docs.editors.sheets", "Google Sheets"),
++                viewer("com.microsoft.office.excel", "Microsoft Excel")
++            )
++        )
++        assertEquals(
++            listOf(
++                "com.microsoft.office.excel",
++                "com.google.android.apps.docs.editors.sheets",
++                "cn.wps.moffice_eng",
++                "com.google.android.apps.docs",
++                "com.example.viewer"
++            ),
++            ranked.map { it.packageName }
++        )
++    }
++
++    @Test
++    fun aPhoneWithOneOfThemListsThatOneAndNothingElse() {
++        val only = listOf(viewer("com.microsoft.office.excel", "Excel"))
++        assertEquals(1, OpenWith.rank(only).size)
++        assertEquals("com.microsoft.office.excel", OpenWith.best(only))
++    }
++
++    @Test
++    fun theBrandsOwnNameIsUsedWhenThePackageIsOneOfTheFour() {
++        assertEquals("Microsoft Excel", OpenWith.labelOf(viewer("com.microsoft.office.excel", "Excel (ar)")))
++        // Anything else keeps the name the device gave it.
++        assertEquals("Any Viewer", OpenWith.labelOf(viewer("com.example.viewer", "Any Viewer")))
++    }
++
++    @Test
++    fun aPhoneWithNothingThatCanOpenItHasNoBest() {
++        assertNull(OpenWith.best(emptyList()))
++        assertEquals(emptyList<Viewer>(), OpenWith.rank(emptyList()))
++    }
++
++    @Test
++    fun theLineUnderTheTitleNamesTheFileAndItsFormat() {
++        val artifact = Artifact(
++            id = "a1",
++            name = "تقرير المطابقة يناير 2026.xlsx",
++            kind = ArtifactKind.DOCUMENT,
++            mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
++            sizeBytes = 24_576
++        )
++        assertEquals("تقرير المطابقة يناير 2026.xlsx · XLSX", OpenWith.subtitle(artifact))
++    }
++
++    @Test
++    fun aFileWithNoFormatIsJustItsName() {
++        val artifact = Artifact(id = "a2", name = "receipt", kind = ArtifactKind.DOCUMENT, mime = "text/plain")
++        assertEquals("receipt", OpenWith.subtitle(artifact))
 +    }
 +}
