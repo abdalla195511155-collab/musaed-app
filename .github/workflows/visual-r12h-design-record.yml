@@ -437,6 +437,14 @@ jobs:
 
         adb shell wm density
 
+        # Gesture navigation, so the bottom of each frame matches the design frames.
+
+        adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural || true
+
+        adb shell cmd overlay list --category com.android.internal.systemui.navbar | head -5 || true
+
+        adb shell settings get secure navigation_mode || true
+
         mkdir -p rec stills
 
         adb shell screenrecord --time-limit 165 --bit-rate 6000000 /sdcard/recon-1.mp4 &
