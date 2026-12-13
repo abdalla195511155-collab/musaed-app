@@ -1,3 +1,38 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt b/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
+index 118b8a6..2adbe4c 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
+@@ -1,6 +1,7 @@
+ package dev.musaed.app
+ 
+ import androidx.compose.ui.test.junit4.createComposeRule
++import androidx.compose.ui.test.assertIsDisplayed
+ import androidx.compose.ui.test.onNodeWithText
+ import androidx.compose.ui.test.performClick
+ import dev.musaed.app.data.ToolApproval
+@@ -39,6 +40,12 @@ class ApprovalCardTest {
+             }
+         }
+ 
++        // What a person decides on is a sentence, not a wire name: neither the tool's id nor the
++        // server it came from is anywhere on the card's face.
++        compose.onNodeWithText("أداة هتشتغل على notes.md").assertIsDisplayed()
++        compose.onNodeWithText("write_file").assertDoesNotExist()
++        compose.onNodeWithText("سيرفر الاختبار", substring = true).assertDoesNotExist()
++
+         compose.onNodeWithText("السماح مرة").performClick()
+         assertEquals("once", decision)
+ 
+@@ -47,5 +54,9 @@ class ApprovalCardTest {
+ 
+         compose.onNodeWithText("رفض").performClick()
+         assertEquals("deny", decision)
++
++        // The id and the server are still there for support, one tap away.
++        compose.onNodeWithText("التفاصيل التقنية").performClick()
++        compose.onNodeWithText("سيرفر الاختبار · write_file").assertIsDisplayed()
+     }
+ }
 diff --git a/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt b/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt
 index f473b94..791ee67 100644
 --- a/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt
@@ -30,7 +65,7 @@ index f473b94..791ee67 100644
          tapDesc("إرسال")
          waitForText("أهلاً بيك", 30_000)
 diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
-index 1b85bfa..9cfe027 100644
+index 1b85bfa..6f566c0 100644
 --- a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
 @@ -135,7 +135,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
@@ -60,7 +95,17 @@ index 1b85bfa..9cfe027 100644
                  " wanted=" + expected
          )
      }
-@@ -181,7 +181,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+@@ -169,7 +169,8 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+     fun theAddOnsPathFromTheComposerToASkillInPlay() {
+         // 1. The list the "+" leads to: the installed add-ons and their status.
+         waitForText("أدوات المحاسبة")
+-        assertTrue(hasText("مفعّل · مهارتين"))
++        // The row says the add-on's own one line under its name, the way the map draws it.
++        assertTrue(hasText("حزمة مهارات مالية"))
+         shoot("22-installed-add-ons")
+ 
+         // 2. That add-on's skills, each with a one-line description.
+@@ -181,7 +182,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
  
          // Picking one returns to the chat with a removable chip, not an inserted slash command.
          pickSkill("تسوية الحسابات")
@@ -69,7 +114,7 @@ index 1b85bfa..9cfe027 100644
          waitForDesc("شيل المهارة")
          assertEquals("Picking a skill does not insert text", "", composerText())
          assertEquals("addon:owner/finance-tools:تسوية الحسابات", Graph.chat.selectedSkill.value?.id)
-@@ -209,7 +209,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+@@ -209,7 +210,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
          waitForText("تسوية من ميزان المراجعة")
          pickSkill("تسوية الحسابات")
  
@@ -78,7 +123,7 @@ index 1b85bfa..9cfe027 100644
          waitForDesc("شيل المهارة")
          assertEquals("Picking a skill does not insert text", "", composerText())
          assertEquals(
-@@ -234,7 +234,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+@@ -234,7 +235,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
          shoot("27-plugin-skills")
  
          pickSkill("reconciliation")
@@ -110,7 +155,7 @@ index 90ba799..2dc0e11 100644
          typeIntoField(0, "/تسوية-الحسابات اكتب")
          tapDesc("إرسال")
 diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
-index ce0d450..f265f6a 100644
+index ce0d450..29e412a 100644
 --- a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
 @@ -71,7 +71,7 @@ class ComposerScreensTest {
@@ -156,21 +201,24 @@ index ce0d450..f265f6a 100644
      }
  
      @Test
-@@ -120,16 +117,22 @@ class ComposerScreensTest {
+@@ -120,16 +117,23 @@ class ComposerScreensTest {
              }
          }
  
 +        compose.onNodeWithText("مثبتة").assertIsDisplayed()
          compose.onNodeWithText("أدوات المحاسبة").assertIsDisplayed()
-         compose.onNodeWithText("مفعّل · مهارتين").assertIsDisplayed()
+-        compose.onNodeWithText("مفعّل · مهارتين").assertIsDisplayed()
++        // One line under each name: what the add-on says it is, and nothing else.
++        compose.onNodeWithText("حزمة مهارات مالية").assertIsDisplayed()
          compose.onNodeWithText("finance").assertIsDisplayed()
-         compose.onNodeWithText("مفعّل · مهارة واحدة").assertIsDisplayed()
+-        compose.onNodeWithText("مفعّل · مهارة واحدة").assertIsDisplayed()
 -        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").assertIsDisplayed()
-+        // The map's second section, and the kinds under it.
++        compose.onNodeWithText("Financial workflows").assertIsDisplayed()
++        // The map's second section. The app has no catalogue, so it says so instead of listing
++        // entries that do not exist, and the kinds of component are not a section of their own.
 +        compose.onNodeWithText("متاحة").assertIsDisplayed()
-+        compose.onNodeWithText("المهارات").assertIsDisplayed()
-+        compose.onNodeWithText("الوكلاء").assertIsDisplayed()
-+        compose.onNodeWithText("الأدوات").assertIsDisplayed()
++        compose.onNodeWithText("مفيش إضافات معلنة", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("أنواع المكوّنات").assertDoesNotExist()
 +        compose.onNodeWithText("إضافة أو إدارة الإضافات").assertIsDisplayed()
  
          compose.onNodeWithText("أدوات المحاسبة").performClick()
@@ -181,7 +229,7 @@ index ce0d450..f265f6a 100644
          assertTrue(managed)
      }
  
-@@ -147,8 +150,8 @@ class ComposerScreensTest {
+@@ -147,8 +151,8 @@ class ComposerScreensTest {
              }
          }
  
@@ -640,7 +688,7 @@ index e95278b..47e85e5 100644
              <action android:name="android.intent.action.VIEW" />
              <data android:scheme="content" android:mimeType="text/plain" />
 diff --git a/app/src/main/java/dev/musaed/app/MainActivity.kt b/app/src/main/java/dev/musaed/app/MainActivity.kt
-index 168f8fa..53001bd 100644
+index 168f8fa..84f6e37 100644
 --- a/app/src/main/java/dev/musaed/app/MainActivity.kt
 +++ b/app/src/main/java/dev/musaed/app/MainActivity.kt
 @@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
@@ -669,7 +717,16 @@ index 168f8fa..53001bd 100644
      val drawerState = rememberDrawerState(DrawerValue.Closed)
      val scope = rememberCoroutineScope()
      val snackbar = remember { SnackbarHostState() }
-@@ -193,26 +205,17 @@ private fun RootScreen(startRoute: String? = null) {
+@@ -141,6 +153,8 @@ private fun RootScreen(startRoute: String? = null) {
+ 
+     val conversations by chatViewModel.conversations.collectAsState()
+     val currentId by chatViewModel.currentId.collectAsState()
++    // Read once here, so the chat's add-ons sheet and the list's own route show the same list.
++    val composerComponents by composerAddOnsViewModel.components.collectAsState()
+ 
+     fun go(route: String) {
+         scope.launch { drawerState.close() }
+@@ -193,26 +207,20 @@ private fun RootScreen(startRoute: String? = null) {
                  modifier = Modifier.padding(padding)
              ) {
                  composable("chat") {
@@ -689,7 +746,10 @@ index 168f8fa..53001bd 100644
 -                                "composer-addons/" + android.net.Uri.encode(component.id)
 -                            )
 -                        }
-+                        onOpenAddOns = { navController.navigate("composer-addons") }
++                        // The add-ons are a sheet over the chat now, as the design draws them.
++                        components = composerComponents,
++                        onSelectAddOnSkill = composerAddOnsViewModel::select,
++                        onManageAddOns = { navController.navigate("addons") }
                      )
                  }
                  composable("composer-addons") {
@@ -698,13 +758,12 @@ index 168f8fa..53001bd 100644
                      dev.musaed.app.ui.composer.AddOnComponentsScreen(
                          components = components,
                          onBack = { navController.popBackStack() },
-@@ -222,7 +225,12 @@ private fun RootScreen(startRoute: String? = null) {
+@@ -222,7 +230,11 @@ private fun RootScreen(startRoute: String? = null) {
                              )
                          },
                          // Management and adding a new one live where they already live.
 -                        onManage = { navController.navigate("addons") }
 +                        onManage = { navController.navigate("addons") },
-+                        onOpenSkills = { navController.navigate("skills") },
 +                        // The tinted row is the add-on the conversation's skill came from.
 +                        selectedId = components.firstOrNull { component ->
 +                            chosen != null && component.skills.any { it.id == chosen?.id }
@@ -835,7 +894,7 @@ index 2d2e290..3ac6787 100644
      enum class Role(val wire: String) {
          USER("user"), ASSISTANT("assistant"), SYSTEM("system"), TOOL("tool")
 diff --git a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
-index 1792843..bf956da 100644
+index 1792843..04b1cf5 100644
 --- a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
 +++ b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
 @@ -179,6 +179,52 @@ object TurnSteps {
@@ -891,6 +950,28 @@ index 1792843..bf956da 100644
      /** `1:12`, or `0:07`. Empty when there is nothing to say. */
      fun clock(ms: Long): String {
          if (ms <= 0L) return ""
+@@ -208,6 +254,21 @@ object TurnSteps {
+         }
+     }
+ 
++    /**
++     * The one sentence an approval card shows before a person says yes. A tool the app knows says
++     * what it will do and on which files. Any other tool says that it will work on the files in the
++     * card, because its wire name and its server are support details, not something to decide on.
++     */
++    fun approval(server: String, tool: String, argumentsJson: String): String {
++        val qualified = if (server.isBlank()) tool else server + "__" + tool
++        val spoken = label(qualified, argumentsJson)
++        val fallback = if (server.isBlank()) tool else "تشغيل $tool على $server"
++        if (spoken != fallback) return spoken
++        val path = pathIn(argumentsJson)
++        return if (path.isBlank()) "أداة هتشتغل على الملفات اللي تحت"
++        else "أداة هتشتغل على $path"
++    }
++
+     /** True for the one call that is the plan itself, which is not a step of the work. */
+     fun isPlanCall(qualifiedName: String): Boolean = qualifiedName.endsWith("__" + PlanSteps.TOOL) ||
+         qualifiedName == PlanSteps.TOOL
 diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
 index 016c8c0..24e69ff 100644
 --- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
@@ -1210,7 +1291,7 @@ index 1e089f0..b8ce3db 100644
      fun chooser(context: Context, artifact: Artifact, file: File): Intent =
          Intent.createChooser(viewIntent(context, artifact, file), "افتح ${artifact.name}").apply {
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-index 44a7f3c..c3c790b 100644
+index 44a7f3c..1f94dee 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 @@ -3,7 +3,6 @@ package dev.musaed.app.ui.chat
@@ -1258,9 +1339,11 @@ index 44a7f3c..c3c790b 100644
  import androidx.compose.material.icons.outlined.Mic
  import androidx.compose.material.icons.outlined.Stop
  import androidx.compose.material3.Button
-@@ -69,7 +75,13 @@ import androidx.compose.runtime.setValue
+@@ -68,8 +74,15 @@ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
  import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.graphics.vector.ImageVector
  import androidx.compose.ui.platform.LocalContext
@@ -1272,27 +1355,31 @@ index 44a7f3c..c3c790b 100644
  import androidx.compose.ui.text.style.TextAlign
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
-@@ -82,7 +94,6 @@ import dev.musaed.app.data.ToolApproval
+@@ -82,8 +95,8 @@ import dev.musaed.app.data.ToolApproval
  import dev.musaed.app.data.composer.AddOnComponent
  import dev.musaed.app.data.composer.ComponentSkill
  import dev.musaed.app.data.composer.SelectedSkill
 -import dev.musaed.app.data.composer.SkillSelection
  import dev.musaed.app.ui.composer.ComposerAddMenuSheet
++import dev.musaed.app.ui.composer.ComposerAddOnsSheet
  import kotlinx.coroutines.launch
  
-@@ -93,10 +104,7 @@ fun ChatHomeScreen(
+ @OptIn(ExperimentalMaterial3Api::class)
+@@ -93,10 +106,10 @@ fun ChatHomeScreen(
      userName: String,
      onOpenDrawer: () -> Unit,
      onOpenSettings: () -> Unit,
 -    onOpenAddOns: () -> Unit = {},
--    components: List<AddOnComponent> = emptyList(),
++    /** The add-ons the sheet lists, and the way to put one's skill in the composer. */
+     components: List<AddOnComponent> = emptyList(),
 -    onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
 -    onOpenComponent: (AddOnComponent) -> Unit = {}
-+    onOpenAddOns: () -> Unit = {}
++    onSelectAddOnSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
++    onManageAddOns: () -> Unit = {}
  ) {
      val messages by viewModel.messages.collectAsState()
      val status by viewModel.status.collectAsState()
-@@ -117,20 +125,44 @@ fun ChatHomeScreen(
+@@ -117,20 +130,46 @@ fun ChatHomeScreen(
          ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
  
      val context = LocalContext.current
@@ -1333,13 +1420,15 @@ index 44a7f3c..c3c790b 100644
      var showProjects by remember { mutableStateOf(false) }
      var showSkills by remember { mutableStateOf(false) }
      var showAddMenu by remember { mutableStateOf(false) }
++    var showAddOns by remember { mutableStateOf(false) }
++    var openAddOnId by remember { mutableStateOf<String?>(null) }
  
 -    val snackbar = remember { SnackbarHostState() }
 -    val scope = rememberCoroutineScope()
      val listState = rememberLazyListState()
  
      // A new message scrolls itself into view, and so does the approval card. The card is not a
-@@ -154,35 +186,19 @@ fun ChatHomeScreen(
+@@ -154,35 +193,18 @@ fun ChatHomeScreen(
      Scaffold(
          snackbarHost = { SnackbarHost(snackbar) },
          topBar = {
@@ -1382,13 +1471,12 @@ index 44a7f3c..c3c790b 100644
 +                    ),
 +                spendTodayUsd = settings.spendTodayUsd,
 +                onBack = viewModel::newChat,
-+                onNewChat = viewModel::newChat,
 +                onOpenDrawer = onOpenDrawer
 +            )
          }
      ) { padding ->
          Column(
-@@ -196,11 +212,7 @@ fun ChatHomeScreen(
+@@ -196,11 +218,7 @@ fun ChatHomeScreen(
                      modifier = Modifier.weight(1f)
                  )
              } else if (messages.isEmpty()) {
@@ -1401,7 +1489,7 @@ index 44a7f3c..c3c790b 100644
              } else {
                  Conversation(
                      messages = messages,
-@@ -210,27 +222,19 @@ fun ChatHomeScreen(
+@@ -210,27 +228,19 @@ fun ChatHomeScreen(
                      onSaveCode = { language, code -> viewModel.saveArtifact(language, code) },
                      onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
                      onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
@@ -1439,7 +1527,7 @@ index 44a7f3c..c3c790b 100644
                      modifier = Modifier.weight(1f)
                  )
              }
-@@ -252,7 +256,10 @@ fun ChatHomeScreen(
+@@ -252,7 +262,15 @@ fun ChatHomeScreen(
  
              TurnStepsPanel(progress = progress)
  
@@ -1448,10 +1536,39 @@ index 44a7f3c..c3c790b 100644
 +            // and in words; the status line would only say the same thing twice, and would name
 +            // the tool by its wire name.
 +            StatusLine(status = status, panelSpeaks = progress.running && !progress.isEmpty)
++
++            // One reading of what is in the composer, so the card and the line under it cannot
++            // disagree about whether a skill is in play.
++            val composerSkillToken = remember(input) { viewModel.skillTokenStatus(input) }
++            val composerSkillInPlay = selectedSkill != null || composerSkillToken != null
  
              Composer(
                  value = input,
-@@ -285,6 +292,44 @@ fun ChatHomeScreen(
+@@ -269,7 +287,7 @@ fun ChatHomeScreen(
+                 readingFiles = readingFiles,
+                 selectedSkill = selectedSkill,
+                 skillAvailable = remember(selectedSkill) { viewModel.skillAvailable(selectedSkill) },
+-                skillToken = remember(input) { viewModel.skillTokenStatus(input) },
++                skillToken = composerSkillToken,
+                 pendingInsertion = pendingInsertion,
+                 onInsertionConsumed = viewModel::composerInsertionConsumed,
+                 onClearSkill = viewModel::clearSkill,
+@@ -280,11 +298,58 @@ fun ChatHomeScreen(
+                 onSkills = { showSkills = true },
+                 onModels = { showModels = true },
+                 onProjects = { showProjects = true },
+-                onAddMenu = { showAddMenu = true }
++                onAddMenu = { showAddMenu = true },
++                suggestions = if (
++                    input.isBlank() && pending.isEmpty() && !composerSkillInPlay &&
++                    status !is ChatStatus.Thinking && status !is ChatStatus.RunningTool
++                ) COMPOSER_SUGGESTIONS else emptyList(),
++                onPickSuggestion = viewModel::onInputChange,
++                hint = ComposerHint.line(
++                    skills = if (composerSkillInPlay) 1 else 0,
++                    files = pending.size
++                )
+             )
          }
      }
  
@@ -1496,24 +1613,50 @@ index 44a7f3c..c3c790b 100644
      if (showModels) {
          ModelSheet(
              keys = keys,
-@@ -336,16 +381,6 @@ fun ChatHomeScreen(
+@@ -335,18 +400,32 @@ fun ChatHomeScreen(
+             },
              onAddOns = {
                  showAddMenu = false
-                 onOpenAddOns()
+-                onOpenAddOns()
 -            },
--            components = components,
++                openAddOnId = null
++                showAddOns = true
++            }
++        )
++    }
++
++    if (showAddOns) {
++        val inPlay = components.firstOrNull { component ->
++            selectedSkill != null && component.skills.any { it.id == selectedSkill?.id }
++        }?.id
++        ComposerAddOnsSheet(
+             components = components,
 -            selectedSkillId = selectedSkill?.id,
 -            onPickSkill = { component, skill ->
 -                showAddMenu = false
 -                onPickSkill(component, skill)
--            },
++            selectedId = inPlay,
++            openComponentId = openAddOnId,
++            onDismiss = {
++                showAddOns = false
++                openAddOnId = null
+             },
 -            onOpenComponent = { component ->
 -                showAddMenu = false
 -                onOpenComponent(component)
-             }
+-            }
++            onOpenComponent = { openAddOnId = it.id },
++            onBackToList = { openAddOnId = null },
++            onManage = {
++                showAddOns = false
++                openAddOnId = null
++                onManageAddOns()
++            },
++            onSelectSkill = onSelectAddOnSkill
          )
      }
-@@ -401,12 +436,14 @@ private fun NoKeysOnboarding(onOpenSettings: () -> Unit, modifier: Modifier = Mo
+ }
+@@ -401,12 +480,14 @@ private fun NoKeysOnboarding(onOpenSettings: () -> Unit, modifier: Modifier = Mo
      }
  }
  
@@ -1533,7 +1676,7 @@ index 44a7f3c..c3c790b 100644
      Column(
          modifier = modifier
              .fillMaxWidth()
-@@ -414,42 +451,103 @@ private fun Greeting(
+@@ -414,42 +495,99 @@ private fun Greeting(
          verticalArrangement = Arrangement.Center,
          horizontalAlignment = Alignment.CenterHorizontally
      ) {
@@ -1586,7 +1729,6 @@ index 44a7f3c..c3c790b 100644
 +    title: String?,
 +    spendTodayUsd: Double,
 +    onBack: () -> Unit,
-+    onNewChat: () -> Unit,
 +    onOpenDrawer: () -> Unit
 +) {
 +    Row(
@@ -1614,9 +1756,6 @@ index 44a7f3c..c3c790b 100644
 +                SparkleStar(color = MaterialTheme.colorScheme.primary, side = 15.dp)
 +            }
 +            Spacer(Modifier.weight(1f))
-+            IconButton(onClick = onNewChat) {
-+                Icon(Icons.Outlined.Add, contentDescription = "محادثة جديدة")
-+            }
 +            IconButton(onClick = onOpenDrawer) {
 +                Icon(Icons.Outlined.MoreVert, contentDescription = "القائمة")
 +            }
@@ -1625,8 +1764,8 @@ index 44a7f3c..c3c790b 100644
 +                Icon(
 +                    Icons.AutoMirrored.Outlined.ArrowBack,
 +                    contentDescription = "رجوع"
-+                )
-+            }
+                 )
+             }
 +            Column(modifier = Modifier.weight(1f)) {
 +                Text(
 +                    text = title,
@@ -1634,7 +1773,7 @@ index 44a7f3c..c3c790b 100644
 +                    color = MaterialTheme.colorScheme.onSurface,
 +                    maxLines = 1,
 +                    overflow = TextOverflow.Ellipsis
-                 )
++                )
 +                if (spendTodayUsd > 0) {
 +                    Text(
 +                        text = "≈ \$${String.format("%.3f", spendTodayUsd)} النهاردة",
@@ -1646,7 +1785,7 @@ index 44a7f3c..c3c790b 100644
 +            }
 +            IconButton(onClick = onOpenDrawer) {
 +                Icon(Icons.Outlined.MoreVert, contentDescription = "القائمة")
-             }
++            }
          }
      }
  }
@@ -1657,7 +1796,7 @@ index 44a7f3c..c3c790b 100644
  @Composable
  private fun Conversation(
      messages: List<ChatMessage>,
-@@ -463,6 +561,8 @@ private fun Conversation(
+@@ -463,6 +601,8 @@ private fun Conversation(
      onAllowOnce: () -> Unit,
      onAlways: () -> Unit,
      onDeny: () -> Unit,
@@ -1666,7 +1805,7 @@ index 44a7f3c..c3c790b 100644
      modifier: Modifier = Modifier
  ) {
      // A tool result is drawn from the call that produced it, so the card can say what the step
-@@ -474,7 +574,7 @@ private fun Conversation(
+@@ -474,7 +614,7 @@ private fun Conversation(
      }
      LazyColumn(
          state = listState,
@@ -1675,7 +1814,7 @@ index 44a7f3c..c3c790b 100644
              .fillMaxWidth()
              .padding(horizontal = 14.dp),
          verticalArrangement = Arrangement.spacedBy(12.dp)
-@@ -488,7 +588,9 @@ private fun Conversation(
+@@ -488,7 +628,9 @@ private fun Conversation(
                  onSaveCode = onSaveCode,
                  onVerify = onVerify,
                  onSaveAttachment = onSaveAttachment,
@@ -1686,7 +1825,7 @@ index 44a7f3c..c3c790b 100644
              )
          }
          approval?.let { pending ->
-@@ -514,7 +616,9 @@ private fun MessageRow(
+@@ -514,7 +656,9 @@ private fun MessageRow(
      onSaveCode: (String, String) -> Unit,
      onVerify: (String) -> Unit,
      onSaveAttachment: (Attachment) -> Unit,
@@ -1697,7 +1836,7 @@ index 44a7f3c..c3c790b 100644
  ) {
      when (message.role) {
          ChatMessage.Role.SYSTEM -> Text(
-@@ -532,24 +636,27 @@ private fun MessageRow(
+@@ -532,24 +676,27 @@ private fun MessageRow(
              modifier = Modifier.fillMaxWidth()
          ) {
              if (message.attachments.isNotEmpty()) {
@@ -1729,7 +1868,7 @@ index 44a7f3c..c3c790b 100644
                      }
                  }
              }
-@@ -663,11 +770,33 @@ private fun MessageRow(
+@@ -663,11 +810,33 @@ private fun MessageRow(
              if (message.content.isNotBlank()) {
                  MarkdownText(text = message.content, onSaveCode = onSaveCode)
              }
@@ -1763,7 +1902,7 @@ index 44a7f3c..c3c790b 100644
              if (message.streaming) {
                  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                      CircularProgressIndicator(
-@@ -732,12 +861,15 @@ private fun MessageRow(
+@@ -732,12 +901,15 @@ private fun MessageRow(
  }
  
  @Composable
@@ -1781,19 +1920,76 @@ index 44a7f3c..c3c790b 100644
          is ChatStatus.Switching -> "اتبدل ${status.from} ← ${status.to} · ${status.reason}"
          is ChatStatus.Failed -> ErrorText.arabic(status.message)
      }
-@@ -803,82 +935,22 @@ internal fun Composer(
-             .padding(horizontal = 10.dp, vertical = 8.dp)
+@@ -774,7 +946,12 @@ internal fun Composer(
+     onSkills: () -> Unit,
+     onModels: () -> Unit,
+     onProjects: () -> Unit,
+-    onAddMenu: () -> Unit
++    onAddMenu: () -> Unit,
++    /** The two phrases the map puts above the card on an empty composer. Empty hides the row. */
++    suggestions: List<String> = emptyList(),
++    onPickSuggestion: (String) -> Unit = {},
++    /** The muted line under the card, worked out by [ComposerHint]. */
++    hint: String = ""
+ ) {
+     // The field carries its own cursor so an inserted `/skill-name` lands where he is writing.
+     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+@@ -794,203 +971,255 @@ internal fun Composer(
+         }
+     }
+ 
+-    Surface(
+-        color = MaterialTheme.colorScheme.surfaceVariant,
+-        shape = RoundedCornerShape(24.dp),
++    Column(
+         modifier = Modifier
+             .fillMaxWidth()
+             .imePadding()
+-            .padding(horizontal = 10.dp, vertical = 8.dp)
      ) {
-         Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
--            Row(
+-        Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
++        if (suggestions.isNotEmpty()) {
++            // The map's two phrases sit above the card, on the ground, and go quiet as soon as
++            // there is something to send: a suggestion under a written message is noise.
+             Row(
 -                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
 -                verticalAlignment = Alignment.CenterVertically
--            ) {
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 4.dp),
++                horizontalArrangement = Arrangement.spacedBy(8.dp)
+             ) {
 -                Chip(text = modelLabel, onClick = onModels)
 -                Spacer(Modifier.width(6.dp))
 -                Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
--            }
--
++                suggestions.forEach { phrase ->
++                    Box(
++                        modifier = Modifier
++                            .clip(RoundedCornerShape(50))
++                            .background(MaterialTheme.colorScheme.surfaceVariant)
++                            .clickable { onPickSuggestion(phrase) }
++                    ) {
++                        Row(
++                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
++                            verticalAlignment = Alignment.CenterVertically
++                        ) {
++                            Text(
++                                text = phrase,
++                                style = MaterialTheme.typography.labelMedium,
++                                color = MaterialTheme.colorScheme.onSurface,
++                                maxLines = 1
++                            )
++                            Spacer(Modifier.width(6.dp))
++                            SparkleStar(
++                                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                side = 13.dp
++                            )
++                        }
++                    }
++                }
+             }
++        }
+ 
 -            if (pending.isNotEmpty() || readingFiles) {
 -                Row(
 -                    modifier = Modifier
@@ -1806,16 +2002,99 @@ index 44a7f3c..c3c790b 100644
 -                            modifier = Modifier.size(14.dp),
 -                            strokeWidth = 1.5.dp,
 -                            color = MaterialTheme.colorScheme.primary
--                        )
++        Surface(
++            color = MaterialTheme.colorScheme.surfaceVariant,
++            shape = RoundedCornerShape(24.dp),
++            modifier = Modifier
++                .fillMaxWidth()
++                .padding(horizontal = 10.dp, vertical = 8.dp)
++        ) {
++            Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
++                // The skill in play sits on a row of its own above the files, the way the design shows
++                // it: a thing attached to this message, taken off the same way a file is. With none
++                // chosen, the same row says how to choose one, so the state and the way to change it
++                // are one line. The row says the skill's name and nothing else: the add-on it came
++                // from was the thing he chose in the picker a moment ago.
++                val skillLine: Pair<String, Boolean>? = when {
++                    skillToken != null && skillToken.available -> skillToken.name to true
++                    skillToken != null -> skillToken.note.ifBlank {
++                        "مفيش مهارة اسمها «/${skillToken.token}»"
++                    } to false
++
++                    selectedSkill != null && skillAvailable -> selectedSkill.name to true
++                    selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
++                    else -> null
++                }
++                if (skillLine == null) {
++                    Row(
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .padding(start = 10.dp, end = 4.dp, top = 2.dp)
++                            .clickable { onSkills() },
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        Icon(
++                            Icons.Outlined.AutoAwesome,
++                            contentDescription = null,
++                            modifier = Modifier.size(13.dp),
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                        Spacer(Modifier.width(6.dp))
++                        Text(
++                            text = "مفيش مهارة مختارة · اضغط تختار مهارة",
++                            style = MaterialTheme.typography.labelSmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            maxLines = 1,
++                            overflow = TextOverflow.Ellipsis
+                         )
 -                        Spacer(Modifier.width(8.dp))
--                    }
+                     }
 -                    pending.forEach { attachment ->
 -                        AttachmentChip(attachment = attachment, onRemove = { onRemoveAttachment(attachment.id) })
--                        Spacer(Modifier.width(6.dp))
--                    }
--                }
++                } else {
++                    val (text, ok) = skillLine
++                    Row(
++                        modifier = Modifier
++                            .padding(start = 10.dp, end = 4.dp, top = 2.dp)
++                            .background(
++                                if (ok) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
++                                else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
++                                RoundedCornerShape(20.dp)
++                            )
++                            .clickable { onSkills() }
++                            .padding(start = 10.dp, end = 4.dp),
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        SparkleStar(
++                            color = if (ok) MaterialTheme.colorScheme.primary
++                            else MaterialTheme.colorScheme.error,
++                            side = 12.dp
++                        )
+                         Spacer(Modifier.width(6.dp))
++                        Text(
++                            text = text,
++                            style = MaterialTheme.typography.labelMedium,
++                            color = if (ok) MaterialTheme.colorScheme.primary
++                            else MaterialTheme.colorScheme.error,
++                            maxLines = 1,
++                            overflow = TextOverflow.Ellipsis,
++                            modifier = Modifier.widthIn(max = 230.dp)
++                        )
++                        if (selectedSkill != null) {
++                            IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
++                                Icon(
++                                    Icons.Outlined.Close,
++                                    contentDescription = "شيل المهارة",
++                                    modifier = Modifier.size(13.dp),
++                                    tint = if (ok) MaterialTheme.colorScheme.primary
++                                    else MaterialTheme.colorScheme.onSurfaceVariant
++                                )
++                            }
++                        }
+                     }
+                 }
 -            }
--
+ 
 -            TextField(
 -                value = field,
 -                onValueChange = {
@@ -1849,169 +2128,117 @@ index 44a7f3c..c3c790b 100644
 -                skillToken != null && skillToken.available ->
 -                    "المهارة في الرسالة: ${skillToken.name}" to true
 -
-+            // The skill in play sits on a row of its own above the files, the way the design shows
-+            // it: a thing attached to this message, taken off the same way a file is. With none
-+            // chosen, the same row says how to choose one, so the state and the way to change it
-+            // are one line. The row says the skill's name and nothing else: the add-on it came
-+            // from was the thing he chose in the picker a moment ago.
-+            val skillLine: Pair<String, Boolean>? = when {
-+                skillToken != null && skillToken.available -> skillToken.name to true
-                 skillToken != null -> skillToken.note.ifBlank {
-                     "مفيش مهارة اسمها «/${skillToken.token}»"
-                 } to false
+-                skillToken != null -> skillToken.note.ifBlank {
+-                    "مفيش مهارة اسمها «/${skillToken.token}»"
+-                } to false
 -                selectedSkill != null && skillAvailable ->
 -                    "المهارة في المحادثة: ${SkillSelection.label(selectedSkill)}" to true
- 
-+                selectedSkill != null && skillAvailable -> selectedSkill.name to true
-                 selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
-                 else -> null
-             }
+-
+-                selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
+-                else -> null
+-            }
 -            // No skill chosen yet: say how to choose one, in the same place the chosen one will
 -            // be named, so the state and the way to change it are the same row.
 -            if (line == null) {
-+            if (skillLine == null) {
                  Row(
-                     modifier = Modifier
-                         .fillMaxWidth()
-@@ -901,31 +973,34 @@ internal fun Composer(
-                         overflow = TextOverflow.Ellipsis
-                     )
-                 }
--            }
--            line?.let { (text, ok) ->
-+            } else {
-+                val (text, ok) = skillLine
-                 Row(
-                     modifier = Modifier
+-                    modifier = Modifier
 -                        .fillMaxWidth()
-                         .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+-                        .padding(start = 10.dp, end = 4.dp, top = 2.dp)
 -                        .clickable { onSkills() },
-+                        .background(
-+                            if (ok) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-+                            else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-+                            RoundedCornerShape(20.dp)
-+                        )
-+                        .clickable { onSkills() }
-+                        .padding(start = 10.dp, end = 4.dp),
++                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
                      verticalAlignment = Alignment.CenterVertically
                  ) {
 -                    Icon(
 -                        Icons.Outlined.AutoAwesome,
 -                        contentDescription = null,
 -                        modifier = Modifier.size(13.dp),
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
++                    Chip(text = modelLabel, onClick = onModels)
+                     Spacer(Modifier.width(6.dp))
+-                    Text(
+-                        text = "مفيش مهارة مختارة · اضغط تختار مهارة",
+-                        style = MaterialTheme.typography.labelSmall,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis
+-                    )
++                    Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
+                 }
+-            }
+-            line?.let { (text, ok) ->
+-                Row(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+-                        .clickable { onSkills() },
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Icon(
+-                        Icons.Outlined.AutoAwesome,
+-                        contentDescription = null,
+-                        modifier = Modifier.size(13.dp),
 -                        tint = if (ok) MaterialTheme.colorScheme.primary
 -                        else MaterialTheme.colorScheme.error
-+                    SparkleStar(
-+                        color = if (ok) MaterialTheme.colorScheme.primary
-+                        else MaterialTheme.colorScheme.error,
-+                        side = 12.dp
-                     )
-                     Spacer(Modifier.width(6.dp))
-                     Text(
-                         text = text,
+-                    )
+-                    Spacer(Modifier.width(6.dp))
+-                    Text(
+-                        text = text,
 -                        style = MaterialTheme.typography.labelSmall,
-+                        style = MaterialTheme.typography.labelMedium,
-                         color = if (ok) MaterialTheme.colorScheme.primary
-                         else MaterialTheme.colorScheme.error,
-                         maxLines = 1,
-                         overflow = TextOverflow.Ellipsis,
+-                        color = if (ok) MaterialTheme.colorScheme.primary
+-                        else MaterialTheme.colorScheme.error,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis,
 -                        modifier = Modifier.weight(1f)
-+                        modifier = Modifier.widthIn(max = 230.dp)
-                     )
-                     if (selectedSkill != null) {
-                         IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
-@@ -933,14 +1008,86 @@ internal fun Composer(
-                                 Icons.Outlined.Close,
-                                 contentDescription = "شيل المهارة",
-                                 modifier = Modifier.size(13.dp),
+-                    )
+-                    if (selectedSkill != null) {
+-                        IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
+-                            Icon(
+-                                Icons.Outlined.Close,
+-                                contentDescription = "شيل المهارة",
+-                                modifier = Modifier.size(13.dp),
 -                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-+                                tint = if (ok) MaterialTheme.colorScheme.primary
-+                                else MaterialTheme.colorScheme.onSurfaceVariant
-+                            )
++
++                if (pending.isNotEmpty() || readingFiles) {
++                    // The files sit in the composer card as rows of their own, one under the other,
++                    // the way the design shows two of them: a horizontal scroller here laid a row of
++                    // chips out past the edge of the screen, which is not a place a person can reach.
++                    Column(
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .padding(horizontal = 8.dp, vertical = 4.dp)
++                    ) {
++                        if (readingFiles) {
++                            Row(verticalAlignment = Alignment.CenterVertically) {
++                                CircularProgressIndicator(
++                                    modifier = Modifier.size(14.dp),
++                                    strokeWidth = 1.5.dp,
++                                    color = MaterialTheme.colorScheme.primary
++                                )
++                                Spacer(Modifier.width(8.dp))
++                            }
 +                        }
-+                    }
-+                }
-+            }
-+
-+            Row(
-+                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
-+                verticalAlignment = Alignment.CenterVertically
-+            ) {
-+                Chip(text = modelLabel, onClick = onModels)
-+                Spacer(Modifier.width(6.dp))
-+                Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
-+            }
-+
-+            if (pending.isNotEmpty() || readingFiles) {
-+                // The files sit in the composer card as rows of their own, one under the other,
-+                // the way the design shows two of them: a horizontal scroller here laid a row of
-+                // chips out past the edge of the screen, which is not a place a person can reach.
-+                Column(
-+                    modifier = Modifier
-+                        .fillMaxWidth()
-+                        .padding(horizontal = 8.dp, vertical = 4.dp)
-+                ) {
-+                    if (readingFiles) {
-+                        Row(verticalAlignment = Alignment.CenterVertically) {
-+                            CircularProgressIndicator(
-+                                modifier = Modifier.size(14.dp),
-+                                strokeWidth = 1.5.dp,
-+                                color = MaterialTheme.colorScheme.primary
++                        pending.forEach { attachment ->
++                            AttachmentChip(
++                                attachment = attachment,
++                                onRemove = { onRemoveAttachment(attachment.id) },
++                                fullWidth = true,
++                                modifier = Modifier.fillMaxWidth()
                              )
-+                            Spacer(Modifier.width(8.dp))
++                            Spacer(Modifier.height(6.dp))
                          }
                      }
-+                    pending.forEach { attachment ->
-+                        AttachmentChip(
-+                            attachment = attachment,
-+                            onRemove = { onRemoveAttachment(attachment.id) },
-+                            fullWidth = true,
-+                            modifier = Modifier.fillMaxWidth()
-+                        )
-+                        Spacer(Modifier.height(6.dp))
-+                    }
                  }
-             }
+-            }
  
-+            TextField(
-+                value = field,
-+                onValueChange = {
-+                    field = it
-+                    onValueChange(it.text)
-+                },
-+                modifier = Modifier
-+                    .fillMaxWidth()
-+                    .heightIn(min = 56.dp, max = 160.dp),
-+                placeholder = {
-+                    Text(
-+                        "اسأل أي حاجة…  اكتب / لاختيار سكيل",
-+                        style = MaterialTheme.typography.bodyMedium,
-+                        color = MaterialTheme.colorScheme.onSurfaceVariant
-+                    )
-+                },
-+                textStyle = MaterialTheme.typography.bodyLarge,
-+                colors = TextFieldDefaults.colors(
-+                    focusedContainerColor = Color.Transparent,
-+                    unfocusedContainerColor = Color.Transparent,
-+                    focusedIndicatorColor = Color.Transparent,
-+                    unfocusedIndicatorColor = Color.Transparent
-+                ),
-+                maxLines = 6,
-+                keyboardOptions = KeyboardOptions.Default
-+            )
-+
-             Row(verticalAlignment = Alignment.CenterVertically) {
-+                // Three controls, as the design draws them: the "+" that adds a file, a skill or
-+                // a chat; the microphone; and send. Attaching and picking a skill both live in
-+                // that "+" (and on the skill row above), so the paperclip and the slash button
-+                // that used to sit here were a second way to the same place.
-                 IconButton(onClick = onAddMenu) {
-                     Icon(
-                         Icons.Outlined.Add,
-@@ -948,20 +1095,6 @@ internal fun Composer(
-                         tint = MaterialTheme.colorScheme.onSurfaceVariant
-                     )
-                 }
+-            Row(verticalAlignment = Alignment.CenterVertically) {
+-                IconButton(onClick = onAddMenu) {
+-                    Icon(
+-                        Icons.Outlined.Add,
+-                        contentDescription = "قائمة الإضافة",
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
+-                }
 -                IconButton(onClick = onAttach) {
 -                    Icon(
 -                        Icons.Outlined.AttachFile,
@@ -2026,10 +2253,110 @@ index 44a7f3c..c3c790b 100644
 -                        color = MaterialTheme.colorScheme.onSurfaceVariant
 -                    )
 -                }
-                 Spacer(Modifier.weight(1f))
-                 IconButton(onClick = onVoice) {
-                     Icon(
-@@ -1003,61 +1136,80 @@ private fun AttachmentChip(
+-                Spacer(Modifier.weight(1f))
+-                IconButton(onClick = onVoice) {
+-                    Icon(
+-                        Icons.Outlined.Mic,
+-                        contentDescription = "صوت",
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
+-                }
+-                Surface(
+-                    color = if (value.isBlank() && !busy) MaterialTheme.colorScheme.surfaceVariant
+-                    else MaterialTheme.colorScheme.primary,
+-                    shape = CircleShape,
++                TextField(
++                    value = field,
++                    onValueChange = {
++                        field = it
++                        onValueChange(it.text)
++                    },
+                     modifier = Modifier
+-                        .size(38.dp)
+-                        .clickable { if (busy) onStop() else onSend() }
+-                ) {
+-                    Box(contentAlignment = Alignment.Center) {
++                        .fillMaxWidth()
++                        .heightIn(min = 56.dp, max = 160.dp),
++                    placeholder = {
++                        Text(
++                            "اسأل Musaed...",
++                            style = MaterialTheme.typography.bodyMedium,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    },
++                    textStyle = MaterialTheme.typography.bodyLarge,
++                    colors = TextFieldDefaults.colors(
++                        focusedContainerColor = Color.Transparent,
++                        unfocusedContainerColor = Color.Transparent,
++                        focusedIndicatorColor = Color.Transparent,
++                        unfocusedIndicatorColor = Color.Transparent
++                    ),
++                    maxLines = 6,
++                    keyboardOptions = KeyboardOptions.Default
++                )
++
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    // Three controls, as the design draws them: the "+" that adds a file, a skill or
++                    // a chat; the microphone; and send. Attaching and picking a skill both live in
++                    // that "+" (and on the skill row above), so the paperclip and the slash button
++                    // that used to sit here were a second way to the same place.
++                    IconButton(onClick = onAddMenu) {
++                        Icon(
++                            Icons.Outlined.Add,
++                            contentDescription = "قائمة الإضافة",
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    }
++                    Spacer(Modifier.weight(1f))
++                    IconButton(onClick = onVoice) {
+                         Icon(
+-                            imageVector = if (busy) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
+-                            contentDescription = if (busy) "إيقاف" else "إرسال",
+-                            tint = if (value.isBlank() && !busy) MaterialTheme.colorScheme.onSurfaceVariant
+-                            else MaterialTheme.colorScheme.onPrimary,
+-                            modifier = Modifier.size(20.dp)
++                            Icons.Outlined.Mic,
++                            contentDescription = "صوت",
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                         )
+                     }
++                    Surface(
++                        color = if (value.isBlank() && !busy) MaterialTheme.colorScheme.surfaceVariant
++                        else MaterialTheme.colorScheme.primary,
++                        shape = CircleShape,
++                        modifier = Modifier
++                            .size(38.dp)
++                            .clickable { if (busy) onStop() else onSend() }
++                    ) {
++                        Box(contentAlignment = Alignment.Center) {
++                            Icon(
++                                imageVector = if (busy) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
++                                contentDescription = if (busy) "إيقاف" else "إرسال",
++                                tint = if (value.isBlank() && !busy) MaterialTheme.colorScheme.onSurfaceVariant
++                                else MaterialTheme.colorScheme.onPrimary,
++                                modifier = Modifier.size(20.dp)
++                            )
++                        }
++                    }
++                    Spacer(Modifier.width(4.dp))
+                 }
+-                Spacer(Modifier.width(4.dp))
+             }
+         }
++        Text(
++            text = hint,
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            textAlign = TextAlign.Center,
++            modifier = Modifier
++                .fillMaxWidth()
++                .padding(horizontal = 18.dp, vertical = 2.dp)
++        )
+     }
+ }
+ 
+@@ -1003,61 +1232,80 @@ private fun AttachmentChip(
       * In the composer the chip owns its row: the whole file name on one line, because a name cut
       * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
       */
@@ -2151,7 +2478,7 @@ index 44a7f3c..c3c790b 100644
              if (onSave != null) {
                  TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
                      Text("حفظ", style = MaterialTheme.typography.labelSmall)
-@@ -1118,59 +1270,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+@@ -1118,59 +1366,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
   */
  @Composable
  private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
@@ -2251,7 +2578,7 @@ index 44a7f3c..c3c790b 100644
                      Text(
                          text = "فتح باستخدام",
                          style = MaterialTheme.typography.labelSmall,
-@@ -1181,3 +1348,72 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
+@@ -1181,3 +1444,72 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
          }
      }
  }
@@ -2324,6 +2651,308 @@ index 44a7f3c..c3c790b 100644
 +
 +/** The map's spreadsheet green (#4FA279), so a spreadsheet is recognised before the name is read. */
 +private val ExcelGreen = Color(0xFF4FA279)
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt
+index d6ea09c..192dae5 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt
+@@ -1,5 +1,13 @@
+ package dev.musaed.app.ui.chat
+ 
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.getValue
++import androidx.compose.material3.ButtonDefaults
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.border
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+@@ -219,6 +227,11 @@ fun SkillSheet(
+ /**
+  * The approval card, drawn inside the conversation at the point of the call. The turn is
+  * suspended while it is on screen: allow once, allow this tool from now on, or deny.
++ *
++ * The card speaks the same language as a step row: one sentence about what is about to happen and
++ * which files it touches, then what will be sent, then the decision. The tool's wire name and its
++ * server are support details, not something a person has to read to say yes, so they sit behind
++ * «التفاصيل التقنية» along with the raw request.
+  */
+ @Composable
+ fun ToolApprovalCard(
+@@ -227,49 +240,94 @@ fun ToolApprovalCard(
+     onAlways: () -> Unit,
+     onDeny: () -> Unit
+ ) {
++    var technical by remember(approval.id) { mutableStateOf(false) }
++    val headline = remember(approval.server, approval.tool, approval.argumentsJson) {
++        dev.musaed.app.data.TurnSteps.approval(
++            approval.server,
++            approval.tool,
++            approval.argumentsJson
++        )
++    }
++    val preview = remember(approval.argumentsJson) {
++        dev.musaed.app.data.ApprovalPreview.preview(approval.argumentsJson)
++    }
++
+     Surface(
+         color = MaterialTheme.colorScheme.primaryContainer,
+-        shape = RoundedCornerShape(16.dp),
+-        modifier = Modifier.fillMaxWidth()
++        shape = RoundedCornerShape(18.dp),
++        modifier = Modifier
++            .fillMaxWidth()
++            .border(
++                1.dp,
++                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
++                RoundedCornerShape(18.dp)
++            )
+     ) {
+-        Column(Modifier.padding(14.dp)) {
++        Column(Modifier.padding(16.dp)) {
+             Row(verticalAlignment = Alignment.CenterVertically) {
+                 Icon(
+                     Icons.Outlined.Build,
+                     contentDescription = null,
+-                    modifier = Modifier.size(16.dp),
+-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
++                    modifier = Modifier.size(17.dp),
++                    tint = MaterialTheme.colorScheme.primary
+                 )
+                 Spacer(Modifier.width(8.dp))
+                 Text(
+-                    text = "مساعد عايز يشغّل أداة",
++                    text = "محتاج موافقتك",
+                     style = MaterialTheme.typography.labelMedium,
+-                    color = MaterialTheme.colorScheme.onPrimaryContainer
++                    color = MaterialTheme.colorScheme.primary
+                 )
+             }
+-            Spacer(Modifier.height(6.dp))
++            Spacer(Modifier.height(8.dp))
+             Text(
+-                text = "${approval.server} · ${approval.tool}",
+-                style = MaterialTheme.typography.bodyMedium,
+-                fontFamily = FontFamily.Monospace,
++                text = headline,
++                style = MaterialTheme.typography.bodyLarge,
++                fontWeight = FontWeight.SemiBold,
+                 color = MaterialTheme.colorScheme.onPrimaryContainer
+             )
+             if (approval.changeNote.isNotBlank()) {
+-                Spacer(Modifier.height(4.dp))
++                Spacer(Modifier.height(6.dp))
+                 Text(
+                     text = approval.changeNote,
+-                    style = MaterialTheme.typography.bodySmall,
++                    style = MaterialTheme.typography.bodyMedium,
+                     color = MaterialTheme.colorScheme.onPrimaryContainer
+                 )
+             }
++
++            if (!preview.isEmpty) {
++                Spacer(Modifier.height(10.dp))
++                Text(
++                    text = "اللي هيتبعت فعلًا",
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
++                )
++                Spacer(Modifier.height(4.dp))
++                preview.fields.forEach { field ->
++                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
++                        Text(
++                            text = field.name,
++                            style = MaterialTheme.typography.bodySmall,
++                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
++                            modifier = Modifier.widthIn(max = 120.dp)
++                        )
++                        Spacer(Modifier.width(8.dp))
++                        Text(
++                            text = field.value,
++                            style = MaterialTheme.typography.bodySmall,
++                            color = MaterialTheme.colorScheme.onPrimaryContainer
++                        )
++                    }
++                }
++            }
++
+             // Code execution is the one call where a summary is not enough: the card shows the
+             // script itself, so the yes is given to the code that will actually run.
+             if (approval.code.isNotBlank()) {
+-                Spacer(Modifier.height(8.dp))
++                Spacer(Modifier.height(10.dp))
+                 Text(
+                     text = "الكود اللي هيتشغّل",
+                     style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onPrimaryContainer
++                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                 )
+                 Spacer(Modifier.height(4.dp))
+                 Surface(
+@@ -281,6 +339,7 @@ fun ToolApprovalCard(
+                         text = approval.code,
+                         style = MaterialTheme.typography.bodySmall,
+                         fontFamily = FontFamily.Monospace,
++                        color = MaterialTheme.colorScheme.onSurface,
+                         modifier = Modifier
+                             .heightIn(max = 220.dp)
+                             .verticalScroll(rememberScrollState())
+@@ -288,78 +347,96 @@ fun ToolApprovalCard(
+                     )
+                 }
+             }
+-            val preview = remember(approval.argumentsJson) {
+-                dev.musaed.app.data.ApprovalPreview.preview(approval.argumentsJson)
+-            }
+-            if (!preview.isEmpty) {
+-                Spacer(Modifier.height(8.dp))
++
++            Spacer(Modifier.height(8.dp))
++            TextButton(
++                onClick = { technical = !technical },
++                contentPadding = PaddingValues(0.dp)
++            ) {
+                 Text(
+-                    text = "اللي هيتبعت فعلًا",
++                    text = if (technical) "اخفاء التفاصيل التقنية" else "التفاصيل التقنية",
+                     style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
++                )
++            }
++            if (technical) {
++                Spacer(Modifier.height(2.dp))
++                Text(
++                    text = "${approval.server} · ${approval.tool}",
++                    style = MaterialTheme.typography.bodySmall,
++                    fontFamily = FontFamily.Monospace,
+                     color = MaterialTheme.colorScheme.onPrimaryContainer
+                 )
+                 Spacer(Modifier.height(4.dp))
+-                preview.fields.forEach { field ->
+-                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+-                        Text(
+-                            text = field.name,
+-                            style = MaterialTheme.typography.bodySmall,
+-                            fontFamily = FontFamily.Monospace,
+-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+-                            modifier = Modifier.widthIn(max = 120.dp)
+-                        )
+-                        Spacer(Modifier.width(8.dp))
+-                        Text(
+-                            text = field.value,
+-                            style = MaterialTheme.typography.bodySmall,
+-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+-                        )
+-                    }
+-                }
+-                if (preview.hidden > 0) {
+-                    Text(
+-                        text = "وفيه ${preview.hidden} حقل كمان تحت في الطلب الخام.",
+-                        style = MaterialTheme.typography.labelSmall,
+-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+-                    )
+-                }
+-                Spacer(Modifier.height(8.dp))
+                 Text(
+                     text = "الطلب الخام",
+                     style = MaterialTheme.typography.labelSmall,
+                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                 )
++                Spacer(Modifier.height(4.dp))
++                Surface(
++                    color = MaterialTheme.colorScheme.surface,
++                    shape = RoundedCornerShape(10.dp),
++                    modifier = Modifier.fillMaxWidth()
++                ) {
++                    Text(
++                        text = approval.argumentsJson.take(800),
++                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
++                        fontFamily = FontFamily.Monospace,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        modifier = Modifier
++                            .heightIn(max = 180.dp)
++                            .verticalScroll(rememberScrollState())
++                            .padding(10.dp)
++                    )
++                }
+             }
+-            Spacer(Modifier.height(6.dp))
+-            Surface(
+-                color = MaterialTheme.colorScheme.surface,
+-                shape = RoundedCornerShape(10.dp),
+-                modifier = Modifier.fillMaxWidth()
+-            ) {
+-                Text(
+-                    text = approval.argumentsJson.take(800),
+-                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+-                    fontFamily = FontFamily.Monospace,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                    modifier = Modifier
+-                        .heightIn(max = 180.dp)
+-                        .verticalScroll(rememberScrollState())
+-                        .padding(10.dp)
+-                )
+-            }
+-            Spacer(Modifier.height(8.dp))
++
++            Spacer(Modifier.height(10.dp))
+             Text(
+-                text = "هتتنفذ على جهازك وتبعت الطلب لـ ${approval.server}. متحفظش حاجة غير لما توافق.",
++                text = "هتتنفذ على جهازك. مفيش حاجة بتتحفظ غير لما توافق.",
+                 style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onPrimaryContainer
++                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+             )
+-            Spacer(Modifier.height(10.dp))
+-            Row(verticalAlignment = Alignment.CenterVertically) {
+-                Button(onClick = onAllowOnce) { Text("السماح مرة") }
++
++            Spacer(Modifier.height(12.dp))
++            Button(
++                onClick = onAllowOnce,
++                shape = RoundedCornerShape(14.dp),
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .height(48.dp)
++            ) {
++                Text("السماح مرة", style = MaterialTheme.typography.bodyLarge)
++            }
++            Spacer(Modifier.height(8.dp))
++            Row(Modifier.fillMaxWidth()) {
++                OutlinedButton(
++                    onClick = onAlways,
++                    shape = RoundedCornerShape(14.dp),
++                    modifier = Modifier
++                        .weight(1f)
++                        .height(46.dp)
++                ) {
++                    Text("السماح دايماً", style = MaterialTheme.typography.bodyMedium)
++                }
+                 Spacer(Modifier.width(8.dp))
+-                OutlinedButton(onClick = onAlways) { Text("السماح دايماً") }
+-                Spacer(Modifier.weight(1f))
+-                TextButton(onClick = onDeny) { Text("رفض") }
++                OutlinedButton(
++                    onClick = onDeny,
++                    shape = RoundedCornerShape(14.dp),
++                    colors = ButtonDefaults.outlinedButtonColors(
++                        contentColor = MaterialTheme.colorScheme.error
++                    ),
++                    border = BorderStroke(
++                        1.dp,
++                        MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
++                    ),
++                    modifier = Modifier
++                        .weight(1f)
++                        .height(46.dp)
++                ) {
++                    Text("رفض", style = MaterialTheme.typography.bodyMedium)
++                }
+             }
+         }
+     }
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt
 index 2f3ac3b..53b200a 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatViewModel.kt
@@ -2340,6 +2969,52 @@ index 2f3ac3b..53b200a 100644
      fun verifyWithAnotherKey(messageId: String) {
          viewModelScope.launch { chat.verifyWithAnotherKey(messageId) }
      }
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ComposerHint.kt b/app/src/main/java/dev/musaed/app/ui/chat/ComposerHint.kt
+new file mode 100644
+index 0000000..7d0a506
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ComposerHint.kt
+@@ -0,0 +1,40 @@
++package dev.musaed.app.ui.chat
++
++/** The two phrases the map puts above an empty composer, in the map's order. */
++internal val COMPOSER_SUGGESTIONS = listOf("مطابقة كشف البنك", "تقرير المصروفات")
++
++/**
++ * The one muted line under the composer.
++ *
++ * The map shows two of them: on an empty composer it says where skills and files come from, and
++ * with one skill and one file in place it counts them. Both sentences are the map's own words.
++ * Every other combination counts what is really there, in Arabic, rather than borrowing the
++ * map's sentence and calling two files "one file".
++ */
++internal object ComposerHint {
++    const val EMPTY = "من زر الإضافة تختار مهارة أو ترفق ملف"
++
++    fun line(skills: Int, files: Int): String {
++        if (skills <= 0 && files <= 0) return EMPTY
++        if (skills == 1 && files == 1) return "مهارة واحدة وملف واحد — باثنين فوق"
++        val parts = buildList {
++            if (skills > 0) add(skillWord(skills))
++            if (files > 0) add(fileWord(files))
++        }
++        return parts.joinToString(" و") + " فوق"
++    }
++
++    private fun skillWord(n: Int): String = when {
++        n == 1 -> "مهارة واحدة"
++        n == 2 -> "مهارتين"
++        n in 3..10 -> "$n مهارات"
++        else -> "$n مهارة"
++    }
++
++    private fun fileWord(n: Int): String = when {
++        n == 1 -> "ملف واحد"
++        n == 2 -> "ملفين"
++        n in 3..10 -> "$n ملفات"
++        else -> "$n ملف"
++    }
++}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/MessageTime.kt b/app/src/main/java/dev/musaed/app/ui/chat/MessageTime.kt
 new file mode 100644
 index 0000000..0041c37
@@ -3301,41 +3976,41 @@ index d5f9edd..77cfa1a 100644
  /** How many rows the panel shows before it starts hiding the oldest ones. */
  private const val MAX_ROWS = 6
 diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
-index 3b5bf6f..b66fdd9 100644
+index 3b5bf6f..d77ba3d 100644
 --- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
-@@ -2,6 +2,7 @@ package dev.musaed.app.ui.composer
+@@ -1,7 +1,9 @@
+ package dev.musaed.app.ui.composer
  
++import androidx.compose.foundation.background
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.Spacer
-@@ -14,32 +15,66 @@ import androidx.compose.foundation.layout.width
+@@ -13,33 +15,55 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.lazy.itemsIndexed
  import androidx.compose.foundation.shape.RoundedCornerShape
 +import androidx.compose.foundation.text.KeyboardOptions
  import androidx.compose.material.icons.Icons
  import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 -import androidx.compose.material.icons.outlined.Add
+-import androidx.compose.material.icons.outlined.Extension
+-import androidx.compose.material.icons.outlined.Verified
 +import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-+import androidx.compose.material.icons.outlined.AutoAwesome
 +import androidx.compose.material.icons.outlined.ChevronLeft
- import androidx.compose.material.icons.outlined.Extension
++import androidx.compose.material.icons.outlined.Description
 +import androidx.compose.material.icons.outlined.Search
-+import androidx.compose.material.icons.outlined.SupportAgent
- import androidx.compose.material.icons.outlined.Verified
-+import androidx.compose.material.icons.outlined.Widgets
-+import androidx.compose.material3.Button
  import androidx.compose.material3.ExperimentalMaterial3Api
  import androidx.compose.material3.Icon
  import androidx.compose.material3.IconButton
  import androidx.compose.material3.MaterialTheme
-+import androidx.compose.material3.OutlinedTextField
  import androidx.compose.material3.Scaffold
- import androidx.compose.material3.Surface
+-import androidx.compose.material3.Surface
  import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
  import androidx.compose.material3.TopAppBar
@@ -3347,19 +4022,20 @@ index 3b5bf6f..b66fdd9 100644
 +import androidx.compose.runtime.setValue
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
-+import androidx.compose.ui.graphics.vector.ImageVector
- import androidx.compose.ui.text.font.FontFamily
+-import androidx.compose.ui.text.font.FontFamily
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.text.input.ImeAction
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
  import dev.musaed.app.data.composer.AddOnComponent
-+import dev.musaed.app.data.composer.AddOnComponents
- import dev.musaed.app.ui.forText
+-import dev.musaed.app.ui.forText
++import dev.musaed.app.ui.chat.SparkleStar
  
  /**
 - * The installed add-ons, from the composer's "+" menu: one row per add-on with its name and a
 - * short status, then one row at the bottom that goes to managing and adding.
-+ * An add-on the app knows about and has not installed.
++ * An add-on the app knows about but has not installed.
 + *
 + * The app has no published catalogue of its own yet, so this list is empty today and the section
 + * says so. It exists as a type so that the day there is one, the section fills without the screen
@@ -3372,40 +4048,23 @@ index 3b5bf6f..b66fdd9 100644
 +)
 +
 +/**
-+ * The add-ons screen, in the map's shape: the search field, a «مثبتة» section with what is on the
-+ * phone (the one the conversation is using tinted), a «متاحة» section with what could be installed
-+ * and a «تثبيت» on each row, the three kinds of component, and one footer that goes out to where
-+ * add-ons are added and managed.
-+ *
-+ * A row is tinted only when something really is in use: the highlight is the conversation's own
-+ * state, not a decoration on the first row of the list.
++ * The add-ons list on its own route, kept for the deep link and the flow that drives it: the app
++ * itself opens the same body as a bottom sheet over the chat, the way the design draws it.
   */
  @OptIn(ExperimentalMaterial3Api::class)
  @Composable
-@@ -47,17 +82,39 @@ fun AddOnComponentsScreen(
+@@ -47,194 +71,405 @@ fun AddOnComponentsScreen(
      components: List<AddOnComponent>,
      onBack: () -> Unit,
      onOpenComponent: (AddOnComponent) -> Unit,
 -    onManage: () -> Unit
 +    onManage: () -> Unit,
-+    onOpenSkills: () -> Unit = {},
 +    /** The add-on the conversation's chosen skill belongs to, when there is one. */
 +    selectedId: String? = null,
 +    /** Add-ons the app knows about but has not installed. Empty until there is a catalogue. */
 +    available: List<AvailableAddOn> = emptyList(),
 +    onInstall: (AvailableAddOn) -> Unit = {}
  ) {
-+    var query by remember { mutableStateOf("") }
-+    val needle = query.trim()
-+    fun matches(text: String) = needle.isEmpty() || text.contains(needle, ignoreCase = true)
-+
-+    val installed = components.filter {
-+        matches(it.name) || matches(it.description) ||
-+            it.skills.any { skill -> matches(skill.name) }
-+    }
-+    val offered = available.filter { matches(it.name) || matches(it.description) }
-+    val skillCount = components.sumOf { it.skills.size }
-+
      Scaffold(
          topBar = {
              TopAppBar(
@@ -3424,9 +4083,62 @@ index 3b5bf6f..b66fdd9 100644
                  colors = TopAppBarDefaults.topAppBarColors(
                      containerColor = MaterialTheme.colorScheme.surface
                  )
-@@ -69,60 +126,142 @@ fun AddOnComponentsScreen(
+             )
+         }
+     ) { padding ->
+-        Column(
++        AddOnComponentsContent(
++            components = components,
++            selectedId = selectedId,
++            available = available,
++            onOpenComponent = onOpenComponent,
++            onManage = onManage,
++            onInstall = onInstall,
+             modifier = Modifier
                  .fillMaxSize()
                  .padding(padding)
++        )
++    }
++}
++
++/**
++ * The list's body: the map's search field, «مثبتة» with what is on the phone, «متاحة» with what
++ * could be installed, and the one footer that goes where add-ons are added and managed.
++ *
++ * A row is tinted only when something really is in use: the highlight is the conversation's own
++ * state, not a decoration on the first row of the list.
++ */
++@Composable
++fun AddOnComponentsContent(
++    components: List<AddOnComponent>,
++    selectedId: String?,
++    onOpenComponent: (AddOnComponent) -> Unit,
++    onManage: () -> Unit,
++    modifier: Modifier = Modifier,
++    available: List<AvailableAddOn> = emptyList(),
++    onInstall: (AvailableAddOn) -> Unit = {},
++    /** The sheet draws the map's own header row; the route draws a top bar instead. */
++    sheet: Boolean = false,
++    onBack: () -> Unit = {}
++) {
++    var query by remember { mutableStateOf("") }
++    val needle = query.trim()
++    fun matches(text: String) = needle.isEmpty() || text.contains(needle, ignoreCase = true)
++
++    val installed = components.filter {
++        matches(it.name) || matches(it.description) ||
++            it.skills.any { skill -> matches(skill.name) }
++    }
++    val offered = available.filter { matches(it.name) || matches(it.description) }
++
++    Column(modifier) {
++        if (sheet) SheetTitle(title = "الإضافات", onBack = onBack)
++
++        SearchField(query = query, onQueryChange = { query = it })
++
++        LazyColumn(
++            modifier = Modifier.weight(1f),
++            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 4.dp)
          ) {
 -            Text(
 -                "اختار إضافة تشوف مهاراتها، وبعدها تختار مهارة للمحادثة.",
@@ -3434,7 +4146,8 @@ index 3b5bf6f..b66fdd9 100644
 -                color = MaterialTheme.colorScheme.onSurfaceVariant,
 -                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
 -            )
--
++            item { SectionLabel("مثبتة") }
+ 
 -            if (components.isEmpty()) {
 -                Column(
 -                    modifier = Modifier
@@ -3444,23 +4157,15 @@ index 3b5bf6f..b66fdd9 100644
 -                    verticalArrangement = Arrangement.Center,
 -                    horizontalAlignment = Alignment.CenterHorizontally
 -                ) {
-+            OutlinedTextField(
-+                value = query,
-+                onValueChange = { query = it },
-+                singleLine = true,
-+                modifier = Modifier
-+                    .fillMaxWidth()
-+                    .padding(horizontal = 14.dp, vertical = 4.dp),
-+                placeholder = {
-+                    Text("دوّر على إضافة", style = MaterialTheme.typography.labelSmall)
-+                },
-+                leadingIcon = {
-                     Icon(
+-                    Icon(
 -                        Icons.Outlined.Extension,
-+                        Icons.Outlined.Search,
-                         contentDescription = null,
-+                        modifier = Modifier.size(16.dp),
-                         tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                        contentDescription = null,
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
++            if (installed.isEmpty()) {
++                item {
++                    EmptyLine(
++                        if (components.isEmpty()) "مفيش إضافة متثبتة. ثبّت واحدة من «إدارة»."
++                        else "مفيش إضافة متثبتة بالاسم ده."
                      )
 -                    Spacer(Modifier.height(10.dp))
 -                    Text("مفيش إضافات متثبتة", style = MaterialTheme.typography.bodyLarge)
@@ -3470,37 +4175,26 @@ index 3b5bf6f..b66fdd9 100644
 -                            "وتضيف واحدة من GitHub.",
 -                        style = MaterialTheme.typography.bodyMedium,
 -                        color = MaterialTheme.colorScheme.onSurfaceVariant
-+                },
-+                textStyle = MaterialTheme.typography.bodyMedium,
-+                shape = RoundedCornerShape(14.dp),
-+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
-+            )
-+
-+            LazyColumn(
-+                modifier = Modifier.weight(1f),
-+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-+                    start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp
-+                ),
-+                verticalArrangement = Arrangement.spacedBy(8.dp)
-+            ) {
-+                item { SectionHeader("مثبتة") }
-+
-+                if (installed.isEmpty()) {
-+                    item {
-+                        Text(
-+                            if (components.isEmpty()) "مفيش إضافة متثبتة. ثبّت واحدة من «إدارة»."
-+                            else "مفيش إضافة متثبتة بالاسم ده.",
-+                            style = MaterialTheme.typography.bodyMedium,
-+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                            modifier = Modifier.padding(vertical = 6.dp)
-+                        )
-+                    }
 +                }
-+                items(installed, key = { it.id }) { component ->
-+                    ComponentRow(
-+                        component = component,
-+                        selected = component.id == selectedId,
-+                        onClick = { onOpenComponent(component) }
++            }
++            itemsIndexed(installed, key = { _, component -> component.id }) { index, component ->
++                AddOnRow(
++                    component = component,
++                    selected = component.id == selectedId,
++                    onClick = { onOpenComponent(component) }
++                )
++                if (index < installed.lastIndex) Hairline()
++            }
++
++            item { SectionLabel("متاحة") }
++
++            if (offered.isEmpty()) {
++                // The app has no catalogue to draw from, so the section says that rather than
++                // filling with entries that do not exist.
++                item {
++                    EmptyLine(
++                        "مفيش إضافات معلنة لحد دلوقتي: دليل الإضافات العام لسه مش منشور. " +
++                            "تقدر تضيف واحدة انت عارفها من GitHub."
                      )
                  }
 -            } else {
@@ -3513,211 +4207,273 @@ index 3b5bf6f..b66fdd9 100644
 -                ) {
 -                    items(components, key = { it.id }) { component ->
 -                        ComponentRow(component = component, onClick = { onOpenComponent(component) })
-+
-+                item { SectionHeader("متاحة") }
-+
-+                if (offered.isEmpty()) {
-+                    item {
++                item {
++                    Row(
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .clickable(onClick = onManage)
++                            .padding(horizontal = 18.dp, vertical = 12.dp),
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        Icon(
++                            Icons.Outlined.Description,
++                            contentDescription = null,
++                            modifier = Modifier.size(20.dp),
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                        Spacer(Modifier.width(14.dp))
 +                        Text(
-+                            "مفيش إضافات معلنة لحد دلوقتي: دليل الإضافات العام لسه مش منشور. " +
-+                                "تقدر تضيف واحدة انت عارفها من GitHub.",
-+                            style = MaterialTheme.typography.bodyMedium,
-+                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                            "إضافة من GitHub",
++                            style = MaterialTheme.typography.bodyLarge,
++                            color = MaterialTheme.colorScheme.onSurface,
++                            modifier = Modifier.weight(1f)
 +                        )
-+                    }
-+                    item {
-+                        KindRow(
-+                            label = "إضافة من GitHub",
-+                            note = "الصق owner/repo، وتشوف معاينة قبل التثبيت",
-+                            icon = Icons.Outlined.Extension,
-+                            onClick = onManage
++                        Icon(
++                            Icons.Outlined.ChevronLeft,
++                            contentDescription = null,
++                            modifier = Modifier.size(18.dp),
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant
 +                        )
-+                    }
-+                } else {
-+                    items(offered, key = { "available:" + it.id }) { entry ->
-+                        AvailableRow(entry = entry, onInstall = { onInstall(entry) })
                      }
++                    Hairline()
++                }
++            } else {
++                itemsIndexed(offered, key = { _, entry -> "available:" + entry.id }) { index, entry ->
++                    AvailableRow(entry = entry, onInstall = { onInstall(entry) })
++                    if (index < offered.lastIndex) Hairline()
                  }
-+
-+                // The three kinds of thing an add-on can carry. They stay as rows inside the list
-+                // rather than as the whole body of it: the map puts its two sections above them.
-+                item { SectionHeader("أنواع المكوّنات") }
-+                item {
-+                    KindRow(
-+                        label = "المهارات",
-+                        note = if (skillCount > 0) {
-+                            AddOnComponents.arabicSkillCount(skillCount) + " متاحة"
-+                        } else {
-+                            "مفيش مهارات لسه"
-+                        },
-+                        icon = Icons.Outlined.AutoAwesome,
-+                        onClick = onOpenSkills.takeIf { skillCount > 0 }
-+                    )
-+                }
-+                item {
-+                    KindRow(
-+                        label = "الوكلاء",
-+                        note = "مش مستوردة في النسخة دي",
-+                        icon = Icons.Outlined.SupportAgent,
-+                        onClick = null
-+                    )
-+                }
-+                item {
-+                    KindRow(
-+                        label = "الأدوات",
-+                        note = "أدوات الإضافة بتتعرّف من ملفها، ومفيش قائمة لسه",
-+                        icon = Icons.Outlined.Widgets,
-+                        onClick = null
-+                    )
-+                }
              }
  
 -            ManageRow(onClick = onManage)
 +            // The footer's words are what it does: it goes where add-ons are added and managed,
 +            // the same place «إدارة» in the bar goes. A label that lands somewhere else reads as a
 +            // bug, however defensible the destination.
-+            FooterRow(onClick = onManage)
++            item {
++                Hairline()
++                FooterRow(onClick = onManage)
++            }
          }
      }
  }
  
++/** The map's sheet header: the title at the reading edge and the way back beside it. */
  @Composable
 -private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
-+private fun SectionHeader(text: String) {
-+    Text(
-+        text,
-+        style = MaterialTheme.typography.titleSmall,
-+        color = MaterialTheme.colorScheme.onSurface,
-+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-+    )
-+}
-+
-+@Composable
-+private fun ComponentRow(
-+    component: AddOnComponent,
-+    selected: Boolean,
-+    onClick: () -> Unit
-+) {
-     Surface(
+-    Surface(
 -        color = MaterialTheme.colorScheme.surfaceVariant,
-+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-+        else MaterialTheme.colorScheme.surfaceVariant,
-         shape = RoundedCornerShape(14.dp),
+-        shape = RoundedCornerShape(14.dp),
++private fun SheetTitle(title: String, onBack: () -> Unit) {
++    Row(
          modifier = Modifier
              .fillMaxWidth()
-@@ -157,6 +296,8 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
-                     Text(
-                         component.name,
-                         style = MaterialTheme.typography.bodyLarge,
-+                        color = if (selected) MaterialTheme.colorScheme.primary
-+                        else MaterialTheme.colorScheme.onSurface,
-                         maxLines = 1,
-                         overflow = TextOverflow.Ellipsis
-                     )
-@@ -197,42 +338,127 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
-                     )
-                 }
-             }
+-            .clickable(onClick = onClick)
++            .padding(start = 12.dp, end = 18.dp, top = 4.dp, bottom = 10.dp),
++        verticalAlignment = Alignment.CenterVertically
+     ) {
+-        Row(
+-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+-            verticalAlignment = Alignment.CenterVertically
+-        ) {
+-            Surface(
+-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+-                shape = RoundedCornerShape(10.dp),
+-                modifier = Modifier.size(36.dp)
+-            ) {
+-                Column(
+-                    horizontalAlignment = Alignment.CenterHorizontally,
+-                    verticalArrangement = Arrangement.Center
+-                ) {
+-                    Text(
+-                        component.name.take(1).uppercase(),
+-                        style = MaterialTheme.typography.bodyLarge,
+-                        color = MaterialTheme.colorScheme.primary
+-                    )
+-                }
+-            }
+-            Column(
+-                modifier = Modifier
+-                    .weight(1f)
+-                    .padding(horizontal = 10.dp)
+-            ) {
+-                Row(verticalAlignment = Alignment.CenterVertically) {
+-                    Text(
+-                        component.name,
+-                        style = MaterialTheme.typography.bodyLarge,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis
+-                    )
+-                    // The badge is the app's judgement of the publisher, derived on every read.
+-                    if (component.verified) {
+-                        Spacer(Modifier.width(4.dp))
+-                        Icon(
+-                            Icons.Outlined.Verified,
+-                            contentDescription = "موثّق",
+-                            tint = MaterialTheme.colorScheme.primary,
+-                            modifier = Modifier.size(15.dp)
+-                        )
+-                    }
+-                }
+-                Text(
+-                    component.status,
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+-                )
+-                if (component.description.isNotBlank()) {
+-                    Text(
+-                        component.description,
+-                        style = MaterialTheme.typography.bodyMedium.forText(component.description),
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        maxLines = 2,
+-                        overflow = TextOverflow.Ellipsis
+-                    )
+-                }
+-                if (component.source.isNotBlank()) {
++        Text(
++            title,
++            style = MaterialTheme.typography.titleLarge,
++            color = MaterialTheme.colorScheme.onSurface,
++            modifier = Modifier.weight(1f)
++        )
++        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
 +            Icon(
 +                Icons.Outlined.ChevronLeft,
-+                contentDescription = null,
-+                modifier = Modifier.size(18.dp),
-+                tint = MaterialTheme.colorScheme.onSurfaceVariant
++                contentDescription = "رجوع",
++                modifier = Modifier.size(22.dp),
++                tint = MaterialTheme.colorScheme.onSurface
 +            )
-         }
++        }
++    }
++}
++
++/** The map's search field: one pill, the words at the reading edge, the lens at the other. */
++@Composable
++private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 18.dp, vertical = 4.dp)
++            .clip(RoundedCornerShape(24.dp))
++            .background(MaterialTheme.colorScheme.surfaceVariant)
++            .padding(horizontal = 16.dp, vertical = 12.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        androidx.compose.foundation.text.BasicTextField(
++            value = query,
++            onValueChange = onQueryChange,
++            singleLine = true,
++            textStyle = MaterialTheme.typography.bodyMedium.copy(
++                color = MaterialTheme.colorScheme.onSurface
++            ),
++            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
++            modifier = Modifier.weight(1f),
++            decorationBox = { inner ->
++                if (query.isEmpty()) {
+                     Text(
+-                        "github.com/${component.source}",
+-                        style = MaterialTheme.typography.labelSmall.copy(
+-                            fontFamily = FontFamily.Monospace
+-                        ),
+-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis
++                        "ابحث في الإضافات",
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                     )
+                 }
++                inner()
+             }
+-        }
++        )
++        Spacer(Modifier.width(10.dp))
++        Icon(
++            Icons.Outlined.Search,
++            contentDescription = null,
++            modifier = Modifier.size(18.dp),
++            tint = MaterialTheme.colorScheme.onSurfaceVariant
++        )
      }
  }
  
 -/** Always the last row, whether or not anything is installed: this is how a new one arrives. */
-+/** One add-on that is not installed, with the button that installs it. */
++/** A section's name, muted, at the reading edge, the way the map sets it. */
  @Composable
 -private fun ManageRow(onClick: () -> Unit) {
 -    Surface(
 -        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
 -        shape = RoundedCornerShape(14.dp),
-+private fun AvailableRow(entry: AvailableAddOn, onInstall: () -> Unit) {
-+    Row(
++private fun SectionLabel(text: String) {
++    Text(
++        text,
++        style = MaterialTheme.typography.labelMedium,
++        color = MaterialTheme.colorScheme.onSurfaceVariant,
          modifier = Modifier
              .fillMaxWidth()
 -            .padding(horizontal = 14.dp, vertical = 10.dp)
--            .clickable(onClick = onClick)
-+            .padding(horizontal = 4.dp, vertical = 6.dp),
++            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)
++    )
++}
++
++@Composable
++private fun EmptyLine(text: String) {
++    Text(
++        text,
++        style = MaterialTheme.typography.bodyMedium,
++        color = MaterialTheme.colorScheme.onSurfaceVariant,
++        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
++    )
++}
++
++/** The map's hairline between rows, in the theme's own divider tone. */
++@Composable
++private fun Hairline() {
++    Box(
++        Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 18.dp)
++            .height(1.dp)
++            .background(MaterialTheme.colorScheme.outlineVariant)
++    )
++}
++
++/**
++ * One installed add-on: its mark, its name, one short line about it, and the chevron that says it
++ * opens. The one the conversation is using is tinted and carries the star, because that is what the
++ * star means everywhere else in the app.
++ */
++@Composable
++private fun AddOnRow(
++    component: AddOnComponent,
++    selected: Boolean,
++    onClick: () -> Unit
++) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 14.dp, vertical = 3.dp)
++            .clip(RoundedCornerShape(16.dp))
++            .background(
++                if (selected) MaterialTheme.colorScheme.primaryContainer
++                else androidx.compose.ui.graphics.Color.Transparent
++            )
+             .clickable(onClick = onClick)
++            .padding(horizontal = 10.dp, vertical = 12.dp),
 +        verticalAlignment = Alignment.CenterVertically
      ) {
 -        Row(
 -            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
 -            verticalAlignment = Alignment.CenterVertically
-+        Column(Modifier.weight(1f)) {
-+            Text(
-+                entry.name,
-+                style = MaterialTheme.typography.bodyLarge,
-+                maxLines = 1,
-+                overflow = TextOverflow.Ellipsis
-+            )
-+            if (entry.description.isNotBlank()) {
-+                Text(
-+                    entry.description,
-+                    style = MaterialTheme.typography.labelSmall,
-+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                    maxLines = 2,
-+                    overflow = TextOverflow.Ellipsis
-+                )
-+            }
-+        }
-+        Spacer(Modifier.width(10.dp))
-+        Button(
-+            onClick = onInstall,
-+            shape = RoundedCornerShape(16.dp),
-+            modifier = Modifier.height(34.dp)
-         ) {
-+            Text("تثبيت", style = MaterialTheme.typography.labelMedium)
-+        }
-+    }
-+}
-+
-+/** One of the three kinds: a label, what is behind it, and a chevron only when it opens. */
-+@Composable
-+private fun KindRow(
-+    label: String,
-+    note: String,
-+    icon: ImageVector,
-+    onClick: (() -> Unit)?
-+) {
-+    Row(
-+        modifier = Modifier
-+            .fillMaxWidth()
-+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-+            .padding(horizontal = 4.dp, vertical = 10.dp),
-+        verticalAlignment = Alignment.CenterVertically
-+    ) {
-+        Icon(
-+            icon,
-+            contentDescription = null,
-+            modifier = Modifier.size(18.dp),
-+            tint = if (onClick != null) MaterialTheme.colorScheme.primary
-+            else MaterialTheme.colorScheme.onSurfaceVariant
-+        )
-+        Spacer(Modifier.width(12.dp))
-+        Column(Modifier.weight(1f)) {
-+            Text(
-+                label,
-+                style = MaterialTheme.typography.bodyLarge,
-+                color = if (onClick != null) MaterialTheme.colorScheme.onSurface
-+                else MaterialTheme.colorScheme.onSurfaceVariant
-+            )
-+            Text(
-+                note,
-+                style = MaterialTheme.typography.labelSmall,
-+                color = MaterialTheme.colorScheme.onSurfaceVariant
-+            )
-+        }
-+        if (onClick != null) {
+-        ) {
++        if (selected) {
++            SparkleStar(color = MaterialTheme.colorScheme.primary, side = 18.dp)
++        } else {
              Icon(
 -                Icons.Outlined.Add,
-+                Icons.Outlined.ChevronLeft,
++                Icons.Outlined.Description,
                  contentDescription = null,
-                 modifier = Modifier.size(18.dp),
+-                modifier = Modifier.size(18.dp),
 -                tint = MaterialTheme.colorScheme.primary
++                modifier = Modifier.size(20.dp),
 +                tint = MaterialTheme.colorScheme.onSurfaceVariant
              )
 -            Spacer(Modifier.width(10.dp))
@@ -3726,6 +4482,89 @@ index 3b5bf6f..b66fdd9 100644
 -                    "إدارة الإضافات وإضافة جديدة",
 -                    style = MaterialTheme.typography.bodyLarge,
 -                    color = MaterialTheme.colorScheme.primary
+-                )
++        }
++        Spacer(Modifier.width(14.dp))
++        Column(Modifier.weight(1f)) {
++            Text(
++                component.name,
++                style = MaterialTheme.typography.bodyLarge,
++                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
++                color = MaterialTheme.colorScheme.onSurface,
++                maxLines = 1,
++                overflow = TextOverflow.Ellipsis
++            )
++            val line = shortLine(component)
++            if (line.isNotBlank()) {
+                 Text(
+-                    "تثبيت من GitHub، إيقاف، إزالة، واستيراد بلجن.",
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                    line,
++                    style = MaterialTheme.typography.labelMedium,
++                    color = if (selected) MaterialTheme.colorScheme.primary
++                    else MaterialTheme.colorScheme.onSurfaceVariant,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis
+                 )
+             }
+         }
++        Spacer(Modifier.width(10.dp))
++        Icon(
++            Icons.Outlined.ChevronLeft,
++            contentDescription = null,
++            modifier = Modifier.size(18.dp),
++            tint = MaterialTheme.colorScheme.onSurfaceVariant
++        )
++    }
++}
++
++/**
++ * The one line under an add-on's name: what the add-on itself says it is, in one line. When it
++ * says nothing, the skills it carries are the honest answer instead.
++ */
++private fun shortLine(component: AddOnComponent): String =
++    component.description.ifBlank {
++        component.skills.take(3).joinToString("، ") { it.name }
++    }
++
++/** One add-on that is not installed: the map's name, and a muted pill that installs it. */
++@Composable
++private fun AvailableRow(entry: AvailableAddOn, onInstall: () -> Unit) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 18.dp, vertical = 10.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        Icon(
++            Icons.Outlined.Description,
++            contentDescription = null,
++            modifier = Modifier.size(20.dp),
++            tint = MaterialTheme.colorScheme.onSurfaceVariant
++        )
++        Spacer(Modifier.width(14.dp))
++        Text(
++            entry.name,
++            style = MaterialTheme.typography.bodyLarge,
++            color = MaterialTheme.colorScheme.onSurface,
++            maxLines = 1,
++            overflow = TextOverflow.Ellipsis,
++            modifier = Modifier.weight(1f)
++        )
++        Spacer(Modifier.width(10.dp))
++        Box(
++            modifier = Modifier
++                .clip(RoundedCornerShape(50))
++                .background(MaterialTheme.colorScheme.surfaceVariant)
++                .clickable(onClick = onInstall)
++                .padding(horizontal = 18.dp, vertical = 8.dp)
++        ) {
++            Text(
++                "تثبيت",
++                style = MaterialTheme.typography.labelMedium,
++                color = MaterialTheme.colorScheme.onSurface
++            )
 +        }
 +    }
 +}
@@ -3733,38 +4572,30 @@ index 3b5bf6f..b66fdd9 100644
 +/** The last row, with the map's word and the outbound arrow it draws. */
 +@Composable
 +private fun FooterRow(onClick: () -> Unit) {
-+    Surface(
-+        color = MaterialTheme.colorScheme.surface,
-+        modifier = Modifier.fillMaxWidth()
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .clickable(onClick = onClick)
++            .padding(horizontal = 18.dp, vertical = 16.dp),
++        verticalAlignment = Alignment.CenterVertically
 +    ) {
-+        Box {
-+            Row(
-+                modifier = Modifier
-+                    .fillMaxWidth()
-+                    .clickable(onClick = onClick)
-+                    .padding(horizontal = 18.dp, vertical = 14.dp),
-+                verticalAlignment = Alignment.CenterVertically
-+            ) {
-+                Icon(
-+                    Icons.AutoMirrored.Outlined.OpenInNew,
-+                    contentDescription = null,
-+                    modifier = Modifier.size(18.dp),
-+                    tint = MaterialTheme.colorScheme.primary
-                 )
-+                Spacer(Modifier.width(10.dp))
-                 Text(
--                    "تثبيت من GitHub، إيقاف، إزالة، واستيراد بلجن.",
--                    style = MaterialTheme.typography.labelSmall,
--                    color = MaterialTheme.colorScheme.onSurfaceVariant
-+                    "إضافة أو إدارة الإضافات",
-+                    style = MaterialTheme.typography.bodyMedium,
-+                    color = MaterialTheme.colorScheme.primary,
-+                    modifier = Modifier.weight(1f)
-                 )
-             }
-         }
++        Icon(
++            Icons.AutoMirrored.Outlined.OpenInNew,
++            contentDescription = null,
++            modifier = Modifier.size(18.dp),
++            tint = MaterialTheme.colorScheme.onSurface
++        )
++        Spacer(Modifier.width(10.dp))
++        Text(
++            "إضافة أو إدارة الإضافات",
++            style = MaterialTheme.typography.bodyMedium,
++            color = MaterialTheme.colorScheme.onSurface,
++            modifier = Modifier.weight(1f)
++        )
+     }
+ }
 diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
-index 5af74e2..96f5940 100644
+index 5af74e2..836ebe8 100644
 --- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
 @@ -1,5 +1,7 @@
@@ -3829,7 +4660,7 @@ index 5af74e2..96f5940 100644
   */
  @OptIn(ExperimentalMaterial3Api::class)
  @Composable
-@@ -74,23 +80,27 @@ fun AddOnDetailScreen(
+@@ -74,23 +80,33 @@ fun AddOnDetailScreen(
      onConnectors: (() -> Unit)? = null,
      onAllSkills: (() -> Unit)? = null,
      readFile: (String) -> String? = { null },
@@ -3837,7 +4668,13 @@ index 5af74e2..96f5940 100644
 +    /** 1 opens the installed files straight away; 0 leaves them folded. */
      initialTab: Int = 0,
      /** A file to open straight away, so a caller can land on what it points at. */
-     initialOpenFile: String? = null
+-    initialOpenFile: String? = null
++    initialOpenFile: String? = null,
++    /**
++     * Drawn as a bottom sheet over the chat, the way the design draws it: the map's own header
++     * instead of a top bar, because a sheet's title sits with the content, not above it.
++     */
++    sheet: Boolean = false
  ) {
 -    var tab by remember { mutableStateOf(initialTab) }
      var showAllSkills by remember { mutableStateOf(false) }
@@ -3848,8 +4685,10 @@ index 5af74e2..96f5940 100644
 +    var picked by remember(component?.id, selectedSkillId) { mutableStateOf(selectedSkillId) }
  
      Scaffold(
++        containerColor = MaterialTheme.colorScheme.surface,
          topBar = {
-             TopAppBar(
+-            TopAppBar(
++            if (!sheet) TopAppBar(
                  title = {
                      Row(verticalAlignment = Alignment.CenterVertically) {
 -                        Text(component?.name ?: "الإضافة", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3861,7 +4700,7 @@ index 5af74e2..96f5940 100644
                          if (component?.verified == true) {
                              Spacer(Modifier.width(5.dp))
                              Icon(
-@@ -114,6 +124,35 @@ fun AddOnDetailScreen(
+@@ -114,6 +130,35 @@ fun AddOnDetailScreen(
                      containerColor = MaterialTheme.colorScheme.surface
                  )
              )
@@ -3886,7 +4725,7 @@ index 5af74e2..96f5940 100644
 +                            Text("استخدم المهارة", style = MaterialTheme.typography.bodyLarge)
 +                        }
 +                        Text(
-+                            "تقدر تغيّرها في أي وقت من زر الإضافة.",
++                            "تقدر تغيّرها في أي وقت من زر الإضافة",
 +                            style = MaterialTheme.typography.labelSmall,
 +                            color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                            modifier = Modifier.padding(top = 6.dp)
@@ -3897,7 +4736,7 @@ index 5af74e2..96f5940 100644
          }
      ) { padding ->
          if (component == null) {
-@@ -121,265 +160,277 @@ fun AddOnDetailScreen(
+@@ -121,265 +166,279 @@ fun AddOnDetailScreen(
              return@Scaffold
          }
  
@@ -3927,27 +4766,10 @@ index 5af74e2..96f5940 100644
 -                    onClick = { tab = 1 },
 -                    text = { Text("الملفات · ${component.files.size}") }
 -                )
-+            item {
-+                Row(verticalAlignment = Alignment.CenterVertically) {
-+                    Text(
-+                        component.source.ifBlank { "مصدر محلي" },
-+                        style = MaterialTheme.typography.labelSmall.copy(
-+                            fontFamily = FontFamily.Monospace
-+                        ),
-+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-+                        maxLines = 1,
-+                        overflow = TextOverflow.Ellipsis,
-+                        modifier = Modifier.weight(1f)
-+                    )
-+                    Spacer(Modifier.width(8.dp))
-+                    Text(
-+                        component.status,
-+                        style = MaterialTheme.typography.labelSmall,
-+                        color = MaterialTheme.colorScheme.onSurfaceVariant
-+                    )
-+                }
++            if (sheet) {
++                item { SheetHeader(component.name, onBack) }
              }
- 
+-
 -            if (tab == 0) {
 -                Overview(
 -                    component = component,
@@ -3973,19 +4795,11 @@ index 5af74e2..96f5940 100644
 -                    onToggleCode = { codeView = !codeView },
 -                    readFile = readFile
 -                )
-+            if (component.description.isNotBlank()) {
-+                item {
-+                    Text(
-+                        component.description,
-+                        style = MaterialTheme.typography.bodyMedium.forText(component.description),
-+                        color = MaterialTheme.colorScheme.onSurfaceVariant
-+                    )
-+                }
-             }
+-            }
 -        }
 -    }
 -}
- 
+-
 -@Composable
 -private fun ComponentHeader(component: AddOnComponent) {
 -    Row(
@@ -4048,12 +4862,30 @@ index 5af74e2..96f5940 100644
 -        verticalArrangement = Arrangement.spacedBy(10.dp)
 -    ) {
 -        if (component.description.isNotBlank()) {
--            item {
--                Text(
+             item {
+                 Text(
 -                    component.description,
 -                    style = MaterialTheme.typography.bodyMedium.forText(component.description),
 -                    color = MaterialTheme.colorScheme.onSurface
--                )
++                    AddOnComponents.arabicSkillCount(component.skills.size),
++                    style = MaterialTheme.typography.labelMedium,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(horizontal = 4.dp)
+                 )
+             }
+-        }
+ 
+-        if (component.connectors.isNotEmpty()) {
+-            item { SectionTitle("الكونكتورز") }
+-            items(component.connectors, key = { "connector:" + it.name }) { connector ->
+-                ConnectorRow(connector.name, connector.host, connector.configured)
+-            }
+-            if (onConnectors != null) {
+-                item {
+-                    TextButton(onClick = onConnectors) {
+-                        Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
 +            if (component.connectors.isNotEmpty()) {
 +                item { SectionTitle("الكونكتورز") }
 +                items(component.connectors, key = { "connector:" + it.name }) { connector ->
@@ -4064,58 +4896,6 @@ index 5af74e2..96f5940 100644
 +                        TextButton(onClick = onConnectors) {
 +                            Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
 +                        }
-+                    }
-+                }
-             }
--        }
- 
--        if (component.connectors.isNotEmpty()) {
--            item { SectionTitle("الكونكتورز") }
--            items(component.connectors, key = { "connector:" + it.name }) { connector ->
--                ConnectorRow(connector.name, connector.host, connector.configured)
--            }
--            if (onConnectors != null) {
-+            item { SectionTitle("المهارات") }
-+
-+            if (component.skills.isEmpty()) {
-                 item {
--                    TextButton(onClick = onConnectors) {
--                        Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
-+                    Text(
-+                        "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
-+                        style = MaterialTheme.typography.bodyMedium,
-+                        color = MaterialTheme.colorScheme.onSurfaceVariant
-+                    )
-+                }
-+            } else {
-+                items(shown, key = { it.id }) { skill ->
-+                    SkillChoiceRow(
-+                        skill = skill,
-+                        selected = skill.id == picked,
-+                        onSelect = { picked = skill.id },
-+                        onOpenFile = {
-+                            openFile = skill.entryPath
-+                            filesOpen = true
-+                        }
-+                    )
-+                }
-+                if (toggle != null || onAllSkills != null) {
-+                    item {
-+                        Row(
-+                            modifier = Modifier.fillMaxWidth(),
-+                            horizontalArrangement = Arrangement.Center
-+                        ) {
-+                            if (toggle != null) {
-+                                TextButton(onClick = { showAllSkills = !showAllSkills }) {
-+                                    Text(toggle, style = MaterialTheme.typography.labelSmall)
-+                                }
-+                            }
-+                            if (onAllSkills != null) {
-+                                TextButton(onClick = onAllSkills) {
-+                                    Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
-+                                }
-+                            }
-+                        }
                      }
                  }
              }
@@ -4125,9 +4905,10 @@ index 5af74e2..96f5940 100644
 -
 -        if (component.skills.isEmpty()) {
              item {
--                Text(
+                 Text(
 -                    "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
--                    style = MaterialTheme.typography.bodyMedium,
++                    "اختار مهارة",
+                     style = MaterialTheme.typography.bodyMedium,
 -                    color = MaterialTheme.colorScheme.onSurfaceVariant
 -                )
 -            }
@@ -4140,15 +4921,15 @@ index 5af74e2..96f5940 100644
 -                    onToggle = { onToggleSkill(skill.id) },
 -                    onSelect = { onSelectSkill(skill) },
 -                    onOpenFile = { onOpenFile(skill.entryPath) }
-+                FilesHeader(
-+                    count = component.files.size,
-+                    open = filesOpen,
-+                    onClick = { filesOpen = !filesOpen }
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
                  )
              }
 -            val toggle = AddOnComponents.skillToggleLabel(shown.size, component.skills.size)
 -            if (toggle != null || onAllSkills != null) {
--                item {
++
++            if (component.skills.isEmpty()) {
+                 item {
 -                    Row(
 -                        modifier = Modifier.fillMaxWidth(),
 -                        horizontalArrangement = Arrangement.Center
@@ -4156,12 +4937,63 @@ index 5af74e2..96f5940 100644
 -                        if (toggle != null) {
 -                            TextButton(onClick = onToggleAll) {
 -                                Text(toggle, style = MaterialTheme.typography.labelSmall)
--                            }
++                    Text(
++                        "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
++            } else {
++                items(shown, key = { it.id }) { skill ->
++                    SkillChoiceRow(
++                        skill = skill,
++                        selected = skill.id == picked,
++                        onSelect = { picked = skill.id }
++                    )
++                }
++                if (toggle != null || onAllSkills != null) {
++                    item {
++                        Row(
++                            modifier = Modifier.fillMaxWidth(),
++                            horizontalArrangement = Arrangement.Center
++                        ) {
++                            if (toggle != null) {
++                                TextButton(onClick = { showAllSkills = !showAllSkills }) {
++                                    Text(toggle, style = MaterialTheme.typography.labelSmall)
++                                }
+                             }
 -                        }
 -                        if (onAllSkills != null) {
 -                            TextButton(onClick = onAllSkills) {
 -                                Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
--                            }
++                            if (onAllSkills != null) {
++                                TextButton(onClick = onAllSkills) {
++                                    Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
++                                }
+                             }
+                         }
+                     }
+                 }
+             }
+-        }
+ 
+-        item { SectionTitle("عن الإضافة") }
+-        item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
+-        item {
+-            MetaRow(
+-                "الإصدار",
+-                listOfNotNull(
+-                    component.version.ifBlank { null },
+-                    component.commit.take(7).ifBlank { null }
+-                ).joinToString(" · ").ifBlank { "مش محدد" }
+-            )
++            item {
++                FilesHeader(
++                    count = component.files.size,
++                    open = filesOpen,
++                    onClick = { filesOpen = !filesOpen }
++                )
++            }
 +            if (filesOpen) {
 +                if (component.files.isEmpty()) {
 +                    item {
@@ -4185,23 +5017,21 @@ index 5af74e2..96f5940 100644
 +                                onToggleCode = { codeView = !codeView },
 +                                body = readFile(file.path)
 +                            )
-                         }
-                     }
-                 }
-             }
--        }
- 
--        item { SectionTitle("عن الإضافة") }
--        item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
--        item {
--            MetaRow(
--                "الإصدار",
--                listOfNotNull(
--                    component.version.ifBlank { null },
--                    component.commit.take(7).ifBlank { null }
--                ).joinToString(" · ").ifBlank { "مش محدد" }
--            )
++                        }
++                    }
++                }
++            }
++
 +            item { SectionTitle("عن الإضافة") }
++            if (component.description.isNotBlank()) {
++                item {
++                    Text(
++                        component.description,
++                        style = MaterialTheme.typography.bodyMedium.forText(component.description),
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
++            }
 +            item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
 +            item {
 +                MetaRow(
@@ -4238,8 +5068,7 @@ index 5af74e2..96f5940 100644
 +private fun SkillChoiceRow(
 +    skill: ComponentSkill,
 +    selected: Boolean,
-+    onSelect: () -> Unit,
-+    onOpenFile: () -> Unit
++    onSelect: () -> Unit
  ) {
 -    Column(Modifier.fillMaxSize()) {
 -        Row(
@@ -4321,22 +5150,11 @@ index 5af74e2..96f5940 100644
 +                Text(
 +                    skill.description,
 +                    style = MaterialTheme.typography.labelSmall.forText(skill.description),
-+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    color = if (selected) MaterialTheme.colorScheme.primary
++                    else MaterialTheme.colorScheme.onSurfaceVariant,
 +                    maxLines = if (selected) 12 else 1,
 +                    overflow = TextOverflow.Ellipsis,
 +                    modifier = Modifier.padding(top = 2.dp)
-+                )
-+            }
-+            if (selected && skill.entryPath.isNotBlank()) {
-+                Text(
-+                    skill.entryPath,
-+                    style = MaterialTheme.typography.labelSmall,
-+                    color = MaterialTheme.colorScheme.primary,
-+                    modifier = Modifier
-+                        .padding(top = 6.dp)
-+                        .clickable(onClick = onOpenFile),
-+                    maxLines = 1,
-+                    overflow = TextOverflow.Ellipsis
                  )
 -                if (openFile == file.path) {
 -                    FilePreview(
@@ -4350,15 +5168,34 @@ index 5af74e2..96f5940 100644
          }
 +        Spacer(Modifier.width(10.dp))
 +        SelectionDot(selected = selected)
-+        Spacer(Modifier.width(8.dp))
-+        // The row opens when it is marked, so it carries the chevron the map draws on every row.
-+        Icon(
-+            imageVector = if (selected) Icons.Outlined.KeyboardArrowUp
-+            else Icons.Outlined.KeyboardArrowDown,
-+            contentDescription = if (selected) "اقفل" else "افتح",
-+            modifier = Modifier.size(18.dp),
-+            tint = MaterialTheme.colorScheme.onSurfaceVariant
++    }
++}
++
++/** The map's sheet header: the add-on's name at the reading edge, the way back beside it. */
++@Composable
++private fun SheetHeader(name: String, onBack: () -> Unit) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(top = 2.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        Text(
++            name,
++            style = MaterialTheme.typography.titleLarge,
++            color = MaterialTheme.colorScheme.onSurface,
++            maxLines = 1,
++            overflow = TextOverflow.Ellipsis,
++            modifier = Modifier.weight(1f)
 +        )
++        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
++            Icon(
++                Icons.Outlined.ChevronLeft,
++                contentDescription = "رجوع",
++                modifier = Modifier.size(22.dp),
++                tint = MaterialTheme.colorScheme.onSurface
++            )
++        }
 +    }
 +}
 +
@@ -4398,7 +5235,7 @@ index 5af74e2..96f5940 100644
      }
  }
  
-@@ -469,105 +520,6 @@ private fun FilePreview(path: String, codeView: Boolean, onToggleCode: () -> Uni
+@@ -469,105 +528,6 @@ private fun FilePreview(path: String, codeView: Boolean, onToggleCode: () -> Uni
      }
  }
  
@@ -4504,7 +5341,7 @@ index 5af74e2..96f5940 100644
  @Composable
  private fun ConnectorRow(name: String, host: String, configured: Boolean) {
      Surface(
-@@ -660,5 +612,5 @@ private fun MissingComponent(onBack: () -> Unit, onManage: () -> Unit, modifier:
+@@ -660,5 +620,5 @@ private fun MissingComponent(onBack: () -> Unit, onManage: () -> Unit, modifier:
      }
  }
  
@@ -5049,6 +5886,88 @@ index f9cb334..d2c30a5 100644
              )
          }
      }
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnSheets.kt b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnSheets.kt
+new file mode 100644
+index 0000000..d7e2a76
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnSheets.kt
+@@ -0,0 +1,76 @@
++package dev.musaed.app.ui.composer
++
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ModalBottomSheet
++import androidx.compose.material3.rememberModalBottomSheetState
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import dev.musaed.app.data.composer.AddOnComponent
++import dev.musaed.app.data.composer.ComponentSkill
++
++/**
++ * The add-ons, over the chat, the way the design draws them.
++ *
++ * One sheet, two pages: the list, and the add-on that was opened. The page's own back arrow returns
++ * to the list, so the sheet never stacks on itself and the chat stays behind it either way.
++ *
++ * The heights are the sheet's own: the list takes almost the whole screen, the add-on page a little
++ * less, which is how the frames draw them.
++ */
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun ComposerAddOnsSheet(
++    components: List<AddOnComponent>,
++    selectedId: String?,
++    openComponentId: String?,
++    onDismiss: () -> Unit,
++    onOpenComponent: (AddOnComponent) -> Unit,
++    onBackToList: () -> Unit,
++    onManage: () -> Unit,
++    onSelectSkill: (AddOnComponent, ComponentSkill) -> Unit
++) {
++    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
++    val component = components.firstOrNull { it.id == openComponentId }
++
++    ModalBottomSheet(
++        onDismissRequest = onDismiss,
++        sheetState = sheetState,
++        containerColor = MaterialTheme.colorScheme.surface
++    ) {
++        if (component == null) {
++            AddOnComponentsContent(
++                components = components,
++                selectedId = selectedId,
++                onOpenComponent = onOpenComponent,
++                onManage = onManage,
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .fillMaxHeight(0.94f),
++                sheet = true,
++                onBack = onDismiss
++            )
++        } else {
++            Box(
++                Modifier
++                    .fillMaxWidth()
++                    .fillMaxHeight(0.90f)
++            ) {
++                AddOnDetailScreen(
++                    component = component,
++                    selectedSkillId = selectedId,
++                    onBack = onBackToList,
++                    onSelectSkill = { owner, skill ->
++                        onSelectSkill(owner, skill)
++                        onDismiss()
++                    },
++                    onManage = onManage,
++                    sheet = true
++                )
++            }
++        }
++    }
++}
 diff --git a/app/src/main/java/dev/musaed/app/ui/theme/Theme.kt b/app/src/main/java/dev/musaed/app/ui/theme/Theme.kt
 index fdf70a8..1586320 100644
 --- a/app/src/main/java/dev/musaed/app/ui/theme/Theme.kt
@@ -5250,6 +6169,37 @@ index 0000000..bcb05ba
 +        assertEquals("2.2 ث", value)
 +    }
 +}
+diff --git a/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt b/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt
+index b0b1646..5aa6eda 100644
+--- a/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt
+@@ -24,6 +24,26 @@ class TurnStepsTest {
+         )
+     }
+ 
++    @Test
++    fun `the approval card says what will happen without the tool's wire name`() {
++        // A tool the app knows is spoken about in words, with the files it will touch.
++        assertEquals(
++            "مطابقة الكشف مع دفتر الأستاذ · statement.pdf + gl.xlsx",
++            TurnSteps.approval(
++                "musaed",
++                "reconcile_files",
++                """{"bank_file":"statement.pdf","ledger_file":"gl.xlsx"}"""
++            )
++        )
++        // Anything else says that it will work on the files in the card, and never prints the
++        // tool's own name or the server it came from.
++        val unknown = TurnSteps.approval("musaed", "write_file", """{"path":"notes.md"}""")
++        assertEquals("أداة هتشتغل على notes.md", unknown)
++        val nameless = TurnSteps.approval("srv", "sync", "{}")
++        assertEquals("أداة هتشتغل على الملفات اللي تحت", nameless)
++        assertTrue(!nameless.contains("sync") && !nameless.contains("srv"))
++    }
++
+     @Test
+     fun `a connector's tool is named as the tool it is`() {
+         assertEquals("تشغيل search على srv", TurnSteps.label("srv__search", "{}"))
 diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt
 new file mode 100644
 index 0000000..3f88b52
@@ -5513,6 +6463,79 @@ index 787e876..f20c951 100644
          assertTrue(manage)
      }
  
+diff --git a/app/src/test/java/dev/musaed/app/ui/ComposerScreensShotTest.kt b/app/src/test/java/dev/musaed/app/ui/ComposerScreensShotTest.kt
+index 28f98cb..940c6aa 100644
+--- a/app/src/test/java/dev/musaed/app/ui/ComposerScreensShotTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/ComposerScreensShotTest.kt
+@@ -9,7 +9,9 @@ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.runtime.Composable
+@@ -154,7 +156,8 @@ class ComposerScreensShotTest {
+         ApplicationProvider.getApplicationContext<Application>()
+         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+         activity.setContent {
+-            MusaedTheme(darkTheme = false) {
++            // The app opens dark now, so a shot of a screen has to be taken on that ground.
++            MusaedTheme(darkTheme = true) {
+                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                     content()
+                 }
+@@ -190,6 +193,48 @@ class ComposerScreensShotTest {
+         }
+     }
+ 
++    @Test
++    fun approvalCard() = render("approval-card") {
++        // The card where a person decides whether something may write to their files: a sentence
++        // about what will happen, the files, then the three choices.
++        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center) {
++            dev.musaed.app.ui.chat.ToolApprovalCard(
++                approval = dev.musaed.app.data.ToolApproval(
++                    id = "call-1",
++                    server = "musaed",
++                    tool = "reconcile_files",
++                    argumentsJson = """{"bank_file":"كشف البنك يناير 2026.xlsx","ledger_file":"دفتر الأستاذ.xlsx"}""",
++                    changeNote = "هيقرا الملفين ويكتب ملف الفروقات."
++                ),
++                onAllowOnce = {},
++                onAlways = {},
++                onDeny = {}
++            )
++        }
++    }
++
++    @Test
++    fun addOnsSheet() = render("composer-addons-sheet") {
++        // The sheet's body in a sheet-shaped surface: a real ModalBottomSheet opens its own window,
++        // which a decor-view capture cannot see.
++        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
++            Surface(
++                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
++                color = MaterialTheme.colorScheme.surface
++            ) {
++                dev.musaed.app.ui.composer.AddOnComponentsContent(
++                    components = listOf(finance, other),
++                    selectedId = finance.id,
++                    onOpenComponent = {},
++                    onManage = {},
++                    modifier = Modifier.fillMaxWidth(),
++                    sheet = true,
++                    onBack = {}
++                )
++            }
++        }
++    }
++
+     @Test
+     fun addOnsList() = render("composer-addons-list") {
+         AddOnComponentsScreen(
 diff --git a/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
 new file mode 100644
 index 0000000..1258632
@@ -5583,6 +6606,39 @@ index 0000000..1258632
 +        assertTrue(ArtifactCardText.isSpreadsheet("ledger.csv"))
 +        assertFalse(ArtifactCardText.isSpreadsheet("statement.pdf"))
 +        assertFalse(ArtifactCardText.isSpreadsheet("photo.jpg"))
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/ui/chat/ComposerHintTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/ComposerHintTest.kt
+new file mode 100644
+index 0000000..1d2fca2
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/chat/ComposerHintTest.kt
+@@ -0,0 +1,27 @@
++package dev.musaed.app.ui.chat
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++/** The line under the composer: the map's two sentences, and a count that stays true. */
++class ComposerHintTest {
++
++    @Test
++    fun anEmptyComposerSaysWhereSkillsAndFilesComeFrom() {
++        assertEquals("من زر الإضافة تختار مهارة أو ترفق ملف", ComposerHint.line(0, 0))
++    }
++
++    @Test
++    fun oneSkillAndOneFileUseTheMapsOwnSentence() {
++        assertEquals("مهارة واحدة وملف واحد — باثنين فوق", ComposerHint.line(1, 1))
++    }
++
++    @Test
++    fun everyOtherCombinationCountsWhatIsReallyThere() {
++        assertEquals("مهارة واحدة فوق", ComposerHint.line(1, 0))
++        assertEquals("ملفين فوق", ComposerHint.line(0, 2))
++        assertEquals("3 مهارات وملف واحد فوق", ComposerHint.line(3, 1))
++        assertEquals("مهارتين و4 ملفات فوق", ComposerHint.line(2, 4))
++        assertEquals("12 مهارة و11 ملف فوق", ComposerHint.line(12, 11))
 +    }
 +}
 diff --git a/app/src/test/java/dev/musaed/app/ui/chat/GreetingTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/GreetingTextTest.kt
