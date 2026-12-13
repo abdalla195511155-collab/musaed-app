@@ -3004,7 +3004,7 @@ index d5f9edd..6cade8f 100644
  /** How many rows the panel shows before it starts hiding the oldest ones. */
  private const val MAX_ROWS = 6
 diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
-index 3b5bf6f..cd7830b 100644
+index 3b5bf6f..54ef287 100644
 --- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
 @@ -2,6 +2,7 @@ package dev.musaed.app.ui.composer
@@ -3015,7 +3015,7 @@ index 3b5bf6f..cd7830b 100644
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.Spacer
-@@ -14,32 +15,50 @@ import androidx.compose.foundation.layout.width
+@@ -14,32 +15,51 @@ import androidx.compose.foundation.layout.width
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
  import androidx.compose.foundation.shape.RoundedCornerShape
@@ -3055,6 +3055,7 @@ index 3b5bf6f..cd7830b 100644
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
  import dev.musaed.app.data.composer.AddOnComponent
++import dev.musaed.app.data.composer.AddOnComponents
  import dev.musaed.app.ui.forText
  
  /**
@@ -3069,7 +3070,7 @@ index 3b5bf6f..cd7830b 100644
   */
  @OptIn(ExperimentalMaterial3Api::class)
  @Composable
-@@ -47,17 +66,35 @@ fun AddOnComponentsScreen(
+@@ -47,17 +67,35 @@ fun AddOnComponentsScreen(
      components: List<AddOnComponent>,
      onBack: () -> Unit,
      onOpenComponent: (AddOnComponent) -> Unit,
@@ -3107,7 +3108,7 @@ index 3b5bf6f..cd7830b 100644
                  colors = TopAppBarDefaults.topAppBarColors(
                      containerColor = MaterialTheme.colorScheme.surface
                  )
-@@ -69,60 +106,102 @@ fun AddOnComponentsScreen(
+@@ -69,60 +107,102 @@ fun AddOnComponentsScreen(
                  .fillMaxSize()
                  .padding(padding)
          ) {
@@ -3249,7 +3250,7 @@ index 3b5bf6f..cd7830b 100644
          shape = RoundedCornerShape(14.dp),
          modifier = Modifier
              .fillMaxWidth()
-@@ -157,6 +236,8 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
+@@ -157,6 +237,8 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
                      Text(
                          component.name,
                          style = MaterialTheme.typography.bodyLarge,
@@ -3258,7 +3259,7 @@ index 3b5bf6f..cd7830b 100644
                          maxLines = 1,
                          overflow = TextOverflow.Ellipsis
                      )
-@@ -197,42 +278,96 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
+@@ -197,42 +279,96 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
                      )
                  }
              }
