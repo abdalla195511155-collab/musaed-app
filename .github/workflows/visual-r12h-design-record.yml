@@ -2,7 +2,7 @@ name: visual-r12h-design-record
 'on':
   push:
     branches:
-    - abdalla195511155-collab-patch-1
+    - palette-run
   workflow_dispatch:
     inputs:
       note:
