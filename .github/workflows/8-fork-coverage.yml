@@ -1,0 +1,162 @@
+name: fork-coverage
+'on':
+  push:
+    branches:
+    - palette-run
+permissions:
+  contents: read
+jobs:
+  fork-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - name: Check out the fork commit by its exact sha
+      uses: actions/checkout@v4
+      with:
+        repository: rum195511155-creator/musaed-app
+        ref: 01140aad215e25b18ce4c6c8373cd16ed68ca21b
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Say exactly what was checked out
+      run: 'set -euo pipefail
+
+        git log -1 --format=''checked out %H %s''
+
+        echo ''--- working tree changes:''
+
+        git status --porcelain
+
+        echo ''--- no patch, no gradle change, no workflow change is applied to this tree: it is the fork commit as it stands'''
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+    - name: Build the app and the test APK with the plain debug key
+      run: 'set -euo pipefail
+
+        ls -l "$HOME/.android/debug.keystore" 2>/dev/null || echo "no debug keystore in this job yet; Gradle makes a throwaway one here and it never leaves the job"
+
+        ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest'
+    - name: Free disk space
+      run: 'df -h / | tail -1
+
+        sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+        sudo rm -rf /usr/local/lib/android/sdk/ndk
+
+        sudo rm -rf /usr/local/lib/android/sdk/system-images
+
+        sudo rm -rf /usr/local/lib/android/sdk/emulator
+
+        df -h / | tail -1
+
+        '
+    - name: Enable KVM
+      run: "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' \\\n  | sudo tee /etc/udev/rules.d/99-kvm4all.rules\nsudo udevadm control --reload-rules\nsudo udevadm trigger --name-match=kvm\n"
+    - name: AVD cache
+      uses: actions/cache@v4
+      id: avd-cache
+      with:
+        path: '~/.android/avd/*
+
+          ~/.android/adb*
+
+          ~/.android/debug.keystore
+
+          '
+        key: avd-api30-pixel5-x86_64-v2
+    - name: Create AVD and generate snapshot for caching
+      if: steps.avd-cache.outputs.cache-hit != 'true'
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: false
+        script: echo "AVD created for the cache"
+    - name: Run the one class
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: true
+        script: 'set -uo pipefail
+
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort | tail -1)
+
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+
+          TAPK=$(ls app/build/outputs/apk/androidTest/debug/*.apk | head -1)
+
+          PKG=$("$AAPT" dump badging "$APK" | sed -n "s/^package: name=''\([^'']*\)''.*/\1/p")
+
+          TPKG=$("$AAPT" dump badging "$TAPK" | sed -n "s/^package: name=''\([^'']*\)''.*/\1/p")
+
+          echo "app apk: $APK"
+
+          echo "test apk: $TAPK"
+
+          echo "app package: $PKG"
+
+          echo "test package: $TPKG"
+
+          [ -n "$PKG" ] && [ -n "$TPKG" ] || { echo "NO PACKAGE FROM BADGING"; exit 1; }
+
+          adb install -r -t "$APK" || { echo "INSTALL FAILED app"; exit 1; }
+
+          adb install -r -t "$TAPK" || { echo "INSTALL FAILED test"; exit 1; }
+
+          mkdir -p out
+
+          adb shell am instrument -w -e class dev.musaed.app.AddOnDetailCoverageTest "$TPKG"/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+
+          adb exec-out run-as "$PKG" sh -c ''cd files/screenshots 2>/dev/null && tar cf - .'' > out/screenshots.tar || true
+
+          echo "--- screenshots pulled:"
+
+          tar tf out/screenshots.tar 2>/dev/null || echo "(none)"'
+    - name: Fail unless the class really reported its two tests
+      if: always()
+      run: 'set -euo pipefail
+
+        echo "=== instrument output"
+
+        cat instrument.txt || true
+
+        grep -qE "OK \(2 tests\)" instrument.txt || { echo "::error::the class did not report OK (2 tests)"; exit 1; }
+
+        grep -q "FAILURES" instrument.txt && { echo "::error::the run reported failures"; exit 1; }
+
+        echo "the class reported OK (2 tests)"'
+    - name: Upload the evidence as artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: fork-coverage-evidence
+        path: 'instrument.txt
+
+          out/screenshots.tar
+
+          app/build/reports/androidTests/connected/**
+
+          app/build/outputs/androidTest-results/**'
+        if-no-files-found: warn
+        retention-days: 7
