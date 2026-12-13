@@ -397,24 +397,6 @@ jobs:
 
         mkdir -p rec stills
 
-        # The tour first: it saves its own screenshots of the add-on list and the add-on page,
-
-        # which the finance flow never opens. It writes them into the app files/screenshots.
-
-        adb shell am instrument -w -e class dev.musaed.app.ScreenshotTourTest "$TPKG/androidx.test.runner.AndroidJUnitRunner" | tee tour.log || true
-
-        echo "=== tour done"
-
-        # The tour leaves the app on whatever screen it finished on, drawer open. Put the app back to
-
-        # a cold start before the flow test, or the flow first tap lands on the drawer.
-
-        adb shell am force-stop "$PKG" || true
-
-        adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
-
-        sleep 5
-
         adb shell screenrecord --time-limit 165 --bit-rate 6000000 /sdcard/recon-1.mp4 &
 
         REC=$!
@@ -448,6 +430,14 @@ jobs:
         tar xf shots.tar -C stills 2>/dev/null || true
 
         rm -f shots.tar
+
+        # The tour runs last, on a warm app: it only takes screenshots, and running it first left the
+
+        # drawer open for the flow, which then could not find the composer attach button.
+
+        adb shell am instrument -w -e class dev.musaed.app.ScreenshotTourTest "$TPKG/androidx.test.runner.AndroidJUnitRunner" | tee tour.log || true
+
+        echo "=== tour done"
 
         echo "=== recording"; ls -la rec
 
