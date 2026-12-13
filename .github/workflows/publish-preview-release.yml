@@ -1,10 +1,8 @@
 name: publish-preview-release
 on:
-  workflow_dispatch:
-    inputs:
-      run_id:
-        description: Actions run id that holds the musaed-preview-design-apk artifact
-        required: true
+  push:
+    paths:
+      - '.github/workflows/publish-preview-release.yml'
 permissions:
   contents: write
   actions: read
@@ -16,7 +14,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: musaed-preview-design-apk
-          run-id: ${{ inputs.run_id }}
+          run-id: 49082554878
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: apk
       - name: Publish it as a preview release asset
@@ -38,7 +36,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Preview build $VN" \
             --prerelease \
-            --notes "Preview build for testing, not the app. Package dev.musaed.app.preview, version $VN, label $LABEL. Debug-signed, installs beside the real app, safe to uninstall. Built from $GITHUB_SHA by run ${{ inputs.run_id }}."
+            --notes "Preview build for testing, not the app. Package dev.musaed.app.preview, version $VN, label $LABEL. Debug-signed, installs beside the real app, safe to uninstall. Built from the design/record run 49082554878."
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets,tagName | tee release.json
           echo "=== summary"
           cat asset.sha256
