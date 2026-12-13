@@ -36,10 +36,10 @@ index 9f70b04..058624c 100644
  
  /**
 diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
-index 2c89aec..ae9f487 100644
+index 2d2e290..f85ff0b 100644
 --- a/app/src/main/java/dev/musaed/app/data/Models.kt
 +++ b/app/src/main/java/dev/musaed/app/data/Models.kt
-@@ -226,7 +226,12 @@ data class ChatMessage(
+@@ -223,7 +223,12 @@ data class ChatMessage(
      val costUsd: Double = 0.0,
      /** Set when this answer is a second provider's take on another message. */
      val verificationOf: String? = null,
@@ -187,7 +187,7 @@ index 0000000..2f4b1de
 +    }
 +}
 diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
-index 027dfc7..0928f82 100644
+index 50b3ac8..4b8ef8a 100644
 --- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
 +++ b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
 @@ -119,6 +119,10 @@ object ReconcileTool {
@@ -198,10 +198,10 @@ index 027dfc7..0928f82 100644
 +        // first rows and their totals, as JSON, so the screen draws the tool's numbers and not
 +        // the model's retelling of them.
 +        val preview = outcome.reconciliation?.let { ReconcilePreview.of(it).encode() }.orEmpty()
-         // The workbook exists from here on, so the model is told to report it, not to build it.
-         val truthful = ReconcileReport.withoutWriteInstruction(figures).trimEnd()
-         return McpToolResult(
-@@ -127,7 +131,8 @@ object ReconcileTool {
+         // Do not include a success sentence or a receipt if the store could not save the file.
+         val truthful = if (written.isError) {
+             figures.replace(ReconcileReport.BLOCKS_HINT, "").trimEnd()
+@@ -131,7 +135,8 @@ object ReconcileTool {
                      "\nIt holds the four sheets already; there is nothing to pass to write_file.",
              written.isError,
              // The chat draws the file card from this id, so it never has to read the prose.
@@ -279,7 +279,7 @@ index 0000000..1667b92
 +        kind(name, mime) == "Spreadsheet"
 +}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-index cbeac35..5f66673 100644
+index 44a7f3c..ec4ab42 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 @@ -36,7 +36,12 @@ import androidx.compose.material.icons.outlined.AttachFile
@@ -295,7 +295,7 @@ index cbeac35..5f66673 100644
  import androidx.compose.material.icons.outlined.OpenInNew
  import androidx.compose.material.icons.outlined.TaskAlt
  import androidx.compose.material.icons.outlined.FolderOpen
-@@ -639,6 +644,11 @@ private fun MessageRow(
+@@ -663,6 +668,11 @@ private fun MessageRow(
              if (message.content.isNotBlank()) {
                  MarkdownText(text = message.content, onSaveCode = onSaveCode)
              }
@@ -307,7 +307,7 @@ index cbeac35..5f66673 100644
              // A file card appears here only when a call of this turn really wrote a file: the
              // binding is the store's own record, not the model's sentence about it.
              ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
-@@ -880,10 +890,17 @@ internal fun Composer(
+@@ -904,10 +914,17 @@ internal fun Composer(
              }
              line?.let { (text, ok) ->
                  Row(
@@ -327,7 +327,7 @@ index cbeac35..5f66673 100644
                      verticalAlignment = Alignment.CenterVertically
                  ) {
                      Icon(
-@@ -984,51 +1001,63 @@ private fun AttachmentChip(
+@@ -1013,51 +1030,68 @@ private fun AttachmentChip(
              modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
              verticalAlignment = Alignment.CenterVertically
          ) {
@@ -352,7 +352,7 @@ index cbeac35..5f66673 100644
 -                else MaterialTheme.colorScheme.onSurface,
 -                maxLines = 1,
 -                overflow = TextOverflow.Ellipsis,
--                modifier = Modifier.widthIn(max = 150.dp)
+-                modifier = if (fullWidth) Modifier.weight(1f) else Modifier.widthIn(max = 150.dp)
 -            )
 -            // The kind pill the Claude composer shows under a file name, said in the file's own
 -            // extension so nothing has to be guessed from the name alone.
@@ -372,7 +372,9 @@ index cbeac35..5f66673 100644
 +                    .size(26.dp)
 +                    .background(
 +                        when {
-+                            attachment.kind == AttachmentKind.UNREADABLE -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
++                            attachment.kind == AttachmentKind.UNREADABLE ->
++                                MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
++
 +                            sheet -> ExcelGreen
 +                            else -> MaterialTheme.colorScheme.surfaceVariant
 +                        },
@@ -388,15 +390,18 @@ index cbeac35..5f66673 100644
 +                    },
 +                    contentDescription = null,
 +                    modifier = Modifier.size(14.dp),
-+                    tint = if (sheet) Color.White
-+                    else if (attachment.kind == AttachmentKind.UNREADABLE) MaterialTheme.colorScheme.error
-+                    else MaterialTheme.colorScheme.onSurfaceVariant
++                    tint = when {
++                        sheet -> Color.White
++                        attachment.kind == AttachmentKind.UNREADABLE -> MaterialTheme.colorScheme.error
++                        else -> MaterialTheme.colorScheme.onSurfaceVariant
++                    }
 +                )
 +            }
 +            // `84 ك.ب · XLSX` under the name, the same line the card shows, so the chip and the
-+            // card agree instead of each saying it its own way.
++            // card agree instead of each saying it its own way. In the composer the chip owns its
++            // row, so there the name takes the width it is given instead of a fixed maximum.
 +            Spacer(Modifier.width(7.dp))
-+            Column {
++            Column(modifier = if (fullWidth) Modifier.weight(1f) else Modifier) {
 +                Text(
 +                    text = attachment.name,
 +                    style = MaterialTheme.typography.labelMedium,
@@ -405,7 +410,7 @@ index cbeac35..5f66673 100644
 +                    else MaterialTheme.colorScheme.onSurface,
 +                    maxLines = 1,
 +                    overflow = TextOverflow.Ellipsis,
-+                    modifier = Modifier.widthIn(max = 170.dp)
++                    modifier = if (fullWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = 170.dp)
 +                )
 +                if (attachment.kind != AttachmentKind.UNREADABLE) {
                      Text(
@@ -430,7 +435,7 @@ index cbeac35..5f66673 100644
              if (onSave != null) {
                  TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
                      Text("حفظ", style = MaterialTheme.typography.labelSmall)
-@@ -1089,59 +1118,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+@@ -1118,59 +1152,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
   */
  @Composable
  private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
@@ -530,7 +535,7 @@ index cbeac35..5f66673 100644
                      Text(
                          text = "فتح باستخدام",
                          style = MaterialTheme.typography.labelSmall,
-@@ -1152,3 +1196,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
+@@ -1181,3 +1230,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
          }
      }
  }
