@@ -2,7 +2,7 @@ diff --git a/app/src/test/java/dev/musaed/app/TruncatedContinuationTest.kt b/app
 new file mode 100644
 --- /dev/null
 +++ b/app/src/test/java/dev/musaed/app/TruncatedContinuationTest.kt
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,228 @@
 +package dev.musaed.app
 +
 +import android.app.Application
@@ -203,7 +203,7 @@ new file mode 100644
 +                return if (requests.incrementAndGet() == 1) {
 +                    sse(
 +                        """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}""",
-+                        """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"notes.md\"}"}}""",
++                        """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"notes.md\",\"content\":\"line one"}}""",
 +                        cut
 +                    )
 +                } else {
@@ -214,6 +214,8 @@ new file mode 100644
 +
 +        chat.send("اكتب لي notes.md")
 +
++        // The argument has to be genuinely cut, as the provider cuts it: valid-but-incomplete
++        // JSON would run the tool and this test would then be asserting the wrong thing.
 +        assertTrue(
 +            "a cut tool call is never asked to carry on: half an argument is not an instruction",
 +            bodies.none { it.contains("Continue from the exact point where it stopped") }
