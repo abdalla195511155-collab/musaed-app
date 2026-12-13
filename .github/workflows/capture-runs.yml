@@ -8,6 +8,7 @@ permissions:
   actions: read
 jobs:
   unit:
+    if: '!contains(github.event.head_commit.message, ''[apk]'')'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -378,6 +379,7 @@ jobs:
         '
   capture:
     needs: unit
+    if: '!contains(github.event.head_commit.message, ''[apk]'')'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -404,7 +406,8 @@ jobs:
     - *id014
     - *id015
     - *id016
-    - name: Build the preview variant
+    - &id017
+      name: Build the preview variant
       run: 'set -euo pipefail
 
         ./gradlew --no-daemon :app:assembleDebug -Ppreview
@@ -703,3 +706,42 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: gh release view "design-capture-${{ github.run_id }}-${{ matrix.copy }}" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[] | .name + "  " + .url' || true
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - *id005
+    - *id006
+    - *id007
+    - *id008
+    - *id009
+    - *id016
+    - *id017
+    - name: Publish the preview APK as a release
+      run: 'set -euo pipefail
+
+        AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort | tail -1)
+
+        APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+
+        cp "$APK" preview-debug.apk
+
+        PKG=$("$AAPT" dump badging preview-debug.apk | sed -n "s/^package: name=''\([^'']*\)''.*/\1/p")
+
+        VER=$("$AAPT" dump badging preview-debug.apk | sed -n "s/^package: name=''[^'']*'' versionCode=''[^'']*'' versionName=''\([^'']*\)''.*/\1/p")
+
+        echo "package: $PKG"; echo "version: $VER"; echo "commit: $GITHUB_SHA"
+
+        TAG="preview-design-$VER"
+
+        gh release delete "$TAG" --yes --repo "$GITHUB_REPOSITORY" || true
+
+        gh release create "$TAG" preview-debug.apk --title "Preview build $VER" --notes "Built from $GITHUB_SHA on palette-run with patches 9 to 14." --repo "$GITHUB_REPOSITORY"
+
+        gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q ''.assets[] | .name + "  " + .url''
+
+        '
