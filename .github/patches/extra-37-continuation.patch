@@ -62,7 +62,7 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
 +                                        ?.copy(streaming = false)
 +                                )
 +                            } else {
-+                                emptyList()
++                                emptyList<ChatMessage>()
                              }
                          )
  
@@ -80,7 +80,13 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
                          client.stream(
                              key,
                              roundPrompt,
-@@ -654,9 +671,22 @@
+@@ -650,13 +667,27 @@
+                         // The provider ran out of output tokens. Whatever came back stops mid-word or
+                         // mid-call, so the user is told the answer is short instead of being handed a
+                         // half-written file as if the model had finished.
+-                        truncated?.let { cut ->
++                        val cut = truncated
++                        if (cut != null) {
                              val notice = cut.toolName?.let { name ->
                                  "الرد اتقطع في نص أمر «$name» لأن الموديل وصل لحد أقصى طول للمخرجات، فالأمر مااتنفذش. جرّب تاني أو قسّم الطلب."
                              } ?: "الرد اتقطع لأن الموديل وصل لحد أقصى طول للمخرجات، فاللي فوق ناقص."
