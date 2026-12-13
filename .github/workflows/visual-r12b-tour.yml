@@ -159,6 +159,8 @@ jobs:
         set -uo pipefail
         APP=dev.musaed.app
         TESTPKG=dev.musaed.app.test
+        adb uninstall dev.musaed.app || true
+        adb uninstall dev.musaed.app.test || true
         adb install -r -t app/build/outputs/apk/debug/app-debug.apk || { echo "INSTALL FAILED app"; exit 1; }
         adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || { echo "INSTALL FAILED test"; exit 1; }
         adb shell am instrument -w -e class dev.musaed.app.TourOnboardingTest,dev.musaed.app.ScreenshotTourTest,dev.musaed.app.TourRemainingScreensTest $TESTPKG/androidx.test.runner.AndroidJUnitRunner | tee instrument.log
