@@ -1,0 +1,1952 @@
+name: visual-r12d-compat
+'on':
+  push:
+    branches:
+    - abdalla195511155-collab-patch-1
+  workflow_dispatch:
+    inputs:
+      note:
+        description: unused
+        required: false
+        default: ''
+concurrency:
+  group: compat-unit-run
+  cancel-in-progress: false
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+    - name: Apply the source patch
+      run: |
+        set -euo pipefail
+        cat > /tmp/src.patch <<'PATCHEOF'
+        diff --git a/app/src/androidTest/assets/skill-scripts/package_data_skill.py b/app/src/androidTest/assets/skill-scripts/package_data_skill.py
+        new file mode 100644
+        index 0000000..c71f583
+        --- /dev/null
+        +++ b/app/src/androidTest/assets/skill-scripts/package_data_skill.py
+        @@ -0,0 +1,126 @@
+        +#!/usr/bin/env python3
+        +"""
+        +Package a generated data analysis skill into a distributable .skill file (zip format).
+        +
+        +Usage:
+        +    python package_data_skill.py <path/to/skill-folder> [output-directory]
+        +
+        +Example:
+        +    python package_data_skill.py /home/claude/acme-data-analyst
+        +    python package_data_skill.py /home/claude/acme-data-analyst /tmp/outputs
+        +"""
+        +
+        +import sys
+        +import zipfile
+        +from pathlib import Path
+        +
+        +
+        +def validate_skill(skill_path: Path) -> tuple[bool, str]:
+        +    """Basic validation of skill structure."""
+        +
+        +    # Check SKILL.md exists
+        +    skill_md = skill_path / "SKILL.md"
+        +    if not skill_md.exists():
+        +        return False, "Missing SKILL.md"
+        +
+        +    # Check SKILL.md has frontmatter
+        +    content = skill_md.read_text()
+        +    if not content.startswith("---"):
+        +        return False, "SKILL.md missing YAML frontmatter"
+        +
+        +    # Check for required frontmatter fields
+        +    if "name:" not in content[:500]:
+        +        return False, "SKILL.md missing 'name' in frontmatter"
+        +    if "description:" not in content[:1000]:
+        +        return False, "SKILL.md missing 'description' in frontmatter"
+        +
+        +    # Check for placeholder text that wasn't filled in
+        +    if "[PLACEHOLDER]" in content or "[COMPANY]" in content:
+        +        return False, "SKILL.md contains unfilled placeholder text"
+        +
+        +    return True, "Validation passed"
+        +
+        +
+        +def package_skill(skill_path: str, output_dir: str = None) -> Path | None:
+        +    """
+        +    Package a skill folder into a .skill file.
+        +
+        +    Args:
+        +        skill_path: Path to the skill folder
+        +        output_dir: Optional output directory
+        +
+        +    Returns:
+        +        Path to the created .skill file, or None if error
+        +    """
+        +    skill_path = Path(skill_path).resolve()
+        +
+        +    # Validate folder exists
+        +    if not skill_path.exists():
+        +        print(f"Error: Skill folder not found: {skill_path}")
+        +        return None
+        +
+        +    if not skill_path.is_dir():
+        +        print(f"Error: Path is not a directory: {skill_path}")
+        +        return None
+        +
+        +    # Run validation
+        +    print("Validating skill...")
+        +    valid, message = validate_skill(skill_path)
+        +    if not valid:
+        +        print(f"Validation failed: {message}")
+        +        return None
+        +    print(f"{message}\n")
+        +
+        +    # Determine output location
+        +    skill_name = skill_path.name
+        +    if output_dir:
+        +        output_path = Path(output_dir).resolve()
+        +    else:
+        +        output_path = Path.cwd()
+        +
+        +    output_path.mkdir(parents=True, exist_ok=True)
+        +    skill_filename = output_path / f"{skill_name}.zip"
+        +
+        +    # Create the zip file
+        +    try:
+        +        with zipfile.ZipFile(skill_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        +            for file_path in skill_path.rglob('*'):
+        +                if file_path.is_file():
+        +                    # Skip hidden files and common junk
+        +                    if any(part.startswith('.') for part in file_path.parts):
+        +                        continue
+        +                    if file_path.name in ['__pycache__', '.DS_Store', 'Thumbs.db']:
+        +                        continue
+        +
+        +                    # Calculate relative path within the zip
+        +                    arcname = file_path.relative_to(skill_path.parent)
+        +                    zipf.write(file_path, arcname)
+        +                    print(f"  Added: {arcname}")
+        +
+        +        print(f"\nSuccessfully packaged skill to: {skill_filename}")
+        +        return skill_filename
+        +
+        +    except Exception as e:
+        +        print(f"Error creating zip file: {e}")
+        +        return None
+        +
+        +
+        +def main():
+        +    if len(sys.argv) < 2:
+        +        print(__doc__)
+        +        sys.exit(1)
+        +
+        +    skill_path = sys.argv[1]
+        +    output_dir = sys.argv[2] if len(sys.argv) > 2 else None
+        +
+        +    print(f"Packaging skill: {skill_path}")
+        +    if output_dir:
+        +        print(f"   Output directory: {output_dir}")
+        +    print()
+        +
+        +    result = package_skill(skill_path, output_dir)
+        +    sys.exit(0 if result else 1)
+        +
+        +
+        +if __name__ == "__main__":
+        +    main()
+        diff --git a/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt b/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt
+        new file mode 100644
+        index 0000000..223470b
+        --- /dev/null
+        +++ b/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt
+        @@ -0,0 +1,118 @@
+        +package dev.musaed.app
+        +
+        +import android.content.Context
+        +import androidx.test.ext.junit.runners.AndroidJUnit4
+        +import androidx.test.platform.app.InstrumentationRegistry
+        +import dev.musaed.app.data.ArtifactStore
+        +import dev.musaed.app.data.FileRecord
+        +import dev.musaed.app.data.FileRecordStore
+        +import dev.musaed.app.data.python.PythonRuntime
+        +import dev.musaed.app.data.python.PythonTool
+        +import kotlinx.serialization.json.JsonPrimitive
+        +import kotlinx.serialization.json.buildJsonObject
+        +import org.junit.Assert.assertFalse
+        +import org.junit.Assert.assertTrue
+        +import org.junit.Before
+        +import org.junit.Test
+        +import org.junit.runner.RunWith
+        +import java.io.File
+        +
+        +/**
+        + * A real Claude skill script, run on the phone.
+        + *
+        + * The script is `skills/data-context-extractor/scripts/package_data_skill.py` from
+        + * github.com/anthropics/knowledge-work-plugins, copied byte for byte into the test APK's assets
+        + * and not edited. It is the only script in the finance and data bundles.
+        + *
+        + * The test does what the model does: the script arrives as a file in the run, it is executed
+        + * unmodified through `run_python` on the shipped CPython, and the zip it writes lands in the
+        + * app's own file store. Nothing here is a fake interpreter, so a green run is the claim
+        + * "a Claude skill's Python runs inside Musaed", not a claim about the reader.
+        + */
+        +@RunWith(AndroidJUnit4::class)
+        +class SkillScriptTest {
+        +
+        +    private lateinit var app: Context
+        +    private lateinit var dir: File
+        +    private lateinit var records: FileRecordStore
+        +    private lateinit var artifacts: ArtifactStore
+        +
+        +    @Before
+        +    fun setUp() {
+        +        app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        +        dir = File(app.cacheDir, "skill-script-test").apply {
+        +            deleteRecursively()
+        +            mkdirs()
+        +        }
+        +        records = FileRecordStore(File(dir, "files.json"))
+        +        artifacts = ArtifactStore(app)
+        +
+        +        val stored = File(dir, "package_data_skill.py")
+        +        InstrumentationRegistry.getInstrumentation().context.assets
+        +            .open("skill-scripts/package_data_skill.py")
+        +            .use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
+        +        records.add(
+        +            FileRecord(
+        +                displayName = "package_data_skill",
+        +                originalName = "package_data_skill.py",
+        +                mime = "text/x-python",
+        +                sizeBytes = stored.length(),
+        +                sha256 = "test",
+        +                storagePath = stored.absolutePath
+        +            )
+        +        )
+        +    }
+        +
+        +    private fun run(code: String, timeoutMs: Long = 120_000): dev.musaed.app.data.McpToolResult =
+        +        PythonTool.run(
+        +            files = records,
+        +            artifacts = artifacts,
+        +            conversationId = "skill-script",
+        +            argumentsJson = buildJsonObject {
+        +                put("code", JsonPrimitive(code))
+        +                put("timeout_ms", JsonPrimitive(timeoutMs))
+        +            }.toString(),
+        +            runner = PythonRuntime(app),
+        +            root = File(dir, "python")
+        +        )
+        +
+        +    @Test
+        +    fun the_data_bundles_python_runs_unmodified_and_writes_a_file() {
+        +        val result = run(
+        +            """
+        +            import musaed, pathlib, tempfile
+        +            # The skill's own script, as read_skill_file would hand it over.
+        +            source = musaed.read("package_data_skill.py")
+        +            module = {"__name__": "musaed_skill"}
+        +            exec(compile(source, "package_data_skill.py", "exec"), module)
+        +            print("loaded", "package_skill" in module, "validate_skill" in module)
+        +
+        +            skill = pathlib.Path(tempfile.mkdtemp()) / "demo-skill"
+        +            (skill / "references").mkdir(parents=True)
+        +            (skill / "SKILL.md").write_text(
+        +                "---\nname: demo-skill\ndescription: A demo skill used by the device test.\n---\n\nDo the thing.\n",
+        +                encoding="utf-8",
+        +            )
+        +            (skill / "references" / "notes.md").write_text("notes\n", encoding="utf-8")
+        +
+        +            packed = module["package_skill"](str(skill), musaed.outputs_dir)
+        +            print("PACKED", bool(packed))
+        +            """.trimIndent()
+        +        )
+        +
+        +        assertFalse("the run failed: ${result.text}", result.isError)
+        +        assertTrue(
+        +            "the script's own functions are defined: ${result.text}",
+        +            result.text.contains("loaded True True")
+        +        )
+        +        assertTrue(
+        +            "the script's own validation accepted the skill and it zipped it: ${result.text}",
+        +            result.text.contains("Successfully packaged skill to:")
+        +        )
+        +        assertTrue("and the call returned a path: ${result.text}", result.text.contains("PACKED True"))
+        +
+        +        val artifact = artifacts.artifacts.value.firstOrNull { it.name == "demo-skill.zip" }
+        +        assertTrue("the zip is a file the user can open: ${result.text}", artifact != null)
+        +        assertTrue("and it has the skill in it", artifact!!.sizeBytes > 100)
+        +    }
+        +}
+        diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt b/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+        index d4e08ea..cbbf85f 100644
+        --- a/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+        +++ b/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+        @@ -167,7 +167,7 @@ data class PluginChoice(
+                 get() = if (elsewhereUrl.isBlank()) "" else
+                     listOf(elsewhereUrl, elsewherePath, elsewhereSha).filter { it.isNotBlank() }.joinToString(" ")
+
+        -    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0 && !hasScripts
+        +    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0
+             val shownName: String get() = displayName.ifBlank { name }
+         }
+
+        @@ -201,6 +201,17 @@ object ClaudePluginReader {
+             const val MCP_DESCRIPTOR = ".mcp.json"
+             const val CONNECTORS_DOC = "CONNECTORS.md"
+
+        +    /**
+        +     * How much of a plugin's tree one install may carry.
+        +     *
+        +     * These were 60 files and 256 KB, and a real Claude skill is bigger than that: the pdf skill
+        +     * ships eight scripts, docx and xlsx ship templates, and `small-business` in Anthropic's own
+        +     * marketplace is 214 files across 44 skills. The cap is here so one import cannot fill the
+        +     * phone, not so a real skill arrives half of itself.
+        +     */
+        +    const val MAX_FILES = 400
+        +    const val MAX_FILE_BYTES = 512L * 1024
+        +
+             /** The manifest keys that can name where a component lives. */
+             val COMPONENT_KEYS = listOf("skills", "commands", "agents", "hooks", "mcpServers")
+
+        @@ -332,8 +343,8 @@ object ClaudePluginReader {
+                 root: String,
+                 plugin: ClaudePlugin,
+                 connectors: List<DeclaredConnector>,
+        -        maxFiles: Int = 60,
+        -        maxFileBytes: Long = 256L * 1024
+        +        maxFiles: Int = MAX_FILES,
+        +        maxFileBytes: Long = MAX_FILE_BYTES
+             ): PluginScan {
+                 val prefix = if (root.isBlank()) "" else "$root/"
+                 val scoped = files.filter { it.path.startsWith(prefix) && it.path != root }
+        @@ -359,9 +370,9 @@ object ClaudePluginReader {
+                     val folder = entry.path.substringBeforeLast('/')
+                     val resources = considered.filter { file ->
+                         file.path != entry.path &&
+        -                    file.path.startsWith("$folder/") &&
+        +                    file.path.startsWith(if (folder.isEmpty()) "" else "$folder/") &&
+                             folders.none { other -> other != folder && file.path.startsWith("$other/") } &&
+        -                    !isCode(file.path) &&
+        +                    !ComponentClassifier.isIgnored(file.path) &&
+                             file.bytes <= maxFileBytes
+                     }.map { it.path }
+                     PluginSkill(
+        @@ -382,11 +393,27 @@ object ClaudePluginReader {
+                     .firstOrNull { it.endsWith(".json", ignoreCase = true) }
+                 val mcpPath = declaredMcp ?: scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
+
+        +        // Files that belong to the plugin rather than to one skill. Anthropic's small-business
+        +        // bundle keeps `shared/` at the plugin root and most of its 44 skills point into it; those
+        +        // files are installed once, at the path the skill's own instructions name.
+        +        val shared = scoped
+        +            .filter { file ->
+        +                folders.none { folder -> folder.isNotEmpty() && file.path.startsWith("$folder/") } &&
+        +                    file.path.substringAfterLast('/') !in setOf("README.md", CONNECTORS_DOC, "LICENSE") &&
+        +                    file.path != manifestPath &&
+        +                    file.path != mcpPath &&
+        +                    file.path.split('/').none { it.startsWith(".") } &&
+        +                    !ComponentClassifier.isIgnored(file.path) &&
+        +                    file.bytes <= maxFileBytes
+        +            }
+        +            .map { it.path }
+        +
+                 val ordered = buildList {
+                     skills.forEach { skill ->
+                         add(skill.entryPath)
+                         addAll(skill.resources)
+                     }
+        +            addAll(shared)
+                     addAll(documentation)
+                     if (mcpPath != null) add(mcpPath)
+                     if (manifestPath != null) add(manifestPath)
+        diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt b/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+        index 88b0182..8125497 100644
+        --- a/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+        +++ b/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+        @@ -183,23 +183,19 @@ object ComponentClassifier {
+                 }
+
+                 if (skill != null) {
+        -            if (code.isNotEmpty()) {
+        -                return Detection(
+        -                    kind = ComponentKind.SKILL,
+        -                    runtime = ComponentRuntime.PROMPT,
+        -                    root = root,
+        -                    entryPath = skill.path,
+        -                    reason = "فيه SKILL.md، بس الريبو كمان فيه ملفات شيفرة.",
+        -                    refusal = codeInSkillRefusal(code.first()),
+        -                    codeFiles = code
+        -                )
+        -            }
+        +            // A skill that ships scripts is a skill, not a refusal. The app carries CPython, so a
+        +            // skill's `scripts/*.py` can run; what cannot run is said per file at install time
+        +            // (see ExtensionInstaller.scriptsLine) rather than the whole skill being turned away.
+                     return Detection(
+                         kind = ComponentKind.SKILL,
+                         runtime = ComponentRuntime.PROMPT,
+                         root = root,
+                         entryPath = skill.path,
+        -                reason = "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}.",
+        +                reason = if (code.isEmpty()) {
+        +                    "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}."
+        +                } else {
+        +                    "فيه SKILL.md، ومعه ${code.size} ملف شيفرة بيتثبتوا معاه."
+        +                },
+                         codeFiles = code
+                     )
+                 }
+        @@ -256,14 +252,6 @@ object ComponentClassifier {
+                 return roots.take(20).map { classify(files, it) }
+             }
+
+        -    private fun codeInSkillRefusal(file: String) = Refusal(
+        -        title = "الريبو ده فيه شيفرة، ومش هشغّلها",
+        -        reason = "لقيت ملف شيفرة زي $file. أندرويد مش بيشغّل كود من ريبو GitHub، والتطبيق " +
+        -            "مش هينزّل الكود ده ولا هينفّذه، ومش هيثبّت نص المهارة وأنا عارف إنها محتاجة سكربت.",
+        -        alternative = "أقرب طريق: المؤلف ينشر المهارة بمانيفست runtime=prompt من غير سكربتات، " +
+        -            "أو الشيفرة تتحوّل لسيرفر MCP بعيد وتستورد عنوانه ككونكتور."
+        -    )
+        -
+             private fun codeRefusal(file: String) = Refusal(
+                 title = "ده كود برنامج، مش مكوّن قابل للاستيراد",
+                 reason = "الريبو فيه شيفرة ($file) ومفيش SKILL.md ولا مانيفست بيقول إنه مكوّن. " +
+        diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt b/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+        index 51ac39e..8bb136e 100644
+        --- a/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+        +++ b/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+        @@ -127,7 +127,8 @@ class ExtensionInstaller(
+                                 alternative = if (choices.any { it.installable }) {
+                                     "اختار بلجن من القائمة تحت وهتلاقي كل ملفاته وأذوناته قبل التثبيت."
+                                 } else {
+        -                            "كل البلجنات في الريبو ده فيها سكربتات، ومش هتتثبت. أقرب طريق: سيرفر MCP بعيد."
+        +                            "مفيش بلجن في الريبو ده فيه SKILL.md، فمفيش مهارة تتستورد منه. " +
+        +                                "لو ده سيرفر MCP، استورد عنوانه من شاشة الكونكتورز."
+                                 }
+                             )
+                         )
+        @@ -348,19 +349,12 @@ class ExtensionInstaller(
+                     connectors = connectors
+                 )
+
+        +        // A plugin with scripts is installed, not refused. What its code can actually do on a
+        +        // phone is said in one line, per language, instead of the whole bundle being turned away:
+        +        // the pdf, docx, pptx and xlsx skills all ship Python, and Python is the one runtime this
+        +        // app has.
+                 if (scan.codeFiles.isNotEmpty()) {
+        -            return basePlan(source, commit, detection, files = emptyList()).copy(
+        -                name = plugin.name,
+        -                description = plugin.description,
+        -                version = plugin.version,
+        -                refusal = Refusal(
+        -                    title = "البلجن ده فيه شيفرة، ومش هثبّته",
+        -                    reason = "لقيت ملف شيفرة زي ${scan.codeFiles.first()}. أندرويد مش بيشغّل كود من " +
+        -                        "ريبو GitHub، ومش هثبّت المهارات وأنا عارف إن جزء منها محتاج سكربت.",
+        -                    alternative = "أقرب طريق: نسخة من البلجن من غير scripts، أو تشغيل الشيفرة على " +
+        -                        "سيرفر MCP بعيد واستيراد عنوانه ككونكتور."
+        -                )
+        -            )
+        +            warnings += scriptsLine(scan.codeFiles)
+                 }
+
+                 if (scan.skills.isEmpty()) {
+        @@ -379,8 +373,16 @@ class ExtensionInstaller(
+
+                 val planned = mutableListOf<PlannedFile>()
+                 var total = 0L
+        +        var binary = 0
+                 for (file in scan.files) {
+        -            val body = fetch(repoRef, file.path, commit, byPath)
+        +            // A real skill's folder also holds things that are not text: a template image, a
+        +            // font, a sample workbook. Those cannot be written as text, so they are counted and
+        +            // named rather than stopping the whole install on the first one.
+        +            val body = runCatching { fetch(repoRef, file.path, commit, byPath) }.getOrNull()
+        +            if (body == null) {
+        +                binary++
+        +                continue
+        +            }
+                     val bytes = body.toByteArray(Charsets.UTF_8).size.toLong()
+                     if (total + bytes > MAX_PLUGIN_BYTES) {
+                         warnings += "وقفنا عند ${MAX_PLUGIN_BYTES / (1024 * 1024)} م.ب: الباقي مش هيتثبت."
+        @@ -402,6 +404,10 @@ class ExtensionInstaller(
+                     )
+                 }
+
+        +        if (binary > 0) {
+        +            warnings += "$binary ملف مش نصي (صورة أو قالب) ومش هيتثبت مع البلجن."
+        +        }
+        +
+                 // The skill's own name and description come from its front matter, now that it is fetched.
+                 val refined = ClaudePluginReader.refineSkills(
+                     scan.skills,
+        @@ -418,7 +424,8 @@ class ExtensionInstaller(
+                         "ومش بيتفعّل قبل ما تحط عنوانه."
+                 }
+                 if (scan.skippedForSize > 0) {
+        -            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد 60 ملف للبلجن)."
+        +            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد ${ClaudePluginReader.MAX_FILES} " +
+        +                "ملف و${ClaudePluginReader.MAX_FILE_BYTES / 1024} ك.ب للملف الواحد)."
+                 }
+                 if (scan.configuredConnectors.isNotEmpty()) {
+                     warnings += "الموصّلات بتتسجل مع البلجن، وبتتفعّل من شاشة الكونكتورز زي أي كونكتور."
+        @@ -566,12 +573,9 @@ class ExtensionInstaller(
+                     .filter { path ->
+                         path != entry &&
+                             path.startsWith(prefix) &&
+        -                    !ComponentClassifier.isIgnored(path) &&
+        -                    (path.endsWith(".md", true) || path.endsWith(".txt", true) ||
+        -                        path.endsWith(".json", true) || path.endsWith(".yaml", true) ||
+        -                        path.endsWith(".yml", true))
+        +                    !ComponentClassifier.isIgnored(path)
+                     }
+        -            .filter { path -> path.count { it == '/' } <= (prefix.count { it == '/' } + 2) }
+        +            .sorted()
+                     .take(MAX_FILES - 2)
+
+                 val planned = mutableListOf(
+        @@ -602,6 +606,8 @@ class ExtensionInstaller(
+                 }
+
+                 val name = meta["name"]?.takeIf { it.isNotBlank() } ?: source.repo
+        +        val scripts = resourcePaths.filter { ComponentClassifier.isCode(it) }
+        +        if (scripts.isNotEmpty()) warnings += scriptsLine(scripts)
+                 return basePlan(source, commit, detection, planned).copy(
+                     name = name,
+                     description = meta["description"].orEmpty(),
+        @@ -693,7 +699,7 @@ class ExtensionInstaller(
+                 val entry = byPath[path]
+                     ?: throw ExtensionException("المكوّن بيشير لملف مش موجود في الريبو: $path")
+                 if (entry.bytes > MAX_FILE_BYTES) {
+        -            throw ExtensionException("الملف $path أكبر من 256 ك.ب، ومش هينزل على الجهاز.")
+        +            throw ExtensionException("الملف $path أكبر من ${MAX_FILE_BYTES / 1024} ك.ب، ومش هينزل على الجهاز.")
+                 }
+                 val blob = try {
+                     github.file(repoRef, path, commit)
+        @@ -746,11 +752,37 @@ class ExtensionInstaller(
+                 this[key]?.jsonPrimitive?.content
+             }.getOrNull()
+
+        +    /**
+        +     * What a bundle's code files mean on this phone, in one line.
+        +     *
+        +     * Python runs: the app carries CPython and `run_python` executes a skill's script on the
+        +     * device. Shell, Node and compiled code have no runtime here, so those files are installed
+        +     * and readable but never executed. Saying which is which at the review is the difference
+        +     * between a plugin that works and one that only looks like it does.
+        +     */
+        +    private fun scriptsLine(code: List<String>): String {
+        +        val python = code.filter { it.endsWith(".py", ignoreCase = true) }
+        +        val other = code.filterNot { it.endsWith(".py", ignoreCase = true) }
+        +        val parts = mutableListOf<String>()
+        +        if (python.isNotEmpty()) {
+        +            parts += "${python.size} سكربت بايثون بيتثبت وبيتشغّل بـ run_python"
+        +        }
+        +        if (other.isNotEmpty()) {
+        +            val kinds = other.map { it.substringAfterLast('.', "").lowercase() }
+        +                .filter { it.isNotBlank() }
+        +                .distinct()
+        +                .take(4)
+        +            parts += "${other.size} ملف شيفرة (${kinds.joinToString("/")}) بيتثبت بس مش بيتنفّذ: " +
+        +                "مفيش shell ولا Node على أندرويد"
+        +        }
+        +        return "شيفرة البلجن: " + parts.joinToString("، ") + "."
+        +    }
+        +
+             private companion object {
+        -        const val MAX_FILE_BYTES = 256L * 1024
+        -        const val MAX_TOTAL_BYTES = 5L * 1024 * 1024
+        -        const val MAX_FILES = 40
+        -        const val MAX_PLUGIN_BYTES = 5L * 1024 * 1024
+        +        const val MAX_FILE_BYTES = 512L * 1024
+        +        const val MAX_TOTAL_BYTES = 20L * 1024 * 1024
+        +        const val MAX_FILES = 400
+        +        const val MAX_PLUGIN_BYTES = 20L * 1024 * 1024
+             }
+         }
+
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+        new file mode 100644
+        index 0000000..f1f89fc
+        --- /dev/null
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+        @@ -0,0 +1,284 @@
+        +package dev.musaed.app.data.extensions
+        +
+        +import java.io.File
+        +import org.junit.Assert.assertEquals
+        +import org.junit.Assert.assertFalse
+        +import org.junit.Assert.assertNotEquals
+        +import org.junit.Assert.assertTrue
+        +import org.junit.Test
+        +
+        +/**
+        + * Claude's own skills and plugins, installed as they are.
+        + *
+        + * The fixtures are the real files, copied byte for byte from the public repositories and not
+        + * edited: `skills/pdf` and `skills/academy-guide` from github.com/anthropics/skills (Apache 2.0,
+        + * their LICENSE.txt is next to them) and the `finance` plugin from
+        + * github.com/anthropics/knowledge-work-plugins. They are the reason the caps and the refusals
+        + * changed: a real skill ships scripts, and a real description is often a YAML block scalar.
+        + */
+        +class ClaudeCompatTest {
+        +
+        +    private fun dir(name: String): File {
+        +        val candidates = listOf(
+        +            File("src/test/resources/fixtures/claude/$name"),
+        +            File("app/src/test/resources/fixtures/claude/$name")
+        +        )
+        +        return candidates.firstOrNull { it.isDirectory }
+        +            ?: error("fixture folder not found: $name (looked in ${candidates.map { it.path }})")
+        +    }
+        +
+        +    /** The tree GitHub would return for a folder, taken from the fixture on disk. */
+        +    private fun treeOf(root: File, prefix: String = ""): List<TreeFile> =
+        +        root.walkTopDown()
+        +            .filter { it.isFile }
+        +            .map { file ->
+        +                val relative = file.relativeTo(root).path.replace(File.separatorChar, '/')
+        +                TreeFile(
+        +                    path = if (prefix.isEmpty()) relative else "$prefix/$relative",
+        +                    bytes = file.length(),
+        +                    sha = "fixture"
+        +                )
+        +            }
+        +            .sortedBy { it.path }
+        +            .toList()
+        +
+        +    @Test
+        +    fun `the real pdf skill's front matter reads its name and its whole description`() {
+        +        val meta = FrontMatter.parse(File(dir("pdf"), "SKILL.md").readText())
+        +        assertEquals("pdf", meta["name"])
+        +        val description = meta["description"].orEmpty()
+        +        assertTrue(
+        +            "the description is the skill's own sentence: $description",
+        +            description.startsWith("Use this skill whenever the user wants to do anything with PDF files")
+        +        )
+        +        assertTrue("and it is the whole paragraph, not its first line", description.length > 400)
+        +        assertTrue(meta["license"].orEmpty().startsWith("Complete terms"))
+        +    }
+        +
+        +    @Test
+        +    fun `a folded description comes out as one sentence, not a '>'`() {
+        +        val description = FrontMatter.parse(File(dir("academy-guide"), "SKILL.md").readText())
+        +            .get("description").orEmpty()
+        +        assertNotEquals(">", description)
+        +        assertTrue(description.startsWith("Stop and check this skill"))
+        +        assertTrue("folded lines are joined into a sentence: $description", description.length > 400)
+        +        assertFalse("a folded scalar has no line breaks: $description", description.contains("\n"))
+        +    }
+        +
+        +    @Test
+        +    fun `the real pdf skill is scanned with its scripts instead of being cut down to text`() {
+        +        val root = dir("pdf")
+        +        val files = treeOf(root, "skills/pdf")
+        +
+        +        val scan = ClaudePluginReader.scan(files, "skills/pdf", ClaudePlugin(name = "pdf"), emptyList())
+        +
+        +        assertEquals(1, scan.skills.size)
+        +        val skill = scan.skills.single()
+        +        assertEquals("skills/pdf", skill.folder)
+        +        assertEquals("all eight scripts are seen", 8, scan.codeFiles.size)
+        +        assertEquals("the whole folder fits the budget", 12, scan.files.size)
+        +        assertTrue(
+        +            "a script belongs to the skill it sits in",
+        +            skill.resources.any { it.endsWith("scripts/extract_form_field_info.py") }
+        +        )
+        +        assertTrue(
+        +            "so does its reference file",
+        +            skill.resources.any { it.endsWith("FORMS.md") }
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `the real finance bundle scans as eight skills with their own descriptions`() {
+        +        val root = dir("finance")
+        +        val files = treeOf(root)
+        +        val plugin = ClaudePluginReader.parsePlugin(
+        +            File(root, ".claude-plugin/plugin.json").readText()
+        +        )!!
+        +        val connectors = ClaudePluginReader.parseMcpServers(File(root, ".mcp.json").readText())
+        +
+        +        val scan = ClaudePluginReader.scan(files, "", plugin, connectors)
+        +        assertEquals("finance", plugin.name)
+        +        assertEquals(8, scan.skills.size)
+        +        assertTrue("no code in this bundle", scan.codeFiles.isEmpty())
+        +
+        +        val refined = ClaudePluginReader.refineSkills(
+        +            scan.skills,
+        +            scan.files.associate { it.path to File(root, it.path).readText() }
+        +        )
+        +        val reconciliation = refined.first { it.name == "reconciliation" }
+        +        assertTrue(
+        +            "the skill's description is what the model chooses by: ${reconciliation.description}",
+        +            reconciliation.description.startsWith("Reconcile accounts")
+        +        )
+        +        assertTrue(
+        +            "the MCP servers the bundle declares are read",
+        +            connectors.any { it.name == "slack" && it.configured }
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `a marketplace-sized bundle is no longer cut at sixty files`() {
+        +        // small-business in Anthropic's marketplace is 44 skills across 214 files.
+        +        val files = (1..250).map { TreeFile("skills/s$it/SKILL.md", 100, "sha") } +
+        +            (1..50).map { TreeFile("skills/s1/references/r$it.md", 100, "sha") }
+        +
+        +        val scan = ClaudePluginReader.scan(files, "", ClaudePlugin(name = "big"), emptyList())
+        +
+        +        assertEquals(250, scan.skills.size)
+        +        assertEquals(0, scan.skippedForSize)
+        +    }
+        +
+        +    @Test
+        +    fun `files that belong to the bundle, not to one skill, are installed too`() {
+        +        // Anthropic's small-business bundle keeps `shared/` at the plugin root and its skills
+        +        // point into it; before this, those files were never written and the skills broke.
+        +        val files = listOf(
+        +            TreeFile("skills/a/SKILL.md", 100, "s"),
+        +            TreeFile("shared/voice-profile.md", 100, "s"),
+        +            TreeFile(".gitignore", 10, "s")
+        +        )
+        +
+        +        val scan = ClaudePluginReader.scan(files, "", ClaudePlugin(name = "p"), emptyList())
+        +
+        +        assertTrue(scan.files.any { it.path == "shared/voice-profile.md" })
+        +        assertFalse("a dotfile is not content", scan.files.any { it.path == ".gitignore" })
+        +    }
+        +
+        +    /** A real bundle on disk, read the way the installer reads it. */
+        +    private fun bundle(name: String): Triple<File, ClaudePlugin, PluginScan> {
+        +        val root = dir(name)
+        +        val plugin = ClaudePluginReader.parsePlugin(
+        +            File(root, ".claude-plugin/plugin.json").readText()
+        +        )!!
+        +        val connectors = File(root, ".mcp.json").takeIf { it.isFile }
+        +            ?.let { ClaudePluginReader.parseMcpServers(it.readText()) }
+        +            .orEmpty()
+        +        val scan = ClaudePluginReader.scan(treeOf(root), "", plugin, connectors)
+        +        return Triple(root, plugin, scan)
+        +    }
+        +
+        +    private fun refined(name: String): List<PluginSkill> {
+        +        val (root, _, scan) = bundle(name)
+        +        return ClaudePluginReader.refineSkills(
+        +            scan.skills,
+        +            scan.files.associate { it.path to File(root, it.path).readText() }
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `the real data bundle installs as ten skills with every file`() {
+        +        val (_, plugin, scan) = bundle("data")
+        +
+        +        assertEquals("data", plugin.name)
+        +        assertEquals(10, scan.skills.size)
+        +        assertEquals("every file in the bundle is installed", 20, scan.files.size)
+        +        assertEquals("one script, and it is Python", 1, scan.codeFiles.size)
+        +        assertTrue(scan.codeFiles.single().endsWith("package_data_skill.py"))
+        +    }
+        +
+        +    @Test
+        +    fun `every skill in finance and data is callable by its own name with a real description`() {
+        +        val expected = mapOf(
+        +            "finance" to setOf(
+        +                "audit-support", "close-management", "financial-statements", "journal-entry",
+        +                "journal-entry-prep", "reconciliation", "sox-testing", "variance-analysis"
+        +            ),
+        +            "data" to setOf(
+        +                "analyze", "build-dashboard", "create-viz", "data-context-extractor",
+        +                "data-visualization", "explore-data", "sql-queries", "statistical-analysis",
+        +                "validate-data", "write-query"
+        +            )
+        +        )
+        +
+        +        for ((bundleName, skills) in expected) {
+        +            val refined = refined(bundleName)
+        +            assertEquals(
+        +                "the skills of $bundleName are the ones it ships",
+        +                skills,
+        +                refined.map { it.name }.toSet()
+        +            )
+        +            for (skill in refined) {
+        +                assertTrue(
+        +                    "$bundleName/${skill.name} has a description the model can choose by: " +
+        +                        skill.description,
+        +                    skill.description.length > 60
+        +                )
+        +                assertFalse(
+        +                    "$bundleName/${skill.name} still parses as a block scalar",
+        +                    skill.description.trim() in setOf(">", ">-", "|", "|-")
+        +                )
+        +            }
+        +        }
+        +    }
+        +
+        +    @Test
+        +    fun `the analysis skills keep their own names and descriptions`() {
+        +        val finance = refined("finance").associateBy { it.name }
+        +        val data = refined("data").associateBy { it.name }
+        +
+        +        assertTrue(
+        +            finance.getValue("variance-analysis").description
+        +                .startsWith("Decompose financial variances into drivers")
+        +        )
+        +        assertTrue(
+        +            data.getValue("analyze").description.startsWith("Answer data questions")
+        +        )
+        +        assertTrue(
+        +            data.getValue("statistical-analysis").description
+        +                .startsWith("Apply statistical methods")
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `the one script in these bundles imports only what the phone already has`() {
+        +        // The app ships CPython 3.12 with openpyxl, pdfplumber, pandas, numpy, Pillow and
+        +        // cryptography. This script needs none of them: it is standard library only, so it runs.
+        +        val script = File(
+        +            dir("data"),
+        +            "skills/data-context-extractor/scripts/package_data_skill.py"
+        +        ).readText()
+        +
+        +        val imports = Regex("""(?m)^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*)""")
+        +            .findAll(script)
+        +            .map { it.groupValues[1].substringBefore('.') }
+        +            .toSet()
+        +
+        +        assertEquals(setOf("sys", "zipfile", "pathlib"), imports)
+        +    }
+        +
+        +    @Test
+        +    fun `every skill in these bundles is callable by name and resolves to its own body`() {
+        +        for (name in listOf("finance", "data")) {
+        +            val (root, _, _) = bundle(name)
+        +            val skills = refined(name)
+        +            val record = InstallRecord(
+        +                id = "fixture/$name",
+        +                name = name,
+        +                type = "plugin",
+        +                runtime = "prompt",
+        +                source = "anthropics/knowledge-work-plugins",
+        +                commit = "fixture",
+        +                skills = skills
+        +            )
+        +            val catalog = ExtensionSkills(
+        +                records = { listOf(record) },
+        +                readFile = { _, path -> File(root, path).readText() }
+        +            )
+        +
+        +            // The app's own budget, not a generous one: every skill has to appear at 8,000.
+        +            val listed = catalog.catalog()
+        +            assertEquals("every skill of $name is in the catalog", skills.size, catalog.names().size)
+        +            for (skill in skills) {
+        +                assertTrue(
+        +                    "$name/${skill.name} is listed with its own description: $listed",
+        +                    listed.contains("- ${skill.name}: ${skill.description.take(40)}")
+        +                )
+        +                val body = catalog.resolve(skill.name)
+        +                assertTrue(
+        +                    "$name/${skill.name} resolves to its own SKILL.md",
+        +                    body != null && body.contains("## Skill: ${skill.name}")
+        +                )
+        +            }
+        +        }
+        +    }
+        +}
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+        index 4762e82..30167c6 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+        @@ -165,14 +165,21 @@ class ClaudePluginInstallTest {
+             }
+
+             @Test
+        -    fun `a plugin with scripts is refused before anything is written`() = runBlocking {
+        +    fun `a plugin with scripts installs, and the review says what can run`() = runBlocking {
+                 val tree = fixture("tree-finance.json")
+                     .replace(
+                         """"path": "finance/LICENSE"""",
+                         """"path": "finance/skills/audit-support/scripts/run.py", "type": "blob", "size": 90, "sha": "x", "mode": "100644"},
+                          {"path": "finance/LICENSE""""
+                     )
+        -        val contents = contentsMap()
+        +        // The script the tree now declares has to be servable, or the install stops on a fetch.
+        +        val script = "print(\"hello from a skill script\")\n"
+        +        val contents = contentsMap() + (
+        +            "finance/skills/audit-support/scripts/run.py" to
+        +                """{"name":"run.py","path":"finance/skills/audit-support/scripts/run.py",""" +
+        +                """"encoding":"base64","size":${script.length},"sha":"x",""" +
+        +                """"content":"${java.util.Base64.getMimeEncoder().encodeToString(script.toByteArray())}"}"""
+        +            )
+                 server.dispatcher = object : Dispatcher() {
+                     override fun dispatch(request: RecordedRequest): MockResponse {
+                         val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
+        @@ -191,12 +198,16 @@ class ClaudePluginInstallTest {
+
+                 val plan = installer.analyse("anthropics/knowledge-work-plugins/tree/main/finance")
+
+        -        assertFalse(plan.installable)
+        -        val refusal = plan.refusal
+        -        assertNotNull(refusal)
+        -        assertTrue(refusal!!.reason.contains("run.py"))
+        -        assertTrue(refusal.alternative.contains("MCP"))
+        -        assertTrue(plan.files.isEmpty())
+        +        assertTrue("a bundle with a Python script is installed, not refused", plan.installable)
+        +        assertEquals(null, plan.refusal)
+        +        assertTrue(
+        +            "the script itself is installed",
+        +            plan.files.any { it.path.endsWith("scripts/run.py") }
+        +        )
+        +        assertTrue(
+        +            "the review says the Python can run and does not claim the rest can: ${plan.warnings}",
+        +            plan.warnings.any { it.contains("run_python") }
+        +        )
+             }
+
+             @Test
+        @@ -234,7 +245,9 @@ class ClaudePluginInstallTest {
+
+                 val bio = plan.pluginChoices.first { it.root == "bio-research" }
+                 assertTrue("a plugin with scripts is shown, and marked", bio.hasScripts)
+        -        assertFalse(bio.installable)
+        +        // Scripts are not a reason to refuse a bundle any more: it is installable, and the
+        +        // review says which of its code can run on the phone (see scriptsLine).
+        +        assertTrue("a plugin with scripts is still installable", bio.installable)
+
+                 // Never offer a skill folder inside a plugin as if it were a separate component.
+                 assertTrue(plan.candidates.none { it.startsWith("finance/skills/") })
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+        index 7c8c943..07ebac8 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+        @@ -116,15 +116,21 @@ class ClaudePluginTest {
+             }
+
+             @Test
+        -    fun `a plugin that ships scripts is refused, and the reason names one`() {
+        +    fun `a plugin that ships scripts keeps them, and names them`() {
+                 val withScript = tree() + TreeFile("finance/skills/audit-support/scripts/run.py", 120, "abc")
+                 val scan = ClaudePluginReader.scan(withScript, "finance", plugin(), connectors())
+                 assertEquals(1, scan.codeFiles.size)
+                 assertTrue(scan.codeFiles.first().endsWith("run.py"))
+        +        assertTrue(
+        +            "the script is part of the skill it sits in, not dropped",
+        +            scan.skills.first { it.folder.endsWith("audit-support") }
+        +                .resources.any { it.endsWith("scripts/run.py") }
+        +        )
+
+                 val detection = ComponentClassifier.classify(withScript, "finance")
+                 assertNotNull(detection)
+                 assertEquals(ComponentKind.PLUGIN, detection.kind)
+        +        assertTrue("a plugin with scripts is supported", detection.supported)
+             }
+
+             @Test
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+        index eaf8be8..d352b14 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+        @@ -69,13 +69,13 @@ class ComponentClassifierTest {
+             }
+
+             @Test
+        -    fun `a skill that ships scripts is refused instead of installed half working`() {
+        +    fun `a skill that ships scripts is supported, and the scripts are recorded`() {
+                 val detection = ComponentClassifier.classify(
+                     files("SKILL.md", "scripts/run.py", "references/rules.md")
+                 )
+                 assertEquals(ComponentKind.SKILL, detection.kind)
+        -        assertTrue(!detection.supported)
+        -        assertTrue(detection.refusal!!.reason.contains("run.py"))
+        +        assertTrue("a skill with scripts is importable", detection.supported)
+        +        assertTrue(detection.reason.contains("شيفرة"))
+                 assertTrue(detection.codeFiles.contains("scripts/run.py"))
+             }
+
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+        index 20a4c56..3a0c7c3 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+        @@ -151,8 +151,9 @@ class ExtensionInstallerTest {
+                 val plan = installer.analyse("acme/skills")
+
+                 assertFalse(plan.installable)
+        -        // skills/alpha is importable, skills/beta ships a script and is not offered.
+        -        assertEquals(listOf("skills/alpha"), plan.candidates)
+        +        // Both skill folders are importable: a skill that ships a script is supported now, and
+        +        // the review says which of its files can run.
+        +        assertEquals(listOf("skills/alpha", "skills/beta"), plan.candidates)
+                 assertNotNull(plan.refusal)
+                 assertTrue(plan.refusal!!.reason.contains("skills/alpha"))
+                 assertTrue(plan.refusal!!.alternative.contains("/tree/main/skills/alpha"))
+        PATCHEOF
+        git apply --stat /tmp/src.patch | tail -12
+        git apply /tmp/src.patch
+        echo applied
+    - name: Clone the public fixtures
+      run: |
+        set -euo pipefail
+        mkdir -p app/src/test/resources/fixtures/claude
+        git clone -q --depth 1 https://github.com/anthropics/knowledge-work-plugins.git /tmp/kp
+        git -C /tmp/kp rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+        git clone -q --depth 1 https://github.com/anthropics/skills.git /tmp/skills
+        git -C /tmp/skills rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/.claude-plugin"
+        cp "/tmp/kp/data/.claude-plugin/plugin.json" "app/src/test/resources/fixtures/claude/data/.claude-plugin/plugin.json"
+        mkdir -p "app/src/test/resources/fixtures/claude/data"
+        cp "/tmp/kp/data/.mcp.json" "app/src/test/resources/fixtures/claude/data/.mcp.json"
+        mkdir -p "app/src/test/resources/fixtures/claude/data"
+        cp "/tmp/kp/data/CONNECTORS.md" "app/src/test/resources/fixtures/claude/data/CONNECTORS.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data"
+        cp "/tmp/kp/sales/LICENSE" "app/src/test/resources/fixtures/claude/data/LICENSE"
+        mkdir -p "app/src/test/resources/fixtures/claude/data"
+        cp "/tmp/kp/data/README.md" "app/src/test/resources/fixtures/claude/data/README.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/analyze"
+        cp "/tmp/kp/data/skills/analyze/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/analyze/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/build-dashboard"
+        cp "/tmp/kp/data/skills/build-dashboard/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/build-dashboard/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/create-viz"
+        cp "/tmp/kp/data/skills/create-viz/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/create-viz/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor"
+        cp "/tmp/kp/data/skills/data-context-extractor/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references"
+        cp "/tmp/kp/data/skills/data-context-extractor/references/domain-template.md" "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references/domain-template.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references"
+        cp "/tmp/kp/data/skills/data-context-extractor/references/example-output.md" "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references/example-output.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references"
+        cp "/tmp/kp/data/skills/data-context-extractor/references/skill-template.md" "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references/skill-template.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references"
+        cp "/tmp/kp/data/skills/data-context-extractor/references/sql-dialects.md" "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/references/sql-dialects.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/scripts"
+        cp "/tmp/kp/data/skills/data-context-extractor/scripts/package_data_skill.py" "app/src/test/resources/fixtures/claude/data/skills/data-context-extractor/scripts/package_data_skill.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/data-visualization"
+        cp "/tmp/kp/data/skills/data-visualization/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/data-visualization/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/explore-data"
+        cp "/tmp/kp/data/skills/explore-data/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/explore-data/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/sql-queries"
+        cp "/tmp/kp/data/skills/sql-queries/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/sql-queries/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/statistical-analysis"
+        cp "/tmp/kp/data/skills/statistical-analysis/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/statistical-analysis/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/validate-data"
+        cp "/tmp/kp/data/skills/validate-data/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/validate-data/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/data/skills/write-query"
+        cp "/tmp/kp/data/skills/write-query/SKILL.md" "app/src/test/resources/fixtures/claude/data/skills/write-query/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/.claude-plugin"
+        cp "/tmp/kp/finance/.claude-plugin/plugin.json" "app/src/test/resources/fixtures/claude/finance/.claude-plugin/plugin.json"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance"
+        cp "/tmp/kp/finance/.mcp.json" "app/src/test/resources/fixtures/claude/finance/.mcp.json"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance"
+        cp "/tmp/kp/finance/CONNECTORS.md" "app/src/test/resources/fixtures/claude/finance/CONNECTORS.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance"
+        cp "/tmp/kp/sales/LICENSE" "app/src/test/resources/fixtures/claude/finance/LICENSE"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance"
+        cp "/tmp/kp/finance/README.md" "app/src/test/resources/fixtures/claude/finance/README.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/audit-support"
+        cp "/tmp/kp/finance/skills/audit-support/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/audit-support/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/close-management"
+        cp "/tmp/kp/finance/skills/close-management/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/close-management/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/financial-statements"
+        cp "/tmp/kp/finance/skills/financial-statements/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/financial-statements/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/journal-entry-prep"
+        cp "/tmp/kp/finance/skills/journal-entry-prep/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/journal-entry-prep/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/journal-entry"
+        cp "/tmp/kp/finance/skills/journal-entry/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/journal-entry/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/reconciliation"
+        cp "/tmp/kp/finance/skills/reconciliation/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/reconciliation/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/sox-testing"
+        cp "/tmp/kp/finance/skills/sox-testing/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/sox-testing/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/finance/skills/variance-analysis"
+        cp "/tmp/kp/finance/skills/variance-analysis/SKILL.md" "app/src/test/resources/fixtures/claude/finance/skills/variance-analysis/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf"
+        cp "/tmp/kp/sales/LICENSE" "app/src/test/resources/fixtures/claude/pdf/LICENSE.txt"
+        mkdir -p "app/src/test/resources/fixtures/claude/academy-guide"
+        cp "/tmp/skills/skills/academy-guide/SKILL.md" "app/src/test/resources/fixtures/claude/academy-guide/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf"
+        cp "/tmp/skills/skills/pdf/FORMS.md" "app/src/test/resources/fixtures/claude/pdf/FORMS.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf"
+        cp "/tmp/skills/skills/pdf/SKILL.md" "app/src/test/resources/fixtures/claude/pdf/SKILL.md"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/check_bounding_boxes.py" "app/src/test/resources/fixtures/claude/pdf/scripts/check_bounding_boxes.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/check_fillable_fields.py" "app/src/test/resources/fixtures/claude/pdf/scripts/check_fillable_fields.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/convert_pdf_to_images.py" "app/src/test/resources/fixtures/claude/pdf/scripts/convert_pdf_to_images.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/create_validation_image.py" "app/src/test/resources/fixtures/claude/pdf/scripts/create_validation_image.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/extract_form_field_info.py" "app/src/test/resources/fixtures/claude/pdf/scripts/extract_form_field_info.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/extract_form_structure.py" "app/src/test/resources/fixtures/claude/pdf/scripts/extract_form_structure.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/fill_fillable_fields.py" "app/src/test/resources/fixtures/claude/pdf/scripts/fill_fillable_fields.py"
+        mkdir -p "app/src/test/resources/fixtures/claude/pdf/scripts"
+        cp "/tmp/skills/skills/pdf/scripts/fill_pdf_form_with_annotations.py" "app/src/test/resources/fixtures/claude/pdf/scripts/fill_pdf_form_with_annotations.py"
+        find app/src/test/resources/fixtures/claude -type f | wc -l
+    - name: Write the two fixture files the public repos do not carry
+      run: |
+        set -euo pipefail
+        mkdir -p app/src/test/resources/fixtures/claude/academy-guide app/src/test/resources/fixtures/claude/pdf
+        cat > app/src/test/resources/fixtures/claude/academy-guide/LICENSE.txt <<'LICEOF'
+
+                                         Apache License
+                                   Version 2.0, January 2004
+                                http://www.apache.org/licenses/
+
+           TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+           1. Definitions.
+
+              "License" shall mean the terms and conditions for use, reproduction,
+              and distribution as defined by Sections 1 through 9 of this document.
+
+              "Licensor" shall mean the copyright owner or entity authorized by
+              the copyright owner that is granting the License.
+
+              "Legal Entity" shall mean the union of the acting entity and all
+              other entities that control, are controlled by, or are under common
+              control with that entity. For the purposes of this definition,
+              "control" means (i) the power, direct or indirect, to cause the
+              direction or management of such entity, whether by contract or
+              otherwise, or (ii) ownership of fifty percent (50%) or more of the
+              outstanding shares, or (iii) beneficial ownership of such entity.
+
+              "You" (or "Your") shall mean an individual or Legal Entity
+              exercising permissions granted by this License.
+
+              "Source" form shall mean the preferred form for making modifications,
+              including but not limited to software source code, documentation
+              source, and configuration files.
+
+              "Object" form shall mean any form resulting from mechanical
+              transformation or translation of a Source form, including but
+              not limited to compiled object code, generated documentation,
+              and conversions to other media types.
+
+              "Work" shall mean the work of authorship, whether in Source or
+              Object form, made available under the License, as indicated by a
+              copyright notice that is included in or attached to the work
+              (an example is provided in the Appendix below).
+
+              "Derivative Works" shall mean any work, whether in Source or Object
+              form, that is based on (or derived from) the Work and for which the
+              editorial revisions, annotations, elaborations, or other modifications
+              represent, as a whole, an original work of authorship. For the purposes
+              of this License, Derivative Works shall not include works that remain
+              separable from, or merely link (or bind by name) to the interfaces of,
+              the Work and Derivative Works thereof.
+
+              "Contribution" shall mean any work of authorship, including
+              the original version of the Work and any modifications or additions
+              to that Work or Derivative Works thereof, that is intentionally
+              submitted to Licensor for inclusion in the Work by the copyright owner
+              or by an individual or Legal Entity authorized to submit on behalf of
+              the copyright owner. For the purposes of this definition, "submitted"
+              means any form of electronic, verbal, or written communication sent
+              to the Licensor or its representatives, including but not limited to
+              communication on electronic mailing lists, source code control systems,
+              and issue tracking systems that are managed by, or on behalf of, the
+              Licensor for the purpose of discussing and improving the Work, but
+              excluding communication that is conspicuously marked or otherwise
+              designated in writing by the copyright owner as "Not a Contribution."
+
+              "Contributor" shall mean Licensor and any individual or Legal Entity
+              on behalf of whom a Contribution has been received by Licensor and
+              subsequently incorporated within the Work.
+
+           2. Grant of Copyright License. Subject to the terms and conditions of
+              this License, each Contributor hereby grants to You a perpetual,
+              worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+              copyright license to reproduce, prepare Derivative Works of,
+              publicly display, publicly perform, sublicense, and distribute the
+              Work and such Derivative Works in Source or Object form.
+
+           3. Grant of Patent License. Subject to the terms and conditions of
+              this License, each Contributor hereby grants to You a perpetual,
+              worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+              (except as stated in this section) patent license to make, have made,
+              use, offer to sell, sell, import, and otherwise transfer the Work,
+              where such license applies only to those patent claims licensable
+              by such Contributor that are necessarily infringed by their
+              Contribution(s) alone or by combination of their Contribution(s)
+              with the Work to which such Contribution(s) was submitted. If You
+              institute patent litigation against any entity (including a
+              cross-claim or counterclaim in a lawsuit) alleging that the Work
+              or a Contribution incorporated within the Work constitutes direct
+              or contributory patent infringement, then any patent licenses
+              granted to You under this License for that Work shall terminate
+              as of the date such litigation is filed.
+
+           4. Redistribution. You may reproduce and distribute copies of the
+              Work or Derivative Works thereof in any medium, with or without
+              modifications, and in Source or Object form, provided that You
+              meet the following conditions:
+
+              (a) You must give any other recipients of the Work or
+                  Derivative Works a copy of this License; and
+
+              (b) You must cause any modified files to carry prominent notices
+                  stating that You changed the files; and
+
+              (c) You must retain, in the Source form of any Derivative Works
+                  that You distribute, all copyright, patent, trademark, and
+                  attribution notices from the Source form of the Work,
+                  excluding those notices that do not pertain to any part of
+                  the Derivative Works; and
+
+              (d) If the Work includes a "NOTICE" text file as part of its
+                  distribution, then any Derivative Works that You distribute must
+                  include a readable copy of the attribution notices contained
+                  within such NOTICE file, excluding those notices that do not
+                  pertain to any part of the Derivative Works, in at least one
+                  of the following places: within a NOTICE text file distributed
+                  as part of the Derivative Works; within the Source form or
+                  documentation, if provided along with the Derivative Works; or,
+                  within a display generated by the Derivative Works, if and
+                  wherever such third-party notices normally appear. The contents
+                  of the NOTICE file are for informational purposes only and
+                  do not modify the License. You may add Your own attribution
+                  notices within Derivative Works that You distribute, alongside
+                  or as an addendum to the NOTICE text from the Work, provided
+                  that such additional attribution notices cannot be construed
+                  as modifying the License.
+
+              You may add Your own copyright statement to Your modifications and
+              may provide additional or different license terms and conditions
+              for use, reproduction, or distribution of Your modifications, or
+              for any such Derivative Works as a whole, provided Your use,
+              reproduction, and distribution of the Work otherwise complies with
+              the conditions stated in this License.
+
+           5. Submission of Contributions. Unless You explicitly state otherwise,
+              any Contribution intentionally submitted for inclusion in the Work
+              by You to the Licensor shall be under the terms and conditions of
+              this License, without any additional terms or conditions.
+              Notwithstanding the above, nothing herein shall supersede or modify
+              the terms of any separate license agreement you may have executed
+              with Licensor regarding such Contributions.
+
+           6. Trademarks. This License does not grant permission to use the trade
+              names, trademarks, service marks, or product names of the Licensor,
+              except as required for reasonable and customary use in describing the
+              origin of the Work and reproducing the content of the NOTICE file.
+
+           7. Disclaimer of Warranty. Unless required by applicable law or
+              agreed to in writing, Licensor provides the Work (and each
+              Contributor provides its Contributions) on an "AS IS" BASIS,
+              WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+              implied, including, without limitation, any warranties or conditions
+              of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+              PARTICULAR PURPOSE. You are solely responsible for determining the
+              appropriateness of using or redistributing the Work and assume any
+              risks associated with Your exercise of permissions under this License.
+
+           8. Limitation of Liability. In no event and under no legal theory,
+              whether in tort (including negligence), contract, or otherwise,
+              unless required by applicable law (such as deliberate and grossly
+              negligent acts) or agreed to in writing, shall any Contributor be
+              liable to You for damages, including any direct, indirect, special,
+              incidental, or consequential damages of any character arising as a
+              result of this License or out of the use or inability to use the
+              Work (including but not limited to damages for loss of goodwill,
+              work stoppage, computer failure or malfunction, or any and all
+              other commercial damages or losses), even if such Contributor
+              has been advised of the possibility of such damages.
+
+           9. Accepting Warranty or Additional Liability. While redistributing
+              the Work or Derivative Works thereof, You may choose to offer,
+              and charge a fee for, acceptance of support, warranty, indemnity,
+              or other liability obligations and/or rights consistent with this
+              License. However, in accepting such obligations, You may act only
+              on Your own behalf and on Your sole responsibility, not on behalf
+              of any other Contributor, and only if You agree to indemnify,
+              defend, and hold each Contributor harmless for any liability
+              incurred by, or claims asserted against, such Contributor by reason
+              of your accepting any such warranty or additional liability.
+
+           END OF TERMS AND CONDITIONS
+
+           APPENDIX: How to apply the Apache License to your work.
+
+              To apply the Apache License to your work, attach the following
+              boilerplate notice, with the fields enclosed by brackets "[]"
+              replaced with your own identifying information. (Don't include
+              the brackets!)  The text should be enclosed in the appropriate
+              comment syntax for the file format. We also recommend that a
+              file or class name and description of purpose be included on the
+              same "printed page" as the copyright notice for easier
+              identification within third-party archives.
+
+           Copyright 2026 Anthropic, PBC.
+
+           Licensed under the Apache License, Version 2.0 (the "License");
+           you may not use this file except in compliance with the License.
+           You may obtain a copy of the License at
+
+               http://www.apache.org/licenses/LICENSE-2.0
+
+           Unless required by applicable law or agreed to in writing, software
+           distributed under the License is distributed on an "AS IS" BASIS,
+           WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+           See the License for the specific language governing permissions and
+           limitations under the License.
+        LICEOF
+        cat > app/src/test/resources/fixtures/claude/pdf/REFERENCE.md <<'REFEOF'
+        # PDF Processing Advanced Reference
+
+        This document contains advanced PDF processing features, detailed examples, and additional libraries not covered in the main skill instructions.
+
+        ## pypdfium2 Library (Apache/BSD License)
+
+        ### Overview
+        pypdfium2 is a Python binding for PDFium (Chromium's PDF library). It's excellent for fast PDF rendering, image generation, and serves as a PyMuPDF replacement.
+
+        ### Render PDF to Images
+        ```python
+        import pypdfium2 as pdfium
+        from PIL import Image
+
+        # Load PDF
+        pdf = pdfium.PdfDocument("document.pdf")
+
+        # Render page to image
+        page = pdf[0]  # First page
+        bitmap = page.render(
+            scale=2.0,  # Higher resolution
+            rotation=0  # No rotation
+        )
+
+        # Convert to PIL Image
+        img = bitmap.to_pil()
+        img.save("page_1.png", "PNG")
+
+        # Process multiple pages
+        for i, page in enumerate(pdf):
+            bitmap = page.render(scale=1.5)
+            img = bitmap.to_pil()
+            img.save(f"page_{i+1}.jpg", "JPEG", quality=90)
+        ```
+
+        ### Extract Text with pypdfium2
+        ```python
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument("document.pdf")
+        for i, page in enumerate(pdf):
+            textpage = page.get_textpage()
+            text = textpage.get_text_range()
+            print(f"Page {i+1} text length: {len(text)} chars")
+        ```
+
+        ## JavaScript Libraries
+
+        ### pdf-lib (MIT License)
+
+        pdf-lib is a powerful JavaScript library for creating and modifying PDF documents in any JavaScript environment.
+
+        #### Load and Manipulate Existing PDF
+        ```javascript
+        import { PDFDocument } from 'pdf-lib';
+        import fs from 'fs';
+
+        async function manipulatePDF() {
+            // Load existing PDF
+            const existingPdfBytes = fs.readFileSync('input.pdf');
+            const pdfDoc = await PDFDocument.load(existingPdfBytes);
+
+            // Get page count
+            const pageCount = pdfDoc.getPageCount();
+            console.log(`Document has ${pageCount} pages`);
+
+            // Add new page
+            const newPage = pdfDoc.addPage([600, 400]);
+            newPage.drawText('Added by pdf-lib', {
+                x: 100,
+                y: 300,
+                size: 16
+            });
+
+            // Save modified PDF
+            const pdfBytes = await pdfDoc.save();
+            fs.writeFileSync('modified.pdf', pdfBytes);
+        }
+        ```
+
+        #### Create Complex PDFs from Scratch
+        ```javascript
+        import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+        import fs from 'fs';
+
+        async function createPDF() {
+            const pdfDoc = await PDFDocument.create();
+
+            // Add fonts
+            const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+            const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+            // Add page
+            const page = pdfDoc.addPage([595, 842]); // A4 size
+            const { width, height } = page.getSize();
+
+            // Add text with styling
+            page.drawText('Invoice #12345', {
+                x: 50,
+                y: height - 50,
+                size: 18,
+                font: helveticaBold,
+                color: rgb(0.2, 0.2, 0.8)
+            });
+
+            // Add rectangle (header background)
+            page.drawRectangle({
+                x: 40,
+                y: height - 100,
+                width: width - 80,
+                height: 30,
+                color: rgb(0.9, 0.9, 0.9)
+            });
+
+            // Add table-like content
+            const items = [
+                ['Item', 'Qty', 'Price', 'Total'],
+                ['Widget', '2', '$50', '$100'],
+                ['Gadget', '1', '$75', '$75']
+            ];
+
+            let yPos = height - 150;
+            items.forEach(row => {
+                let xPos = 50;
+                row.forEach(cell => {
+                    page.drawText(cell, {
+                        x: xPos,
+                        y: yPos,
+                        size: 12,
+                        font: helveticaFont
+                    });
+                    xPos += 120;
+                });
+                yPos -= 25;
+            });
+
+            const pdfBytes = await pdfDoc.save();
+            fs.writeFileSync('created.pdf', pdfBytes);
+        }
+        ```
+
+        #### Advanced Merge and Split Operations
+        ```javascript
+        import { PDFDocument } from 'pdf-lib';
+        import fs from 'fs';
+
+        async function mergePDFs() {
+            // Create new document
+            const mergedPdf = await PDFDocument.create();
+
+            // Load source PDFs
+            const pdf1Bytes = fs.readFileSync('doc1.pdf');
+            const pdf2Bytes = fs.readFileSync('doc2.pdf');
+
+            const pdf1 = await PDFDocument.load(pdf1Bytes);
+            const pdf2 = await PDFDocument.load(pdf2Bytes);
+
+            // Copy pages from first PDF
+            const pdf1Pages = await mergedPdf.copyPages(pdf1, pdf1.getPageIndices());
+            pdf1Pages.forEach(page => mergedPdf.addPage(page));
+
+            // Copy specific pages from second PDF (pages 0, 2, 4)
+            const pdf2Pages = await mergedPdf.copyPages(pdf2, [0, 2, 4]);
+            pdf2Pages.forEach(page => mergedPdf.addPage(page));
+
+            const mergedPdfBytes = await mergedPdf.save();
+            fs.writeFileSync('merged.pdf', mergedPdfBytes);
+        }
+        ```
+
+        ### pdfjs-dist (Apache License)
+
+        PDF.js is Mozilla's JavaScript library for rendering PDFs in the browser.
+
+        #### Basic PDF Loading and Rendering
+        ```javascript
+        import * as pdfjsLib from 'pdfjs-dist';
+
+        // Configure worker (important for performance)
+        pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.js';
+
+        async function renderPDF() {
+            // Load PDF
+            const loadingTask = pdfjsLib.getDocument('document.pdf');
+            const pdf = await loadingTask.promise;
+
+            console.log(`Loaded PDF with ${pdf.numPages} pages`);
+
+            // Get first page
+            const page = await pdf.getPage(1);
+            const viewport = page.getViewport({ scale: 1.5 });
+
+            // Render to canvas
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+
+            const renderContext = {
+                canvasContext: context,
+                viewport: viewport
+            };
+
+            await page.render(renderContext).promise;
+            document.body.appendChild(canvas);
+        }
+        ```
+
+        #### Extract Text with Coordinates
+        ```javascript
+        import * as pdfjsLib from 'pdfjs-dist';
+
+        async function extractText() {
+            const loadingTask = pdfjsLib.getDocument('document.pdf');
+            const pdf = await loadingTask.promise;
+
+            let fullText = '';
+
+            // Extract text from all pages
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+
+                const pageText = textContent.items
+                    .map(item => item.str)
+                    .join(' ');
+
+                fullText += `\n--- Page ${i} ---\n${pageText}`;
+
+                // Get text with coordinates for advanced processing
+                const textWithCoords = textContent.items.map(item => ({
+                    text: item.str,
+                    x: item.transform[4],
+                    y: item.transform[5],
+                    width: item.width,
+                    height: item.height
+                }));
+            }
+
+            console.log(fullText);
+            return fullText;
+        }
+        ```
+
+        #### Extract Annotations and Forms
+        ```javascript
+        import * as pdfjsLib from 'pdfjs-dist';
+
+        async function extractAnnotations() {
+            const loadingTask = pdfjsLib.getDocument('annotated.pdf');
+            const pdf = await loadingTask.promise;
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const annotations = await page.getAnnotations();
+
+                annotations.forEach(annotation => {
+                    console.log(`Annotation type: ${annotation.subtype}`);
+                    console.log(`Content: ${annotation.contents}`);
+                    console.log(`Coordinates: ${JSON.stringify(annotation.rect)}`);
+                });
+            }
+        }
+        ```
+
+        ## Advanced Command-Line Operations
+
+        ### poppler-utils Advanced Features
+
+        #### Extract Text with Bounding Box Coordinates
+        ```bash
+        # Extract text with bounding box coordinates (essential for structured data)
+        pdftotext -bbox-layout document.pdf output.xml
+
+        # The XML output contains precise coordinates for each text element
+        ```
+
+        #### Advanced Image Conversion
+        ```bash
+        # Convert to PNG images with specific resolution
+        pdftoppm -png -r 300 document.pdf output_prefix
+
+        # Convert specific page range with high resolution
+        pdftoppm -png -r 600 -f 1 -l 3 document.pdf high_res_pages
+
+        # Convert to JPEG with quality setting
+        pdftoppm -jpeg -jpegopt quality=85 -r 200 document.pdf jpeg_output
+        ```
+
+        #### Extract Embedded Images
+        ```bash
+        # Extract all embedded images with metadata
+        pdfimages -j -p document.pdf page_images
+
+        # List image info without extracting
+        pdfimages -list document.pdf
+
+        # Extract images in their original format
+        pdfimages -all document.pdf images/img
+        ```
+
+        ### qpdf Advanced Features
+
+        #### Complex Page Manipulation
+        ```bash
+        # Split PDF into groups of pages
+        qpdf --split-pages=3 input.pdf output_group_%02d.pdf
+
+        # Extract specific pages with complex ranges
+        qpdf input.pdf --pages input.pdf 1,3-5,8,10-end -- extracted.pdf
+
+        # Merge specific pages from multiple PDFs
+        qpdf --empty --pages doc1.pdf 1-3 doc2.pdf 5-7 doc3.pdf 2,4 -- combined.pdf
+        ```
+
+        #### PDF Optimization and Repair
+        ```bash
+        # Optimize PDF for web (linearize for streaming)
+        qpdf --linearize input.pdf optimized.pdf
+
+        # Remove unused objects and compress
+        qpdf --optimize-level=all input.pdf compressed.pdf
+
+        # Attempt to repair corrupted PDF structure
+        qpdf --check input.pdf
+        qpdf --fix-qdf damaged.pdf repaired.pdf
+
+        # Show detailed PDF structure for debugging
+        qpdf --show-all-pages input.pdf > structure.txt
+        ```
+
+        #### Advanced Encryption
+        ```bash
+        # Add password protection with specific permissions
+        qpdf --encrypt user_pass owner_pass 256 --print=none --modify=none -- input.pdf encrypted.pdf
+
+        # Check encryption status
+        qpdf --show-encryption encrypted.pdf
+
+        # Remove password protection (requires password)
+        qpdf --password=secret123 --decrypt encrypted.pdf decrypted.pdf
+        ```
+
+        ## Advanced Python Techniques
+
+        ### pdfplumber Advanced Features
+
+        #### Extract Text with Precise Coordinates
+        ```python
+        import pdfplumber
+
+        with pdfplumber.open("document.pdf") as pdf:
+            page = pdf.pages[0]
+
+            # Extract all text with coordinates
+            chars = page.chars
+            for char in chars[:10]:  # First 10 characters
+                print(f"Char: '{char['text']}' at x:{char['x0']:.1f} y:{char['y0']:.1f}")
+
+            # Extract text by bounding box (left, top, right, bottom)
+            bbox_text = page.within_bbox((100, 100, 400, 200)).extract_text()
+        ```
+
+        #### Advanced Table Extraction with Custom Settings
+        ```python
+        import pdfplumber
+        import pandas as pd
+
+        with pdfplumber.open("complex_table.pdf") as pdf:
+            page = pdf.pages[0]
+
+            # Extract tables with custom settings for complex layouts
+            table_settings = {
+                "vertical_strategy": "lines",
+                "horizontal_strategy": "lines",
+                "snap_tolerance": 3,
+                "intersection_tolerance": 15
+            }
+            tables = page.extract_tables(table_settings)
+
+            # Visual debugging for table extraction
+            img = page.to_image(resolution=150)
+            img.save("debug_layout.png")
+        ```
+
+        ### reportlab Advanced Features
+
+        #### Create Professional Reports with Tables
+        ```python
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib import colors
+
+        # Sample data
+        data = [
+            ['Product', 'Q1', 'Q2', 'Q3', 'Q4'],
+            ['Widgets', '120', '135', '142', '158'],
+            ['Gadgets', '85', '92', '98', '105']
+        ]
+
+        # Create PDF with table
+        doc = SimpleDocTemplate("report.pdf")
+        elements = []
+
+        # Add title
+        styles = getSampleStyleSheet()
+        title = Paragraph("Quarterly Sales Report", styles['Title'])
+        elements.append(title)
+
+        # Add table with advanced styling
+        table = Table(data)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 14),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black)
+        ]))
+        elements.append(table)
+
+        doc.build(elements)
+        ```
+
+        ## Complex Workflows
+
+        ### Extract Figures/Images from PDF
+
+        #### Method 1: Using pdfimages (fastest)
+        ```bash
+        # Extract all images with original quality
+        pdfimages -all document.pdf images/img
+        ```
+
+        #### Method 2: Using pypdfium2 + Image Processing
+        ```python
+        import pypdfium2 as pdfium
+        from PIL import Image
+        import numpy as np
+
+        def extract_figures(pdf_path, output_dir):
+            pdf = pdfium.PdfDocument(pdf_path)
+
+            for page_num, page in enumerate(pdf):
+                # Render high-resolution page
+                bitmap = page.render(scale=3.0)
+                img = bitmap.to_pil()
+
+                # Convert to numpy for processing
+                img_array = np.array(img)
+
+                # Simple figure detection (non-white regions)
+                mask = np.any(img_array != [255, 255, 255], axis=2)
+
+                # Find contours and extract bounding boxes
+                # (This is simplified - real implementation would need more sophisticated detection)
+
+                # Save detected figures
+                # ... implementation depends on specific needs
+        ```
+
+        ### Batch PDF Processing with Error Handling
+        ```python
+        import os
+        import glob
+        from pypdf import PdfReader, PdfWriter
+        import logging
+
+        logging.basicConfig(level=logging.INFO)
+        logger = logging.getLogger(__name__)
+
+        def batch_process_pdfs(input_dir, operation='merge'):
+            pdf_files = glob.glob(os.path.join(input_dir, "*.pdf"))
+
+            if operation == 'merge':
+                writer = PdfWriter()
+                for pdf_file in pdf_files:
+                    try:
+                        reader = PdfReader(pdf_file)
+                        for page in reader.pages:
+                            writer.add_page(page)
+                        logger.info(f"Processed: {pdf_file}")
+                    except Exception as e:
+                        logger.error(f"Failed to process {pdf_file}: {e}")
+                        continue
+
+                with open("batch_merged.pdf", "wb") as output:
+                    writer.write(output)
+
+            elif operation == 'extract_text':
+                for pdf_file in pdf_files:
+                    try:
+                        reader = PdfReader(pdf_file)
+                        text = ""
+                        for page in reader.pages:
+                            text += page.extract_text()
+
+                        output_file = pdf_file.replace('.pdf', '.txt')
+                        with open(output_file, 'w', encoding='utf-8') as f:
+                            f.write(text)
+                        logger.info(f"Extracted text from: {pdf_file}")
+
+                    except Exception as e:
+                        logger.error(f"Failed to extract text from {pdf_file}: {e}")
+                        continue
+        ```
+
+        ### Advanced PDF Cropping
+        ```python
+        from pypdf import PdfWriter, PdfReader
+
+        reader = PdfReader("input.pdf")
+        writer = PdfWriter()
+
+        # Crop page (left, bottom, right, top in points)
+        page = reader.pages[0]
+        page.mediabox.left = 50
+        page.mediabox.bottom = 50
+        page.mediabox.right = 550
+        page.mediabox.top = 750
+
+        writer.add_page(page)
+        with open("cropped.pdf", "wb") as output:
+            writer.write(output)
+        ```
+
+        ## Performance Optimization Tips
+
+        ### 1. For Large PDFs
+        - Use streaming approaches instead of loading entire PDF in memory
+        - Use `qpdf --split-pages` for splitting large files
+        - Process pages individually with pypdfium2
+
+        ### 2. For Text Extraction
+        - `pdftotext` is fastest for plain text extraction
+        - Use pdfplumber for structured data and tables
+        - Avoid `pypdf.extract_text()` for very large documents
+
+        ### 3. For Image Extraction
+        - `pdfimages` is much faster than rendering pages
+        - Use low resolution for previews, high resolution for final output
+
+        ### 4. For Form Filling
+        - pdf-lib maintains form structure better than most alternatives
+        - Pre-validate form fields before processing
+
+        ### 5. Memory Management
+        ```python
+        # Process PDFs in chunks
+        def process_large_pdf(pdf_path, chunk_size=10):
+            reader = PdfReader(pdf_path)
+            total_pages = len(reader.pages)
+
+            for start_idx in range(0, total_pages, chunk_size):
+                end_idx = min(start_idx + chunk_size, total_pages)
+                writer = PdfWriter()
+
+                for i in range(start_idx, end_idx):
+                    writer.add_page(reader.pages[i])
+
+                # Process chunk
+                with open(f"chunk_{start_idx//chunk_size}.pdf", "wb") as output:
+                    writer.write(output)
+        ```
+
+        ## Troubleshooting Common Issues
+
+        ### Encrypted PDFs
+        ```python
+        # Handle password-protected PDFs
+        from pypdf import PdfReader
+
+        try:
+            reader = PdfReader("encrypted.pdf")
+            if reader.is_encrypted:
+                reader.decrypt("password")
+        except Exception as e:
+            print(f"Failed to decrypt: {e}")
+        ```
+
+        ### Corrupted PDFs
+        ```bash
+        # Use qpdf to repair
+        qpdf --check corrupted.pdf
+        qpdf --replace-input corrupted.pdf
+        ```
+
+        ### Text Extraction Issues
+        ```python
+        # Fallback to OCR for scanned PDFs
+        import pytesseract
+        from pdf2image import convert_from_path
+
+        def extract_text_with_ocr(pdf_path):
+            images = convert_from_path(pdf_path)
+            text = ""
+            for i, image in enumerate(images):
+                text += pytesseract.image_to_string(image)
+            return text
+        ```
+
+        ## License Information
+
+        - **pypdf**: BSD License
+        - **pdfplumber**: MIT License
+        - **pypdfium2**: Apache/BSD License
+        - **reportlab**: BSD License
+        - **poppler-utils**: GPL-2 License
+        - **qpdf**: Apache License
+        - **pdf-lib**: MIT License
+        - **pdfjs-dist**: Apache License
+        REFEOF
+        find app/src/test/resources/fixtures/claude -type f | wc -l
+    - name: Compile the unit tests
+      run: ./gradlew --no-daemon :app:compileDebugUnitTestKotlin
+    - name: Focused extension tests
+      run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'dev.musaed.app.data.extensions.*'
+    - name: Full unit suite
+      run: ./gradlew --no-daemon :app:testDebugUnitTest
+    - name: Summarize and list failures
+      if: always()
+      run: |
+        python3 .github/scripts/test-summary.py "Unit tests, claude-compat" "app/build/test-results/testDebugUnitTest/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY" || true
+        python3 - <<'PYEOF'
+        import glob, xml.etree.ElementTree as ET
+        for f in glob.glob('app/build/test-results/testDebugUnitTest/**/TEST-*.xml', recursive=True):
+            try:
+                root = ET.parse(f).getroot()
+            except Exception:
+                continue
+            for case in root.iter('testcase'):
+                for bad in list(case.findall('failure')) + list(case.findall('error')):
+                    print('FAILED %s.%s' % (case.get('classname'), case.get('name')))
+                    for line in (bad.text or '').strip().splitlines()[:25]:
+                        print('    ' + line)
+        PYEOF
+    - name: Upload the reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: claude-compat-unit-reports
+        path: app/build/reports/tests/testDebugUnitTest
+        retention-days: 7
+        if-no-files-found: warn
