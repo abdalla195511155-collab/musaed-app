@@ -1,0 +1,26 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+index 29e412a..7aec533 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+@@ -88,7 +88,7 @@ class ComposerScreensTest {
+         val memoryY = compose.onNodeWithText("الذاكرة").fetchSemanticsNode().positionInRoot.y
+         assertTrue("files, then the tinted row, then memory",
+             attachY < addOnsY && addOnsY < memoryY)
+-        assertTrue("the tinted row says what it leads to", shows("اختار مهارة أو إضافة وابدأ بيها"))
++        assertTrue("the tinted row says what it leads to", shows("اختار مهارة جاهزة وابدأ بيها"))
+ 
+         compose.onNode(hasText("إرفاق ملف أو صورة") and hasClickAction()).performClick()
+         assertEquals("attach", last)
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+index d2c30a5..31c4555 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+@@ -78,7 +78,7 @@ internal fun ComposerAddMenuContent(
+         )
+         AddMenuRow(
+             label = "المهارات والإضافات",
+-            description = "اختار مهارة أو إضافة وابدأ بيها",
++            description = "اختار مهارة جاهزة وابدأ بيها",
+             icon = null,
+             accent = true,
+             chevron = true,
