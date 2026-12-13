@@ -47,7 +47,7 @@ index fa77f8c..35daf6f 100644
 +    return out
 +}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-index 6bfdcba..8c1c71f 100644
+index 4c840ff..1c0b3e8 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 @@ -79,6 +79,10 @@ import androidx.compose.ui.graphics.Color
@@ -61,7 +61,7 @@ index 6bfdcba..8c1c71f 100644
  import androidx.compose.ui.unit.LayoutDirection
  import androidx.compose.runtime.CompositionLocalProvider
  import android.content.Intent
-@@ -720,8 +724,11 @@ private fun MessageRow(
+@@ -723,8 +727,11 @@ private fun MessageRow(
                  modifier = Modifier.fillMaxWidth(0.85f)
              ) {
                  Text(
@@ -75,7 +75,7 @@ index 6bfdcba..8c1c71f 100644
                      color = MaterialTheme.colorScheme.onPrimaryContainer,
                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                  )
-@@ -755,7 +762,7 @@ private fun MessageRow(
+@@ -758,7 +765,7 @@ private fun MessageRow(
                          )
                          Spacer(Modifier.width(6.dp))
                          Text(
@@ -84,7 +84,7 @@ index 6bfdcba..8c1c71f 100644
                              style = MaterialTheme.typography.labelSmall,
                              color = MaterialTheme.colorScheme.onSurfaceVariant,
                              maxLines = 2,
-@@ -807,7 +814,9 @@ private fun MessageRow(
+@@ -825,7 +832,9 @@ private fun MessageRow(
                              // The person reads a label, not a wire name: the same one the
                              // progress panel uses, so a step means the same thing in both places.
                              Text(
@@ -95,7 +95,7 @@ index 6bfdcba..8c1c71f 100644
                                  style = MaterialTheme.typography.labelSmall,
                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
                                  maxLines = 1,
-@@ -1261,8 +1270,8 @@ private fun AttachmentChip(
+@@ -1289,8 +1298,8 @@ private fun AttachmentChip(
              Spacer(Modifier.width(7.dp))
              Column(modifier = if (fullWidth) Modifier.weight(1f) else Modifier) {
                  Text(
@@ -107,35 +107,26 @@ index 6bfdcba..8c1c71f 100644
                          MaterialTheme.colorScheme.error
                      else MaterialTheme.colorScheme.onSurface,
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
-index de0db7e..3f2a6a5 100644
+index cfcb6b8..c22cc16 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
-@@ -35,6 +35,7 @@ import dev.musaed.app.data.StepStatus
+@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import dev.musaed.app.data.SettledStep
  import dev.musaed.app.data.TurnProgress
- import dev.musaed.app.data.TurnStep
- import dev.musaed.app.data.TurnSteps
 +import dev.musaed.app.ui.titleForDisplay
+ import kotlinx.coroutines.delay
  
  /**
-  * The turn's steps, above the composer: one line when it is folded, the rows when it is open.
-@@ -174,7 +175,7 @@ private fun StepCard(step: TurnStep, open: Boolean, onToggle: () -> Unit) {
+@@ -211,7 +212,7 @@ private fun StepRow(
+         Column(Modifier.weight(1f)) {
              Row(verticalAlignment = Alignment.CenterVertically) {
-                 if (canOpen) Chevron(open = open)
                  Text(
--                    text = title,
-+                    text = titleForDisplay(title),
-                     style = MaterialTheme.typography.labelMedium,
-                     color = when (step.status) {
-                         StepStatus.FAILED -> MaterialTheme.colorScheme.error
-@@ -283,7 +284,7 @@ private fun PlanCard(steps: List<TurnStep>, open: Boolean, onToggle: () -> Unit)
-                                 )
-                                 Spacer(Modifier.width(8.dp))
-                                 Text(
--                                    text = step.title,
-+                                    text = titleForDisplay(step.title),
-                                     style = MaterialTheme.typography.labelSmall,
-                                     color = if (step.status == StepStatus.PENDING) {
-                                         MaterialTheme.colorScheme.onSurfaceVariant
+-                    text = step.title,
++                    text = titleForDisplay(step.title),
+                     style = STEP_STYLE,
+                     color = if (step.status == PENDING.name || step.status == DECLINED.name) {
+                         SECONDARY
 diff --git a/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt b/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt
 index 8b69773..d358ec5 100644
 --- a/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt

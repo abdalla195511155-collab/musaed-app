@@ -86,36 +86,3 @@ index 04b1cf5..b9eafa2 100644
      }
  
      private fun argument(argumentsJson: String, key: String): String = runCatching {
-diff --git a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
-index 77cfa1a..b45c5ba 100644
---- a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
-+++ b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
-@@ -94,7 +94,11 @@ internal fun TurnStepsPanel(progress: TurnProgress, modifier: Modifier = Modifie
- /** One step: the sentence, the time it took, and the numbers it derived when it is opened. */
- @Composable
- private fun StepCard(step: TurnStep, open: Boolean, onToggle: () -> Unit) {
--    val canOpen = step.facts.isNotEmpty()
-+    // A failed row opens to the tool's own sentence. The app has always had that sentence - it is
-+    // what the tool answered, kept in the transcript - and the panel showed a red row and nothing
-+    // else, which is how a failure becomes a colour with no reason next to it.
-+    val reason = if (step.status == StepStatus.FAILED) step.detail.trim() else ""
-+    val canOpen = step.facts.isNotEmpty() || reason.isNotEmpty()
-     // The only two strings this card may draw, decided in one place (see TurnSteps.rowLines).
-     val (title, value) = TurnSteps.rowLines(step)
-     Surface(
-@@ -130,6 +134,15 @@ private fun StepCard(step: TurnStep, open: Boolean, onToggle: () -> Unit) {
-             }
-             if (open && canOpen) {
-                 Column(Modifier.padding(top = 6.dp)) {
-+                    if (reason.isNotEmpty()) {
-+                        Text(
-+                            text = "الأداة قالت: $reason",
-+                            style = MaterialTheme.typography.labelSmall,
-+                            color = MaterialTheme.colorScheme.error,
-+                            maxLines = 3,
-+                            overflow = TextOverflow.Ellipsis
-+                        )
-+                    }
-                     step.facts.forEach { fact ->
-                         Text(
-                             text = "· $fact",

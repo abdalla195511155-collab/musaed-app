@@ -42,7 +42,7 @@ index d19d55b..854ec49 100644
              else -> Answer("Unknown tool $tool.", true)
          }
 +    } catch (missingFile: MissingFile) {
-+        Answer(notFound(missingFile.name, available()), true)
++        notFound(missingFile.name, available())
      } catch (refused: Refused) {
          Answer(refused.sentence, true)
      } catch (failure: OutOfMemoryError) {
