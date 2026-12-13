@@ -405,6 +405,32 @@ jobs:
     - name: Full unit suite
       run: "set -euo pipefail\n# \"Could not resolve plugin artifact\" is a repository or network blip, not a code defect. Retry it\n# instead of spending a run on it, and say plainly that it was resolution if it keeps failing.\nrun_gradle() {\n  local attempt=1 max=3 out rc delay\n  while :; do\n    set +e\n    out=$(./gradlew --no-daemon \"$@\" 2>&1)\n    rc=$?\n    set -e\n    if [ \"$rc\" -eq 0 ]; then\n      printf '%s\\n' \"$out\" | tail -40\n      return 0\n    fi\n    if printf '%s' \"$out\" | grep -qE \"could not resolve plugin artifact|Could not resolve all|Could not GET|Plugin \\[id:|Connection reset|Read timed out|Could not download\"; then\n      if [ \"$attempt\" -lt \"$max\" ]; then\n        delay=$((attempt * 15))\n        echo \"::warning::gradle failed on plugin or dependency resolution (attempt $attempt of $max); retrying in ${delay}s\"\n        printf '%s\\n' \"$out\" | grep -E \"could not resolve plugin artifact|Could not resolve all|Could not GET|Plugin \\[id:\" | head\
         \ -3\n        sleep \"$delay\"\n        attempt=$((attempt + 1))\n        continue\n      fi\n      printf '%s\\n' \"$out\" | tail -40\n      echo \"::error::gradle failed on plugin or dependency resolution after $max attempts. This is a network or repository problem, not a test failure: no test ran and no assertion was produced.\"\n      return \"$rc\"\n    fi\n    printf '%s\\n' \"$out\" | tail -80\n    echo \"::error::gradle failed for a reason other than resolution; the output above is the real cause\"\n    return \"$rc\"\n  done\n}\nrun_gradle :app:testDebugUnitTest\n"
+    - name: Name every failing test
+      if: failure()
+      run: |
+        set -uo pipefail
+        python3 - <<'PYEOF'
+        import glob, xml.etree.ElementTree as ET
+        files = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
+        if not files:
+            raise SystemExit('::error::the suite was red but no JUnit XML was written, so no name can be given')
+        rows = []
+        for p in files:
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                node = tc.find('failure')
+                if node is None:
+                    node = tc.find('error')
+                if node is None:
+                    continue
+                msg = (node.get('message') or '').strip().splitlines()
+                rows.append('%s > %s :: %s' % (tc.get('classname'), tc.get('name'), msg[0] if msg else ''))
+        for row in sorted(rows):
+            print(row)
+        print('failing tests named: %d' % len(rows))
+        if not rows:
+            raise SystemExit('::error::the suite was red but no failing testcase carried a failure or error element')
+        PYEOF
     - name: Report the exact unit test count
       run: "set -euo pipefail\npython3 - <<'PYEOF'\nimport glob, xml.etree.ElementTree as ET\nfiles = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))\nif not files:\n    raise SystemExit('::error::no JUnit XML was written, so the count is unknown')\nt = f = e = k = 0\nfor p in files:\n    r = ET.parse(p).getroot()\n    t += int(r.get('tests', 0))\n    f += int(r.get('failures', 0))\n    e += int(r.get('errors', 0))\n    k += int(r.get('skipped', 0))\nprint('unit tests: %d tests in %d classes; %d failures, %d errors, %d skipped' % (t, len(files), f, e, k))\nif f or e:\n    raise SystemExit('::error::the unit suite reported failures')\nPYEOF\n"
   capture:
