@@ -6,7 +6,7 @@ name: visual-r12h-design-record
   workflow_dispatch:
     inputs:
       note:
-        description: unused
+        description: 'run g3 + fixtures + bars'
         required: false
         default: ''
 concurrency:
@@ -57,7 +57,7 @@ jobs:
 
         shopt -s nullglob
 
-        for p in .github/patches/extra-*.patch; do echo "applying $p"; git apply "$p"; done
+        for p in .github/patches/*extra-*.patch; do echo "applying $p"; git apply "$p"; done
 
         echo extra-patches-applied
 
