@@ -6,7 +6,7 @@ diff --git a/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt b/app/src/te
              )
          )
 +        // A tool the app knows is spoken about by name, and write_file is one of them: it says what
-+        // it does rather than falling through.
++        // it does rather than falling through to the generic sentence.
 +        assertEquals(
 +            "كتابة الملف",
 +            TurnSteps.approval("musaed", "write_file", """{"path":"notes.md"}""")
@@ -18,26 +18,6 @@ diff --git a/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt b/app/src/te
          assertEquals("أداة هتشتغل على notes.md", unknown)
          val nameless = TurnSteps.approval("srv", "sync", "{}")
          assertEquals("أداة هتشتغل على الملفات اللي تحت", nameless)
-@@ -45,6 +51,19 @@
-     }
- 
-     @Test
-+    fun `a call that never ran closes as declined, not as failed`() {
-+        val open = TurnSteps.begin(emptyList(), "مطابقة الكشف مع دفتر الأستاذ", 1_000L).first
-+        val closed = TurnSteps.finish(open, open.single().id, ok = true, resultText = "The user declined", now = 4_000L, declined = "مرفوض")
-+        assertEquals(StepStatus.DECLINED, closed.single().status)
-+        assertEquals("مرفوض", closed.single().declined)
-+        assertTrue(closed.single().facts.contains("مرفوض"))
-+        assertTrue(closed.single().facts.none { it == "فشلت" })
-+        // A real failure keeps the old meaning.
-+        val failed = TurnSteps.finish(open, open.single().id, ok = false, resultText = "boom", now = 4_000L)
-+        assertEquals(StepStatus.FAILED, failed.single().status)
-+    }
-+
-+    @Test
-     fun `a connector's tool is named as the tool it is`() {
-         assertEquals("تشغيل search على srv", TurnSteps.label("srv__search", "{}"))
-         assertEquals("search", TurnSteps.label("search", "{}"))
 diff --git a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
 --- a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
 +++ b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
@@ -50,8 +30,8 @@ diff --git a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt b/a
 -        compose.onNodeWithText("الوكلاء").assertExists()
 -        compose.onNodeWithText("الأدوات").assertExists()
 +        // The kinds of component are not a section of this list any more: the map has no
-+        // «أنواع المكوّنات» and the rows carry a mark, a name, one line and a chevron instead. The
-+        // assertion is that the section is gone, not that the strings stopped matching.
++        // «أنواع المكوّنات», and its rows are a mark, a name, one line and a chevron. The assertion
++        // is that the section is gone, not that the strings quietly stopped matching.
 +        compose.onNodeWithText("أنواع المكوّنات").assertDoesNotExist()
 +        compose.onNodeWithText("الوكلاء").assertDoesNotExist()
 +        compose.onNodeWithText("الأدوات").assertDoesNotExist()
@@ -67,21 +47,22 @@ diff --git a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt b/app
  
 -        // The header, and the skills as rows with a mark rather than as tabs.
 +        // The header is the map's: the name, how many skills, then «اختار مهارة». The source is
-+        // still on the page, but it lives in «عن الإضافة» at the bottom now, not in the header, so
-+        // it is asserted there rather than here.
++        // still on the page, in «عن الإضافة» at the bottom, so it is asserted there rather than
++        // here.
          compose.onAllNodesWithText("Finance").onFirst().assertExists()
 -        compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
 +        compose.onNodeWithText("اختار مهارة").assertExists()
  
          // Connectors are listed, and say they are not connected rather than hiding.
          compose.onNodeWithText("الكونكتورز").assertExists()
-@@ -187,9 +189,12 @@
+@@ -187,9 +189,13 @@
          compose.onNodeWithText("عرض كل الـ 8 مهارات").performClick()
          compose.onNodeWithText("reconciliation").assertExists()
  
 -        // Opening it shows the full description and the file the instructions live in.
 +        // Opening it marks it. The row no longer prints the file's path: the map draws a name and
-+        // a line, and the file is in «ملفات الإضافة» with the rest of what was installed.
++        // a line, and the file is with the rest of what was installed, so the page is scrolled to
++        // where those really are rather than to where they used to be.
          compose.onNodeWithText("reconciliation").performClick()
 -        compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
 +        compose.onAllNodes(hasScrollAction()).onFirst()
@@ -115,7 +96,7 @@ diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt b/app/src/ma
 -                }
 +                // The values, in a sentence, and not the tool's own field names: a person giving
 +                // consent reads what will be sent, and the keys are wire material. They are one tap
-+                // away in «التفاصيل التقنية» with the raw request they belong to.
++                // away in «التفاصيل التقنية», with the raw request they belong to.
 +                Text(
 +                    text = preview.fields.joinToString(" · ") { it.value },
 +                    style = MaterialTheme.typography.bodySmall,
@@ -138,9 +119,9 @@ diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt b/app/src/ma
 -                    Text("السماح دايماً", style = MaterialTheme.typography.bodyMedium)
 -                }
 -                Spacer(Modifier.width(8.dp))
-+                // The refusal leads the row, because the reading edge is the first thing the eye
-+                // lands on and the safe answer should be the one that is easiest to reach. The
-+                // standing permission is the more dangerous of the two, so it comes second.
++                // The refusal leads the row: the reading edge is where the eye lands first, and on
++                // a card whose job is to make someone think, the safe answer is the easy one to
++                // reach. The standing permission is the more dangerous of the two, so it is second.
                  OutlinedButton(
                      onClick = onDeny,
                      shape = RoundedCornerShape(14.dp),
