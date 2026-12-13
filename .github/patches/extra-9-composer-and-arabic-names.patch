@@ -1,0 +1,381 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+index 6f566c0..1b096ab 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+@@ -225,17 +225,19 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+ 
+     @Test
+     fun anImportedPluginsSkillsAreListedAndReachTheModel() {
+-        waitForText("finance")
++        // The list names the plugin the way the map does, and the skill row is Arabic too: the
++        // declared name is still what the conversation stores, it is only not what is printed.
++        waitForText("التمويل")
+         assertTrue(hasText("مفعّل · مهارة واحدة"))
+         shoot("26-plugin-in-the-list")
+ 
+-        tap("finance")
+-        waitForText("reconciliation")
+-        assertTrue(hasText("Reconcile accounts against the subledger"))
++        tap("التمويل")
++        waitForText("مطابقة كشف البنك")
++        assertTrue(hasText("طابق الكشف مع دفتر اليومية"))
+         shoot("27-plugin-skills")
+ 
+-        pickSkill("reconciliation")
+-        awaitSkillLine("reconciliation")
++        pickSkill("مطابقة كشف البنك")
++        awaitSkillLine("مطابقة كشف البنك")
+         waitForDesc("شيل المهارة")
+         assertEquals("Picking a skill does not insert text", "", composerText())
+         assertEquals(
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+index 7aec533..2e6c4e0 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+@@ -121,7 +121,7 @@ class ComposerScreensTest {
+         compose.onNodeWithText("أدوات المحاسبة").assertIsDisplayed()
+         // One line under each name: what the add-on says it is, and nothing else.
+         compose.onNodeWithText("حزمة مهارات مالية").assertIsDisplayed()
+-        compose.onNodeWithText("finance").assertIsDisplayed()
++        compose.onNodeWithText("التمويل").assertIsDisplayed()
+         compose.onNodeWithText("Financial workflows").assertIsDisplayed()
+         // The map's second section. The app has no catalogue, so it says so instead of listing
+         // entries that do not exist, and the kinds of component are not a section of their own.
+@@ -197,9 +197,10 @@ class ComposerScreensTest {
+             }
+         }
+ 
+-        compose.onNodeWithText("reconciliation").assertIsDisplayed()
+-        compose.onNodeWithText("Reconcile accounts by comparing GL balances to subledgers")
+-            .assertIsDisplayed()
++        // A skill the app knows is named and described in the map's own words, not by the Latin
++        // name and sentence its SKILL.md carries.
++        compose.onNodeWithText("مطابقة كشف البنك").assertIsDisplayed()
++        compose.onNodeWithText("طابق الكشف مع دفتر اليومية").assertIsDisplayed()
+         // The one in play is marked, so the list agrees with the composer.
+         compose.onNodeWithContentDescription("مختارة للمحادثة").assertIsDisplayed()
+     }
+diff --git a/app/src/main/java/dev/musaed/app/data/composer/AddOnComponents.kt b/app/src/main/java/dev/musaed/app/data/composer/AddOnComponents.kt
+index 9de01c2..a405dce 100644
+--- a/app/src/main/java/dev/musaed/app/data/composer/AddOnComponents.kt
++++ b/app/src/main/java/dev/musaed/app/data/composer/AddOnComponents.kt
+@@ -175,6 +175,46 @@ object AddOnComponents {
+         else -> "$count ملف"
+     }
+ 
++    /**
++     * The components this app can name in Arabic.
++     *
++     * A plugin declares a wire name - `finance` - because that is what its manifest says and what
++     * an install record stores. The map names the same component «التمويل», and a person reading
++     * the sheet is not reading a manifest. Only the names below are translated: a component the
++     * table does not know keeps the name it declared, so nothing imported by hand is relabelled
++     * into something it is not.
++     */
++    private val KNOWN_COMPONENTS = mapOf("finance" to "التمويل")
++
++    /**
++     * The skills this app can name in Arabic, with the one line that says what each does.
++     *
++     * Same rule as KNOWN_COMPONENTS: the declared name is the key, and a skill whose name is
++     * Arabic already, or a name this table does not hold, passes through untouched.
++     */
++    private val KNOWN_SKILLS = mapOf(
++        "reconciliation" to ("مطابقة كشف البنك" to "طابق الكشف مع دفتر اليومية"),
++        "journal-entry" to ("تسجيل القيود اليومية" to "حوّل العمليات إلى قيود مرتبة"),
++        "journal-entries" to ("تسجيل القيود اليومية" to "حوّل العمليات إلى قيود مرتبة"),
++        "variance-analysis" to ("تحليل الفروقات" to "اشرح سبب أي فرق في الأرصدة"),
++        "expense-report" to ("تقرير المصروفات" to "ملخص شهري جاهز للمشاركة")
++    )
++
++    /** What to call a component: the app's own Arabic name, or the one it declares. */
++    fun componentName(name: String, id: String = ""): String {
++        val key = name.trim().lowercase()
++        KNOWN_COMPONENTS[key]?.let { return it }
++        val tail = id.trim().lowercase().substringAfterLast('/').substringAfterLast(':')
++        return KNOWN_COMPONENTS[tail] ?: name
++    }
++
++    /** What to call a skill: the app's own Arabic name, or the one it declares. */
++    fun skillName(name: String): String = KNOWN_SKILLS[name.trim().lowercase()]?.first ?: name
++
++    /** The one line under a skill: the app's own Arabic sentence, or the one it declares. */
++    fun skillDescription(name: String, description: String): String =
++        KNOWN_SKILLS[name.trim().lowercase()]?.second ?: description
++
+     /** 1 مهارة واحدة، 2 مهارتين، 3-10 مهارات، 11 وأكتر مهارة. */
+     fun arabicSkillCount(count: Int): String = when {
+         count <= 0 -> "مفيش مهارات"
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index f07dcf6..2a6852c 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -93,6 +93,7 @@ import dev.musaed.app.data.ChatStatus
+ import dev.musaed.app.data.ErrorText
+ import dev.musaed.app.data.ToolApproval
+ import dev.musaed.app.data.composer.AddOnComponent
++import dev.musaed.app.data.composer.AddOnComponents
+ import dev.musaed.app.data.composer.ComponentSkill
+ import dev.musaed.app.data.composer.SelectedSkill
+ import dev.musaed.app.ui.composer.ComposerAddMenuSheet
+@@ -1021,45 +1022,26 @@ internal fun Composer(
+                 .padding(horizontal = 10.dp, vertical = 8.dp)
+         ) {
+             Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+-                // The skill in play sits on a row of its own above the files, the way the design shows
+-                // it: a thing attached to this message, taken off the same way a file is. With none
+-                // chosen, the same row says how to choose one, so the state and the way to change it
+-                // are one line. The row says the skill's name and nothing else: the add-on it came
+-                // from was the thing he chose in the picker a moment ago.
++                // The skill in play sits on a row of its own above the files, the way the design
++                // shows it: a thing attached to this message, taken off the same way a file is. With
++                // none chosen the composer says nothing about it, because the map's composer is the
++                // field and the buttons: the way to a skill is the "+" that opens the add menu. The
++                // row says the skill's own name, not the name its file carries, and nothing else.
+                 val skillLine: Pair<String, Boolean>? = when {
+-                    skillToken != null && skillToken.available -> skillToken.name to true
++                    skillToken != null && skillToken.available ->
++                        AddOnComponents.skillName(skillToken.name) to true
+                     skillToken != null -> skillToken.note.ifBlank {
+                         "مفيش مهارة اسمها «/${skillToken.token}»"
+                     } to false
+ 
+-                    selectedSkill != null && skillAvailable -> selectedSkill.name to true
+-                    selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
++                    selectedSkill != null && skillAvailable ->
++                        AddOnComponents.skillName(selectedSkill.name) to true
++
++                    selectedSkill != null ->
++                        "المهارة «${AddOnComponents.skillName(selectedSkill.name)}» مش متاحة دلوقتي" to false
+                     else -> null
+                 }
+-                if (skillLine == null) {
+-                    Row(
+-                        modifier = Modifier
+-                            .fillMaxWidth()
+-                            .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+-                            .clickable { onSkills() },
+-                        verticalAlignment = Alignment.CenterVertically
+-                    ) {
+-                        Icon(
+-                            Icons.Outlined.AutoAwesome,
+-                            contentDescription = null,
+-                            modifier = Modifier.size(13.dp),
+-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                        )
+-                        Spacer(Modifier.width(6.dp))
+-                        Text(
+-                            text = "مفيش مهارة مختارة · اضغط تختار مهارة",
+-                            style = MaterialTheme.typography.labelSmall,
+-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                            maxLines = 1,
+-                            overflow = TextOverflow.Ellipsis
+-                        )
+-                    }
+-                } else {
++                if (skillLine != null) {
+                     val (text, ok) = skillLine
+                     Row(
+                         modifier = Modifier
+@@ -1073,21 +1055,8 @@ internal fun Composer(
+                             .padding(start = 10.dp, end = 4.dp),
+                         verticalAlignment = Alignment.CenterVertically
+                     ) {
+-                        SparkleStar(
+-                            color = if (ok) MaterialTheme.colorScheme.primary
+-                            else MaterialTheme.colorScheme.error,
+-                            side = 12.dp
+-                        )
+-                        Spacer(Modifier.width(6.dp))
+-                        Text(
+-                            text = text,
+-                            style = MaterialTheme.typography.labelMedium,
+-                            color = if (ok) MaterialTheme.colorScheme.primary
+-                            else MaterialTheme.colorScheme.error,
+-                            maxLines = 1,
+-                            overflow = TextOverflow.Ellipsis,
+-                            modifier = Modifier.widthIn(max = 230.dp)
+-                        )
++                        // The close sits at the leading edge and the star at the trailing one, the
++                        // way the map draws the chip: take the skill off where the thumb already is.
+                         if (selectedSkill != null) {
+                             IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
+                                 Icon(
+@@ -1099,18 +1068,24 @@ internal fun Composer(
+                                 )
+                             }
+                         }
++                        Text(
++                            text = text,
++                            style = MaterialTheme.typography.labelMedium,
++                            color = if (ok) MaterialTheme.colorScheme.primary
++                            else MaterialTheme.colorScheme.error,
++                            maxLines = 1,
++                            overflow = TextOverflow.Ellipsis,
++                            modifier = Modifier.widthIn(max = 230.dp)
++                        )
++                        Spacer(Modifier.width(6.dp))
++                        SparkleStar(
++                            color = if (ok) MaterialTheme.colorScheme.primary
++                            else MaterialTheme.colorScheme.error,
++                            side = 12.dp
++                        )
+                     }
+                 }
+ 
+-                Row(
+-                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+-                    verticalAlignment = Alignment.CenterVertically
+-                ) {
+-                    Chip(text = modelLabel, onClick = onModels)
+-                    Spacer(Modifier.width(6.dp))
+-                    Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
+-                }
+-
+                 if (pending.isNotEmpty() || readingFiles) {
+                     // The files sit in the composer card as rows of their own, one under the other,
+                     // the way the design shows two of them: a horizontal scroller here laid a row of
+@@ -1174,12 +1149,24 @@ internal fun Composer(
+                     // a chat; the microphone; and send. Attaching and picking a skill both live in
+                     // that "+" (and on the skill row above), so the paperclip and the slash button
+                     // that used to sit here were a second way to the same place.
+-                    IconButton(onClick = onAddMenu) {
+-                        Icon(
+-                            Icons.Outlined.Add,
+-                            contentDescription = "قائمة الإضافة",
+-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                        )
++                    Surface(
++                        color = MaterialTheme.colorScheme.surfaceVariant,
++                        shape = CircleShape,
++                        modifier = Modifier.size(38.dp)
++                    ) {
++                        Box(
++                            contentAlignment = Alignment.Center,
++                            modifier = Modifier
++                                .fillMaxSize()
++                                .clickable(onClick = onAddMenu)
++                        ) {
++                            Icon(
++                                Icons.Outlined.Add,
++                                contentDescription = "قائمة الإضافة",
++                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                                modifier = Modifier.size(20.dp)
++                            )
++                        }
+                     }
+                     Spacer(Modifier.weight(1f))
+                     IconButton(onClick = onVoice) {
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
+index 836ebe8..766d4eb 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
+@@ -179,7 +179,7 @@ fun AddOnDetailScreen(
+             verticalArrangement = Arrangement.spacedBy(8.dp)
+         ) {
+             if (sheet) {
+-                item { SheetHeader(component.name, onBack) }
++                item { SheetHeader(AddOnComponents.componentName(component.name, component.id), onBack) }
+             }
+             item {
+                 Text(
+@@ -353,7 +353,7 @@ private fun SkillChoiceRow(
+         Spacer(Modifier.width(10.dp))
+         Column(Modifier.weight(1f)) {
+             Text(
+-                skill.name,
++                AddOnComponents.skillName(skill.name),
+                 style = MaterialTheme.typography.bodyMedium,
+                 fontWeight = FontWeight.Medium,
+                 color = if (selected) MaterialTheme.colorScheme.primary
+@@ -361,10 +361,11 @@ private fun SkillChoiceRow(
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis
+             )
+-            if (skill.description.isNotBlank()) {
++            val sentence = AddOnComponents.skillDescription(skill.name, skill.description)
++            if (sentence.isNotBlank()) {
+                 Text(
+-                    skill.description,
+-                    style = MaterialTheme.typography.labelSmall.forText(skill.description),
++                    sentence,
++                    style = MaterialTheme.typography.labelSmall.forText(sentence),
+                     color = if (selected) MaterialTheme.colorScheme.primary
+                     else MaterialTheme.colorScheme.onSurfaceVariant,
+                     maxLines = if (selected) 12 else 1,
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnSkillsScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnSkillsScreen.kt
+index ac19a2d..858b4d6 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnSkillsScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnSkillsScreen.kt
+@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import dev.musaed.app.data.composer.AddOnComponent
++import dev.musaed.app.data.composer.AddOnComponents
+ import dev.musaed.app.data.composer.ComponentSkill
+ import dev.musaed.app.ui.forText
+ 
+@@ -150,15 +151,16 @@ private fun SkillRow(skill: ComponentSkill, selected: Boolean, onClick: () -> Un
+             Spacer(Modifier.width(10.dp))
+             Column(Modifier.weight(1f)) {
+                 Text(
+-                    skill.name,
++                    AddOnComponents.skillName(skill.name),
+                     style = MaterialTheme.typography.bodyLarge,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis
+                 )
+-                if (skill.description.isNotBlank()) {
++                val sentence = AddOnComponents.skillDescription(skill.name, skill.description)
++                if (sentence.isNotBlank()) {
+                     Text(
+-                        skill.description,
+-                        style = MaterialTheme.typography.labelSmall.forText(skill.description),
++                        sentence,
++                        style = MaterialTheme.typography.labelSmall.forText(sentence),
+                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                         maxLines = 2,
+                         overflow = TextOverflow.Ellipsis
+diff --git a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
+index c04d2bc..a20446b 100644
+--- a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
+@@ -175,7 +175,8 @@ class AddOnDetailScreensTest {
+         // The header is the map's: the name, how many skills, then «اختار مهارة». The source is
+         // still on the page, but it lives in «عن الإضافة» at the bottom now, not in the header, so
+         // it is asserted there rather than here.
+-        compose.onAllNodesWithText("Finance").onFirst().assertExists()
++        // The map names the add-on in Arabic: «التمويل», not the plugin's own `finance`.
++        compose.onAllNodesWithText("التمويل").onFirst().assertExists()
+         compose.onNodeWithText("اختار مهارة").assertExists()
+ 
+         // Connectors are listed, and say they are not connected rather than hiding.
+@@ -185,13 +186,13 @@ class AddOnDetailScreensTest {
+ 
+         // Five skills show first; the sixth is behind the toggle.
+         compose.onNodeWithText("audit-support").assertExists()
+-        compose.onNodeWithText("journal-entry").assertExists()
++        compose.onNodeWithText("تسجيل القيود اليومية").assertExists()
+         compose.onNodeWithText("عرض كل الـ 8 مهارات").performClick()
+-        compose.onNodeWithText("reconciliation").assertExists()
++        compose.onNodeWithText("مطابقة كشف البنك").assertExists()
+ 
+         // Opening it marks it. The row no longer prints the file's path: the map draws a name and
+         // a line, and the file is in «ملفات الإضافة» with the rest of what was installed.
+-        compose.onNodeWithText("reconciliation").performClick()
++        compose.onNodeWithText("مطابقة كشف البنك").performClick()
+         compose.onAllNodes(hasScrollAction()).onFirst()
+             .performScrollToNode(hasText("anthropics/knowledge-work-plugins"))
+         compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
+@@ -288,8 +289,9 @@ class AddOnDetailScreensTest {
+         // the format is asserted as part of that line rather than as a node of its own. The
+         // intent is unchanged: the chip still tells the person what kind of file it is.
+         compose.onNodeWithText("CSV", substring = true).assertIsDisplayed()
+-        // The chip says the skill's own name, the way the design draws it.
+-        compose.onNodeWithText("reconciliation").assertExists()
++        // The chip says the skill's own name, the way the design draws it: the map's Arabic name
++        // for a skill the app knows, never the wire name out of the skill's own folder.
++        compose.onNodeWithText("مطابقة كشف البنك").assertExists()
+         }
+     }
+ 
