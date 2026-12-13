@@ -1,0 +1,211 @@
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -57,10 +57,13 @@
+     private val device: UiDevice
+         get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+ 
+-    /** Screen number to one line about the file, for the report. */
++    /** Screen number to one line about the file. Set only after a picture has passed the paint check. */
+     private val captured = LinkedHashMap<Int, String>()
+ 
+-    /** Screen number to why it is not there. */
++    /** Screen number to why a picture that was taken is not usable. A refusal is not a capture. */
++    private val refused = LinkedHashMap<Int, String>()
++
++    /** Screen number to why the walk never got there. */
+     private val missed = LinkedHashMap<Int, String>()
+ 
+     /**
+@@ -116,28 +119,28 @@
+         // 1 - the empty chat and the button that starts everything else.
+         screen(1, "empty-chat") {
+             awaitTrue(30_000) { hasText(ComposerHint.EMPTY) && hasDesc(ADD_BUTTON) }
+-            shot(1, "empty-chat")
++            capture(1, "empty-chat", needsPaint = false)
+         }
+ 
+         // 2 - what the add button opens: the map's three rows.
+         screen(2, "add-menu") {
+             withManualClock { tapDescExact(ADD_BUTTON) }
+             awaitTrue(20_000) { hasText("إرفاق ملف أو صورة") && hasText("المهارات والإضافات") }
+-            assertPainted(2, shot(2, "add-menu"))
++            capture(2, "add-menu", needsPaint = true)
+         }
+ 
+         // 3 - the add-ons the tinted row leads to.
+         screen(3, "addons-list") {
+             withManualClock { tapExact("المهارات والإضافات") }
+             awaitTrue(30_000) { hasText("مثبتة") && hasText(ADD_ON) }
+-            assertPainted(3, shot(3, "addons-list"))
++            capture(3, "addons-list", needsPaint = true)
+         }
+ 
+         // 4 - the page of the add-on that was picked, with the skills it declares.
+         screen(4, "skill-list") {
+             withManualClock { tapExact(ADD_ON) }
+             awaitTrue(30_000) { hasText(SKILL) && hasText("استخدم المهارة") }
+-            assertPainted(4, shot(4, "skill-list"))
++            capture(4, "skill-list", needsPaint = true)
+         }
+ 
+         // 5 - the skill and one file in the composer, not yet sent.
+@@ -151,7 +154,7 @@
+             awaitTrue(20_000) { hasText(ComposerHint.line(1, 1)) }
+             typeIntoField(0, PROMPT)
+             awaitTrue(10_000) { hasText(PROMPT) }
+-            shot(5, "skill-and-file")
++            capture(5, "skill-and-file", needsPaint = false)
+         }
+ 
+         // 6 - the step row while the work runs.
+@@ -166,7 +169,7 @@
+             awaitTrue(60_000) { Graph.chat.progress.value.steps.any { it.title.isNotBlank() } }
+             val title = Graph.chat.progress.value.steps.first { it.title.isNotBlank() }.title
+             awaitTrue(20_000) { hasText(title) }
+-            shot(6, "steps-while-working")
++            capture(6, "steps-while-working", needsPaint = false)
+         }
+ 
+         // 7 - the answer, its table and the file it wrote.
+@@ -183,14 +186,14 @@
+                 // because a picture that was meant to hold both and holds one is a fact about it.
+                 Log.i(TAG, "screen 7: the table is above the fold once the card is in view")
+             }
+-            shot(7, "answer-table-and-file")
++            capture(7, "answer-table-and-file", needsPaint = false)
+         }
+ 
+         // 8 - the sheet the card opens, open.
+         screen(8, "open-with-sheet") {
+             withManualClock { tapExact("فتح باستخدام") }
+             awaitTrue(30_000) { hasText("فتح باستخدام تطبيق آخر") }
+-            assertPainted(8, shot(8, "open-with-sheet"))
++            capture(8, "open-with-sheet", needsPaint = true)
+         }
+     }
+ 
+@@ -205,43 +208,54 @@
+             block()
+         } catch (failure: Throwable) {
+             val why = (failure.message ?: failure::class.java.simpleName).take(400)
+-            missed[number] = why
+-            runCatching { diagnostic(number, slug) }
++            // A refused picture already has its reason and its own file; only a screen that failed
++            // before the shutter needs a diagnostic frame of where the app actually was.
++            if (!refused.containsKey(number)) missed[number] = why
++            if (!refused.containsKey(number)) runCatching { diagnostic(number, slug) }
+             Log.e(TAG, "screen $number (${TITLES[number]}) was not captured: $why")
+             throw AssertionError("screen $number (${TITLES[number]}) could not be captured: $why", failure)
+         }
+     }
+ 
+     /**
+-     * The shutter. Everything it needs has already been waited for, so there is nothing to sleep
+-     * for here: settle the frame, take the picture, and refuse to call a zero-byte file a capture.
++     * Take the picture, and accept it only once the screen has painted.
++     *
++     * A sheet's rows are in the semantics tree before the sheet has finished growing, so a shutter
++     * fired the moment the text appears catches an empty rectangle: that is exactly what happened
++     * on the first run, where the guard refused a full-height sheet at four hundred milliseconds.
++     * So the guard is now the wait as well as the verdict: poll the frame a hundred milliseconds of
++     * animation at a time and keep the first one that is not flat. A sheet that never paints fails
++     * with the measurement in the message rather than producing a picture that looks like a screen.
+      */
+-    private fun shot(number: Int, slug: String): File {
+-        if (manualClock) compose.mainClock.advanceTimeBy(400)
+-        settle()
++    private fun capture(number: Int, slug: String, needsPaint: Boolean) {
+         val dir = File(app.filesDir, "exports").apply { mkdirs() }
+         val file = File(dir, "screen-$number-$slug.png")
+-        assertTrue("screen $number: the device refused the screenshot", device.takeScreenshot(file))
+-        assertTrue("screen $number: ${file.name} was written with no bytes in it", file.length() > 10_000)
+-        captured[number] = "${file.name} ${file.length()} bytes"
+-        Log.i(TAG, "CAPTURED $number -> ${file.name} ${file.length()} bytes")
+-        return file
+-    }
+-
+-    /**
+-     * A sheet whose rows are in the tree can still be a blank rectangle on screen, and a picture of
+-     * one is worse than no picture: it looks like a screen that renders. The semantics tree cannot
+-     * tell the difference, so this reads the pixels instead. The bottom third of a bottom sheet is
+-     * sheet in every one of the four sheet screens, and a body with rows in it is never one colour.
+-     */
+-    private fun assertPainted(number: Int, file: File) {
+-        val distinct = distinctColours(file)
+-        Log.i(TAG, "screen $number: $distinct distinct colours in the lower third")
+-        assertTrue(
+-            "screen $number: the sheet is up and its rows are in the tree, but the lower third of the " +
+-                "picture holds $distinct distinct colour(s), which is what an empty sheet looks like",
+-            distinct >= 40
+-        )
++        val floor = if (needsPaint) PAINTED else ANY_PAINT
++        var measured = 0
++        repeat(PAINT_TRIES) { attempt ->
++            if (manualClock) compose.mainClock.advanceTimeBy(PAINT_STEP_MS)
++            compose.waitForIdle()
++            assertTrue("screen $number: the device refused the screenshot", device.takeScreenshot(file))
++            measured = distinctColours(file)
++            if (measured >= floor) {
++                assertTrue("screen $number: ${file.name} was written with no bytes in it", file.length() > 10_000)
++                captured[number] = "${file.name} ${file.length()} bytes, $measured distinct colours in the lower third"
++                Log.i(TAG, "CAPTURED $number -> ${file.name} ${file.length()} bytes ($measured colours, frame ${attempt + 1})")
++                return
++            }
++            Log.i(TAG, "screen $number: frame ${attempt + 1} is not painted yet ($measured colours)")
++        }
++        // Kept, but not in exports/ with the eight, and never described as a capture.
++        val failed = File(app.filesDir, "exports/failed").apply { mkdirs() }
++        val kept = File(failed, "refused-screen-$number-$slug.png")
++        runCatching { file.copyTo(kept, overwrite = true) }
++        // Out of exports/: a refused picture must not sit beside the eight under a capture's name.
++        runCatching { file.delete() }
++        val why = "the frame stayed flat: $measured distinct colour(s) in the lower third after " +
++            "${PAINT_TRIES * PAINT_STEP_MS}ms of frames, so nothing was painted where the rows should be" +
++            " (the refused frame is kept as exports/failed/${kept.name})"
++        refused[number] = why
++        throw AssertionError("screen $number: $why")
+     }
+ 
+     private fun distinctColours(file: File): Int {
+@@ -282,10 +296,12 @@
+             appendLine("design capture report - the eight screens of the map, in the map's order")
+             for (number in 1..8) {
+                 val done = captured[number]
++                val refusedWhy = refused[number]
+                 val why = missed[number]
+                 appendLine(
+                     when {
+                         done != null -> "$number ${TITLES[number]}: captured $done"
++                        refusedWhy != null -> "$number ${TITLES[number]}: REFUSED, not a capture - $refusedWhy"
+                         why != null -> "$number ${TITLES[number]}: NOT captured - $why"
+                         else -> "$number ${TITLES[number]}: not reached - the walk stopped before it"
+                     }
+@@ -296,8 +312,9 @@
+         runCatching { report.writeText(lines) }
+         lines.trimEnd().lineSequence().forEach { Log.i(TAG, "REPORT $it") }
+         runCatching {
+-            exports.listFiles().orEmpty()
+-                .filter { it.isFile && (it.name.startsWith("screen-") || it.name == REPORT) }
++            val failed = File(exports, "failed").listFiles().orEmpty()
++            (exports.listFiles().orEmpty() + failed)
++                .filter { it.isFile && (it.name.startsWith("screen-") || it.name.startsWith("refused-screen-") || it.name == REPORT) }
+                 .forEach { file ->
+                     val buffer = ByteArray(3000)
+                     var part = 0
+@@ -318,6 +335,16 @@
+         const val TAG = "MusaedDesign"
+         const val REPORT = "design-capture-report.txt"
+ 
++        /** Frames to poll while a screen paints, and how much animation each one advances. */
++        const val PAINT_TRIES = 30
++        const val PAINT_STEP_MS = 100L
++
++        /** A sheet whose rows have drawn is never one colour; a flat body is. */
++        const val PAINTED = 40
++
++        /** Any real screen has more than this; it is a floor against a black rectangle, not a verdict. */
++        const val ANY_PAINT = 8
++
+         /** The composer's add button, by the name a screen reader gives it. */
+         const val ADD_BUTTON = "قائمة الإضافة"
+ 
