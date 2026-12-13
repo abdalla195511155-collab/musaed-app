@@ -1002,6 +1002,17 @@ jobs:
         git apply --stat /tmp/src.patch | tail -12
         git apply /tmp/src.patch
         echo applied
+    - name: Rename the one test whose name Kotlin rejects
+      run: |
+        python3 - <<'PYEOF'
+        p = 'app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt'
+        s = open(p, encoding='utf-8').read()
+        before = s
+        s = s.replace("not a '>'`()", "not a greater-than sign`()")
+        assert s != before, 'the function name was not found'
+        open(p, 'w', encoding='utf-8').write(s)
+        print('renamed the test that had a > in its name')
+        PYEOF
     - name: Clone the public fixtures
       run: |
         set -euo pipefail
