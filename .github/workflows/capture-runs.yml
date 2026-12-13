@@ -721,6 +721,12 @@ jobs:
     - *id009
     - *id016
     - *id017
+    - name: Keep the APK as a run artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: preview-debug-apk
+        path: app/build/outputs/apk/debug/*.apk
+        retention-days: '7'
     - name: Publish the preview APK as a release
       run: 'set -euo pipefail
 
@@ -734,14 +740,30 @@ jobs:
 
         VER=$("$AAPT" dump badging preview-debug.apk | sed -n "s/^package: name=''[^'']*'' versionCode=''[^'']*'' versionName=''\([^'']*\)''.*/\1/p")
 
-        echo "package: $PKG"; echo "version: $VER"; echo "commit: $GITHUB_SHA"
+        TAG="preview-design-${VER}-r${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
 
-        TAG="preview-design-$VER"
+        echo "package: $PKG"
 
-        gh release delete "$TAG" --yes --repo "$GITHUB_REPOSITORY" || true
+        echo "version: $VER"
+
+        echo "commit: $GITHUB_SHA"
+
+        echo "tag: $TAG"
+
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+
+        echo "release $TAG exists; adding the asset to it"
+
+        gh release upload "$TAG" preview-debug.apk --clobber --repo "$GITHUB_REPOSITORY"
+
+        else
 
         gh release create "$TAG" preview-debug.apk --title "Preview build $VER" --notes "Built from $GITHUB_SHA on palette-run with patches 9 to 14." --repo "$GITHUB_REPOSITORY"
+
+        fi
 
         gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q ''.assets[] | .name + "  " + .url''
 
         '
+      env:
+        GH_TOKEN: ${{ github.token }}
