@@ -397,7 +397,7 @@ jobs:
 
         mkdir -p rec stills
 
-        adb shell screenrecord --time-limit 170 --bit-rate 6000000 /sdcard/recon-1.mp4 &
+        adb shell screenrecord --time-limit 165 --bit-rate 6000000 /sdcard/recon-1.mp4 &
 
         REC=$!
 
@@ -406,6 +406,12 @@ jobs:
         adb shell am instrument -w -e class dev.musaed.app.FinanceChatFlowTest "$TPKG/androidx.test.runner.AndroidJUnitRunner" | tee instrument.log
 
         INSTR=$?
+
+        # Stop the recorder as soon as the flow is over, so the file never sits through a failure dump.
+
+        adb shell pkill -INT screenrecord || true
+
+        sleep 2
 
         wait $REC || true
 
