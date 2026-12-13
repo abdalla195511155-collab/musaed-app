@@ -114,32 +114,53 @@ jobs:
 
         '
     - name: Wait for the Arabic names the add-on page shows
-      run: |
-        set -euo pipefail
-        python3 - <<'PYEOF'
-        p = 'app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt'
-        s = open(p, encoding='utf-8').read()
+      run: 'set -euo pipefail
 
-        anchor = '        const val SKILL = "reconciliation"'
-        assert s.count(anchor) == 1, 'the SKILL constant was not found exactly once'
-        added = anchor + '\n        const val SKILL_LABEL = "\u0645\u0637\u0627\u0628\u0642\u0629 \u0643\u0634\u0641 \u0627\u0644\u0628\u0646\u0643"'
+        python3 - <<''PYEOF''
+
+        p = ''app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt''
+
+        s = open(p, encoding=''utf-8'').read()
+
+
+        anchor = ''        const val SKILL = "reconciliation"''
+
+        assert s.count(anchor) == 1, ''the SKILL constant was not found exactly once''
+
+        added = anchor + ''\n        const val SKILL_LABEL = "\u0645\u0637\u0627\u0628\u0642\u0629 \u0643\u0634\u0641 \u0627\u0644\u0628\u0646\u0643"''
+
         s = s.replace(anchor, added)
 
-        wait_old = 'awaitTrue(30_000) { hasText(SKILL) && hasText("\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629") }'
-        wait_new = 'awaitTrue(30_000) { hasText(SKILL_LABEL) && hasText("\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629") }'
-        assert s.count(wait_old) == 1, 'the screen-4 wait was not found exactly once'
+
+        wait_old = ''awaitTrue(30_000) { hasText(SKILL) && hasText("\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629") }''
+
+        wait_new = ''awaitTrue(30_000) { hasText(SKILL_LABEL) && hasText("\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629") }''
+
+        assert s.count(wait_old) == 1, ''the screen-4 wait was not found exactly once''
+
         s = s.replace(wait_old, wait_new)
 
-        tap_old = 'withManualClock { tapExact(SKILL) }'
-        tap_new = 'withManualClock { tapExact(SKILL_LABEL) }'
-        assert s.count(tap_old) == 1, 'the screen-5 skill tap was not found exactly once'
+
+        tap_old = ''withManualClock { tapExact(SKILL) }''
+
+        tap_new = ''withManualClock { tapExact(SKILL_LABEL) }''
+
+        assert s.count(tap_old) == 1, ''the screen-5 skill tap was not found exactly once''
+
         s = s.replace(tap_old, tap_new)
 
-        open(p, 'w', encoding='utf-8').write(s)
-        print('the walk waits for and taps the Arabic skill name; the graph check keeps the wire name')
+
+        open(p, ''w'', encoding=''utf-8'').write(s)
+
+        print(''the walk waits for and taps the Arabic skill name; the graph check keeps the wire name'')
+
         PYEOF
+
         git diff -- app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt || true
 
+        '
+    - name: Make each capture the screen it names
+      run: "set -euo pipefail\npython3 - <<'PYEOF'\np = 'app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt'\ns = open(p, encoding='utf-8').read()\n\ndef one(old, new, what):\n    global s\n    n = s.count(old)\n    assert n == 1, what + ': found ' + str(n) + ' times'\n    s = s.replace(old, new)\n\none('''        const val PAINT_STEP_MS = 100L''',\n    '''        const val PAINT_STEP_MS = 100L\n        const val STABLE_MS = 700L''',\n    'the paint step constant')\n\none('''    private val missed = LinkedHashMap<Int, String>()''',\n    '''    private val missed = LinkedHashMap<Int, String>()\n\n    /** The last frame accepted, so a stale repeat of it is refused. */\n    private var lastFrame: ByteArray? = null''',\n    'the frame memory field')\n\none('''    private fun capture(number: Int, slug: String, needsPaint: Boolean) {''',\n    '''    private fun capture(number: Int, slug: String, needsPaint: Boolean, expect: String = \"\") {''',\n    'the capture signature')\n\nold_loop = '''        val floor = if (needsPaint) PAINTED else ANY_PAINT\n        var measured = 0\n        var accepted = false\n        var attempt = 0\n        while (attempt < PAINT_TRIES && !accepted) {\n            attempt++\n            if (manualClock) compose.mainClock.advanceTimeBy(PAINT_STEP_MS)\n            compose.waitForIdle()\n            assertTrue(\"screen $number: the device refused the screenshot\", device.takeScreenshot(file))\n            measured = distinctColours(file)\n            if (measured >= floor) {\n                accepted = true\n            } else {\n                Log.i(TAG, \"screen $number: frame $attempt is not painted yet ($measured colours)\")\n            }\n        }'''\n\nnew_loop = '''        val floor = if (needsPaint) PAINTED else ANY_PAINT\n        val second = File(dir, \"screen-$number-$slug.second.png\")\n        var measured = 0\n        var accepted = false\n        var attempt = 0\n        while (attempt < PAINT_TRIES && !accepted) {\n            attempt++\n            if (manualClock) compose.mainClock.advanceTimeBy(PAINT_STEP_MS)\n            compose.waitForIdle()\n            // A tap lands in the semantics tree before the frame the device hands back catches up,\n            // so one shot can be a picture of the screen before the one this capture is for. A\n            // frame is never trusted on its own: a second shot has to agree with it, it has to\n            // differ from the last capture taken, and the screen's own text has to be on it.\n            assertTrue(\"screen $number: the device refused the screenshot\", device.takeScreenshot(file))\n            Thread.sleep(STABLE_MS)\n            if (manualClock) compose.mainClock.advanceTimeBy(PAINT_STEP_MS)\n            compose.waitForIdle()\n            assertTrue(\"screen $number: the device refused the second screenshot\", device.takeScreenshot(second))\n            val settled = file.readBytes().contentEquals(second.readBytes())\n            second.delete()\n            if (!settled) {\n                Log.i(TAG, \"screen $number: frame $attempt was still moving\")\n                continue\n            }\n            if (lastFrame != null && file.readBytes().contentEquals(lastFrame!!)) {\n                Log.i(TAG, \"screen $number: frame $attempt is the same picture as the last capture\")\n                continue\n            }\n            if (expect.isNotEmpty() && !hasText(expect)) {\n                Log.i(TAG, \"screen $number: frame $attempt does not hold \\\\\"$expect\\\\\"\")\n                continue\n            }\n            measured = distinctColours(file)\n            if (measured >= floor) {\n                accepted = true\n                lastFrame = file.readBytes()\n            } else {\n                Log.i(TAG, \"screen $number: frame $attempt is not painted yet ($measured colours)\")\n            }\n        }'''\n\none(old_loop, new_loop, 'the capture loop')\n\none('''            capture(1, \"empty-chat\", needsPaint = false)''',\n    '''            capture(1, \"empty-chat\", needsPaint = false, expect = ComposerHint.EMPTY)''',\n    'the screen 1 capture')\none('''            capture(2, \"add-menu\", needsPaint = true)''',\n    '''            capture(2, \"add-menu\", needsPaint = true, expect = \"\\\\u0627\\\\u0644\\\\u0645\\\\u0647\\\\u0627\\\\u0631\\\\u0627\\\\u062a \\\\u0648\\\\u0627\\\\u0644\\\\u0625\\\\u0636\\\\u0627\\\\u0641\\\\u0627\\\\u062a\")''',\n    'the screen 2 capture')\none('''            capture(3, \"addons-list\", needsPaint = true)''',\n    '''            capture(3, \"addons-list\", needsPaint = true, expect = \"\\\\u0645\\\\u062b\\\\u0628\\\\u062a\\\\u0629\")''',\n    'the screen 3 capture')\none('''            capture(4, \"skill-list\", needsPaint = true)''',\n    '''            capture(4, \"skill-list\", needsPaint = true, expect = \"\\\\u0627\\\\u0633\\\\u062a\\\\u062e\\\\u062f\\\\u0645 \\\\u0627\\\\u0644\\\\u0645\\\\u0647\\\\u0627\\\\u0631\\\\u0629\")''',\n    'the screen 4 capture')\none('''            capture(5, \"skill-and-file\", needsPaint = false)''',\n    '''            capture(5, \"skill-and-file\", needsPaint = false, expect = ComposerHint.line(1, 1))''',\n    'the screen 5 capture')\none('''            capture(7, \"answer-table-and-file\", needsPaint = false)''',\n    '''            capture(7, \"answer-table-and-file\", needsPaint = false, expect = \"\\\\u0641\\\\u062a\\\\u062d \\\\u0628\\\\u0627\\\\u0633\\\\u062a\\\\u062e\\\\u062f\\\\u0627\\\\u0645\")''',\n    'the screen 7 capture')\none('''            capture(8, \"open-with-sheet\", needsPaint = true)''',\n    '''            capture(8, \"open-with-sheet\", needsPaint = true, expect = \"\\\\u0641\\\\u062a\\\\u062d \\\\u0628\\\\u0627\\\\u0633\\\\u062a\\\\u062e\\\\u062f\\\\u0627\\\\u0645 \\\\u062a\\\\u0637\\\\u0628\\\\u064a\\\\u0642 \\\\u0622\\\\u062e\\\\u0631\")''',\n    'the screen 8 capture')\n\none('''            awaitTrue(20_000) { hasText(title) }\n            capture(6, \"steps-while-working\", needsPaint = false)''',\n    '''            awaitTrue(20_000) { hasText(title) }\n            // The map's frame 6 is the step panel with its rows showing, not one row while it\n            // spins. The row carries its own control for that; press it when it is there.\n            runCatching { tapExact(\"\\\\u0627\\\\u0644\\\\u062a\\\\u0641\\\\u0627\\\\u0635\\\\u064a\\\\u0644\") }\n            settle()\n            capture(6, \"steps-while-working\", needsPaint = false, expect = title)''',\n    'the screen 6 capture')\n\none('''                scrollToExactText(FILE_NAME)''',\n    '''                scrollToExactText(FILE_NAME)\n                // Reaching the card leaves the table's own header row above the top edge of the\n                // frame. One small step back up brings it in; if the card leaves, put it back.\n                device.findObject(androidx.test.uiautomator.By.scrollable(true))\n                    ?.scroll(androidx.test.uiautomator.Direction.UP, 0.25f)\n                settle()\n                if (!hasText(\"\\\\u0641\\\\u062a\\\\u062d \\\\u0628\\\\u0627\\\\u0633\\\\u062a\\\\u062e\\\\u062f\\\\u0627\\\\u0645\")) {\n                    device.findObject(androidx.test.uiautomator.By.scrollable(true))\n                        ?.scroll(androidx.test.uiautomator.Direction.DOWN, 0.25f)\n                    settle()\n                }''',\n    'the screen 7 scroll')\n\nopen(p, 'w', encoding='utf-8').write(s)\nprint('capture points now assert the screen before the shutter and refuse a stale frame')\nPYEOF\ngit diff -- app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt || true\npython3 - <<'PYEOF'\np = 'app/src/androidTest/java/dev/musaed/app/UiTest.kt'\ns = open(p, encoding='utf-8').read()\nold = '        label: String = \"\\u0645\\u0641\\u062a\\u0627\\u062d \\u062a\\u062c\\u0631\\u064a\\u0628\\u064a\",'\nassert s.count(old) == 1, 'the seeded key label was not found exactly once'\ns = s.replace(old, '        label: String = \"Musaed\",')\nopen(p, 'w', encoding='utf-8').write(s)\nprint('the walk seeds a key named Musaed, so no frame carries a test badge')\nPYEOF\ngit diff -- app/src/androidTest/java/dev/musaed/app/UiTest.kt || true\n"
     - name: Clone the public fixtures
       run: 'set -euo pipefail
 
@@ -464,11 +485,13 @@ jobs:
         adb shell input keyevent KEYCODE_WAKEUP || true
 
 
-        # Record only the segment the user asked for: from the add button opening the sheet to
+        # One continuous recording for the whole walk: started before the instrumentation, given a
 
-        # the reconciliation skill being selected. The walk logcat lines mark both ends, so the
+        # fixed time limit, and never stopped by a log line. The walk from cold launch to the
 
-        # clip starts and stops on the flow rather than on a guess.
+        # open-with sheet runs about ninety seconds, so the limit leaves room and the file is only
+
+        # closed when screenrecord exits on its own.
 
         adb logcat -c || true
 
@@ -476,21 +499,9 @@ jobs:
 
         LOGPID=$!
 
-        (
+        adb shell rm -f /sdcard/clip.mp4 || true
 
-        while ! grep -q "CAPTURED 2 " design.log; do sleep 0.2; done
-
-        adb shell screenrecord --time-limit 40 --bit-rate 4000000 --size 1080x2460 /sdcard/clip.mp4 &
-
-        while ! grep -q "CAPTURED 4 " design.log; do sleep 0.2; done
-
-        sleep 1
-
-        adb shell pkill -INT screenrecord || true
-
-        ) &
-
-        REC=$!
+        adb shell screenrecord --time-limit 170 --bit-rate 4000000 --size 1080x2460 /sdcard/clip.mp4 &
 
         sleep 3
 
@@ -522,15 +533,19 @@ jobs:
 
         sleep 5
 
-        # The clip watcher stops itself; make sure nothing is left recording.
-
-        adb shell pkill -INT screenrecord || true
-
         kill $LOGPID 2>/dev/null || true
 
-        sleep 2
+        # Let the recorder run to its own limit rather than stopping it: a file killed mid-write
 
-        wait $REC || true
+        # is not a recording.
+
+        for i in $(seq 1 200); do
+
+        if ! adb shell "ps -A 2>/dev/null | grep -q screenrecord"; then break; fi
+
+        sleep 1
+
+        done
 
         sleep 2
 
