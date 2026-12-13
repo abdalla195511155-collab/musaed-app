@@ -1,0 +1,886 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+index 0fdf8fd..2e5c616 100644
+--- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
++++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+@@ -686,6 +686,13 @@ class ChatRepository(
+                             val run = runTool(use, tools)
+                             if (generation != stopGeneration) return
+                             val result = run.result
++                            // A tool that produced structured numbers hands them to the answer
++                            // that will follow, so the table is drawn from what ran.
++                            if (result.preview.isNotBlank()) {
++                                updateMessage(assistantForRound) {
++                                    it.copy(reconcilePreview = result.preview)
++                                }
++                            }
+                             // Every producer stamps its file with the id of the call that wrote
+                             // it, so nothing here has to guess which file belongs to which turn.
+                             opening?.let { (_, step) ->
+diff --git a/app/src/main/java/dev/musaed/app/data/Mcp.kt b/app/src/main/java/dev/musaed/app/data/Mcp.kt
+index 9f70b04..058624c 100644
+--- a/app/src/main/java/dev/musaed/app/data/Mcp.kt
++++ b/app/src/main/java/dev/musaed/app/data/Mcp.kt
+@@ -41,7 +41,13 @@ data class McpToolResult(
+      * message it belongs to, so a file card is drawn from the store and never from the model's
+      * prose: the tool is the only thing that knows a write happened, and it says so here.
+      */
+-    val artifactId: String? = null
++    val artifactId: String? = null,
++    /**
++     * Structured numbers the chat draws as part of the answer, as JSON, when the tool produced
++     * any. A reconciliation's table comes from here: the rows are the tool's own, so the chat
++     * never has to parse prose to show a figure, and never shows a figure the model typed.
++     */
++    val preview: String = ""
+ )
+ 
+ /**
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+index 2c89aec..ae9f487 100644
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -226,7 +226,12 @@ data class ChatMessage(
+     val costUsd: Double = 0.0,
+     /** Set when this answer is a second provider's take on another message. */
+     val verificationOf: String? = null,
+-    val crossCheckNote: String = ""
++    val crossCheckNote: String = "",
++    /**
++     * The table a reconciliation answer shows under its text, as JSON from the tool that ran it.
++     * Empty for every other answer, and for old answers saved before this existed.
++     */
++    val reconcilePreview: String = ""
+ ) {
+     enum class Role(val wire: String) {
+         USER("user"), ASSISTANT("assistant"), SYSTEM("system"), TOOL("tool")
+diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
+index 016c8c0..24e69ff 100644
+--- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
++++ b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileFiles.kt
+@@ -17,7 +17,15 @@ object ReconcileFiles {
+     const val MAX_WINDOW_DAYS = 31
+ 
+     /** What the run produced: the text to hand back, and whether it is a refusal. */
+-    data class Outcome(val text: String, val failed: Boolean)
++    /**
++     * What one run produced: the report the model reads, and the reconciliation itself when the
++     * run got that far. The chat draws its table from [reconciliation], never from the text.
++     */
++    data class Outcome(
++        val text: String,
++        val failed: Boolean,
++        val reconciliation: Reconciliation? = null
++    )
+ 
+     /** One document of the statement side: its name, its bytes, and the type the app detected. */
+     data class BankFile(val name: String, val bytes: ByteArray, val type: String?)
+@@ -136,7 +144,8 @@ object ReconcileFiles {
+         val result = Reconciler.match(statement, ledger, window)
+         return Outcome(
+             ReconcileReport.text(bankName, statement, ledgerName, ledger, result, merge = merged.report),
+-            false
++            false,
++            reconciliation = result
+         )
+     }
+ }
+diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcilePreview.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcilePreview.kt
+new file mode 100644
+index 0000000..2f4b1de
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcilePreview.kt
+@@ -0,0 +1,96 @@
++package dev.musaed.app.data.reconcile
++
++import java.util.Locale
++import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.Json
++
++/** One line of the answer's table: the statement's four columns, already formatted. */
++@Serializable
++data class PreviewRow(
++    val date: String,
++    val description: String,
++    val debit: String,
++    val credit: String
++)
++
++/**
++ * The few rows the chat draws under a reconciliation answer, taken from the reconciliation itself.
++ *
++ * The model's prose says what was matched; the numbers are the tool's. This is a projection of the
++ * [Reconciliation] the tool already built, carried on the message so the chat can draw a table
++ * without parsing the answer's text and without trusting a number the model typed. It holds the
++ * first few statement rows and their totals: enough to see the month's shape, with the workbook
++ * holding the rest.
++ *
++ * Stored as JSON on the message, so it survives a cold start and an old answer still draws its
++ * table.
++ */
++@Serializable
++data class ReconcilePreview(
++    val label: String = "",
++    val rows: List<PreviewRow> = emptyList(),
++    val debitTotal: String = "",
++    val creditTotal: String = "",
++    val caption: String = ""
++) {
++
++    fun encode(): String = Json.encodeToString(serializer(), this)
++
++    companion object {
++
++        /** How many rows the answer shows before the file takes over. */
++        const val MAX_ROWS = 4
++
++        /** What an empty side of a row prints, as the bank's own statement does. */
++        const val NONE = "—"
++
++        const val CAPTION = "الملف الكامل فيه كل الصفوف والتسويات."
++
++        fun decode(raw: String): ReconcilePreview? =
++            runCatching { Json.decodeFromString(serializer(), raw) }.getOrNull()
++
++        /**
++         * The first rows of the statement, oldest first, with the totals of exactly the rows shown.
++         *
++         * Oldest first because that is how a month reads; the totals are of the shown rows and not
++         * of the month, so the number under the column adds up to what is above it.
++         */
++        fun of(reconciliation: Reconciliation, maxRows: Int = MAX_ROWS): ReconcilePreview =
++            of(reconciliation.statement.rows, maxRows)
++
++        /** The same projection from statement rows alone, so it can be read without a ledger. */
++        fun of(statementRows: List<StatementRow>, maxRows: Int = MAX_ROWS): ReconcilePreview {
++            val rows = statementRows
++                .sortedWith(compareBy({ it.date }, { it.index }))
++                .take(maxRows)
++            if (rows.isEmpty()) return ReconcilePreview(caption = CAPTION)
++
++            val debit = Money.round2(rows.filter { it.amount < 0 }.sumOf { -it.amount })
++            val credit = Money.round2(rows.filter { it.amount > 0 }.sumOf { it.amount })
++            return ReconcilePreview(
++                label = "أول ${rows.size} عمليات",
++                rows = rows.map { row ->
++                    PreviewRow(
++                        date = day(row.date),
++                        description = row.description.ifBlank { row.reference },
++                        debit = if (row.amount < 0) money(-row.amount) else NONE,
++                        credit = if (row.amount >= 0) money(row.amount) else NONE
++                    )
++                },
++                debitTotal = money(debit),
++                creditTotal = money(credit),
++                caption = CAPTION
++            )
++        }
++
++        /** `18400.0` → `18,400.00`: grouped, two decimals, the way a statement prints it. */
++        fun money(value: Double): String =
++            String.format(Locale.ROOT, "%,.2f", Money.round2(value))
++
++        /** `2026-01-02` → `02/01`, which is what the statement's own column shows. */
++        fun day(iso: String): String {
++            val parts = iso.split('-')
++            return if (parts.size == 3) "${parts[2]}/${parts[1]}" else iso
++        }
++    }
++}
+diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+index 027dfc7..0928f82 100644
+--- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
++++ b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+@@ -119,6 +119,10 @@ object ReconcileTool {
+             callId = callId
+         )
+         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
++        // The chat's table is a projection of the reconciliation this run already built: the
++        // first rows and their totals, as JSON, so the screen draws the tool's numbers and not
++        // the model's retelling of them.
++        val preview = outcome.reconciliation?.let { ReconcilePreview.of(it).encode() }.orEmpty()
+         // The workbook exists from here on, so the model is told to report it, not to build it.
+         val truthful = ReconcileReport.withoutWriteInstruction(figures).trimEnd()
+         return McpToolResult(
+@@ -127,7 +131,8 @@ object ReconcileTool {
+                     "\nIt holds the four sheets already; there is nothing to pass to write_file.",
+             written.isError,
+             // The chat draws the file card from this id, so it never has to read the prose.
+-            artifactId = written.artifactId
++            artifactId = written.artifactId,
++            preview = preview
+         )
+     }
+ 
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt
+new file mode 100644
+index 0000000..1667b92
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt
+@@ -0,0 +1,61 @@
++package dev.musaed.app.ui.chat
++
++import java.util.Locale
++
++/**
++ * The line under a file's name on its card.
++ *
++ * A file card says three things at a glance: how big it is, what format it is, and what kind of
++ * thing that is. The order is fixed - `24 ك.ب · XLSX · Spreadsheet` - because the size is what a
++ * person checks when they wonder whether the whole file came through, and the kind is what tells
++ * them which app will open it.
++ *
++ * Pure, so the wording is testable without a screen.
++ */
++object ArtifactCardText {
++
++    fun meta(name: String, sizeBytes: Long, mime: String = ""): String {
++        val parts = mutableListOf<String>()
++        if (sizeBytes > 0) parts += size(sizeBytes)
++        val extension = name.substringAfterLast('.', "").uppercase(Locale.ROOT)
++        if (extension.isNotEmpty() && extension.length <= 5) parts += extension
++        kind(name, mime).takeIf { it.isNotBlank() }?.let { parts += it }
++        return parts.joinToString(" · ")
++    }
++
++    /** `24576` → `24 ك.ب`; a size that is not a whole number of kilobytes keeps one decimal. */
++    fun size(bytes: Long): String = when {
++        bytes >= 1024L * 1024L ->
++            String.format(Locale.US, "%.1f م.ب", bytes / 1024.0 / 1024.0)
++
++        bytes >= 1024L -> {
++            val kb = bytes / 1024.0
++            if (kb >= 10.0 || kb == kb.toLong().toDouble()) {
++                String.format(Locale.US, "%.0f ك.ب", kb)
++            } else {
++                String.format(Locale.US, "%.1f ك.ب", kb)
++            }
++        }
++
++        else -> "$bytes بايت"
++    }
++
++    /** What the file is, in the word the open-with sheet and the card both use. */
++    fun kind(name: String, mime: String = ""): String {
++        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
++        return when {
++            extension in setOf("xlsx", "xlsm", "xls", "csv", "tsv") -> "Spreadsheet"
++            extension == "pdf" || mime.contains("pdf") -> "PDF"
++            extension in setOf("docx", "doc", "rtf") -> "Document"
++            extension in setOf("pptx", "ppt") -> "Presentation"
++            extension in setOf("png", "jpg", "jpeg", "webp", "gif") -> "Image"
++            extension in setOf("md", "txt") -> "Text"
++            mime.startsWith("image/") -> "Image"
++            else -> ""
++        }
++    }
++
++    /** True when the file is a spreadsheet, which is what the green tile marks. */
++    fun isSpreadsheet(name: String, mime: String = ""): Boolean =
++        kind(name, mime) == "Spreadsheet"
++}
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index cbeac35..5f66673 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -36,7 +36,12 @@ import androidx.compose.material.icons.outlined.AttachFile
+ import androidx.compose.material.icons.outlined.AutoAwesome
+ import androidx.compose.material.icons.outlined.Build
+ import androidx.compose.material.icons.outlined.Close
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.material.icons.outlined.ChevronLeft
+ import androidx.compose.material.icons.outlined.Description
++import androidx.compose.material.icons.outlined.GridOn
++import androidx.compose.ui.text.font.FontWeight
++import dev.musaed.app.data.reconcile.ReconcilePreview
+ import androidx.compose.material.icons.outlined.OpenInNew
+ import androidx.compose.material.icons.outlined.TaskAlt
+ import androidx.compose.material.icons.outlined.FolderOpen
+@@ -639,6 +644,11 @@ private fun MessageRow(
+             if (message.content.isNotBlank()) {
+                 MarkdownText(text = message.content, onSaveCode = onSaveCode)
+             }
++            // The tool's own numbers, drawn under the sentence that talks about them. Empty for
++            // every answer that did not run a reconciliation, so nothing else changes shape.
++            ReconcilePreview.decode(message.reconcilePreview)?.let { preview ->
++                ReconcileTableCard(preview)
++            }
+             // A file card appears here only when a call of this turn really wrote a file: the
+             // binding is the store's own record, not the model's sentence about it.
+             ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
+@@ -880,10 +890,17 @@ internal fun Composer(
+             }
+             line?.let { (text, ok) ->
+                 Row(
++                    // The chosen skill is a chip, not a line of text: it is a thing attached to
++                    // this message, and it comes off the same way a file does.
+                     modifier = Modifier
+-                        .fillMaxWidth()
+                         .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+-                        .clickable { onSkills() },
++                        .background(
++                            if (ok) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
++                            else MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
++                            RoundedCornerShape(20.dp)
++                        )
++                        .clickable { onSkills() }
++                        .padding(start = 10.dp, end = 4.dp),
+                     verticalAlignment = Alignment.CenterVertically
+                 ) {
+                     Icon(
+@@ -984,51 +1001,63 @@ private fun AttachmentChip(
+             modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+             verticalAlignment = Alignment.CenterVertically
+         ) {
+-            Icon(
+-                imageVector = when (attachment.kind) {
+-                    AttachmentKind.IMAGE -> Icons.Outlined.Image
+-                    AttachmentKind.TEXT -> Icons.Outlined.Description
+-                    AttachmentKind.UNREADABLE -> Icons.Outlined.Close
+-                },
+-                contentDescription = null,
+-                modifier = Modifier.size(13.dp),
+-                tint = if (attachment.kind == AttachmentKind.UNREADABLE)
+-                    MaterialTheme.colorScheme.error
+-                else MaterialTheme.colorScheme.onSurfaceVariant
+-            )
+-            Spacer(Modifier.width(5.dp))
+-            Text(
+-                text = attachment.name,
+-                style = MaterialTheme.typography.labelSmall,
+-                color = if (attachment.kind == AttachmentKind.UNREADABLE)
+-                    MaterialTheme.colorScheme.error
+-                else MaterialTheme.colorScheme.onSurface,
+-                maxLines = 1,
+-                overflow = TextOverflow.Ellipsis,
+-                modifier = Modifier.widthIn(max = 150.dp)
+-            )
+-            // The kind pill the Claude composer shows under a file name, said in the file's own
+-            // extension so nothing has to be guessed from the name alone.
+-            val extension = attachment.name.substringAfterLast('.', "").uppercase()
+-            if (extension.isNotEmpty() && attachment.kind != AttachmentKind.UNREADABLE) {
+-                Spacer(Modifier.width(5.dp))
+-                Surface(
+-                    color = MaterialTheme.colorScheme.surfaceVariant,
+-                    shape = RoundedCornerShape(6.dp)
+-                ) {
++            // The same tile the file card uses, so a spreadsheet looks like a spreadsheet in
++            // both places instead of being a generic paperclip.
++            val sheet = ArtifactCardText.isSpreadsheet(attachment.name)
++            Box(
++                contentAlignment = Alignment.Center,
++                modifier = Modifier
++                    .size(26.dp)
++                    .background(
++                        when {
++                            attachment.kind == AttachmentKind.UNREADABLE -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
++                            sheet -> ExcelGreen
++                            else -> MaterialTheme.colorScheme.surfaceVariant
++                        },
++                        RoundedCornerShape(7.dp)
++                    )
++            ) {
++                Icon(
++                    imageVector = when {
++                        attachment.kind == AttachmentKind.UNREADABLE -> Icons.Outlined.Close
++                        attachment.kind == AttachmentKind.IMAGE -> Icons.Outlined.Image
++                        sheet -> Icons.Outlined.GridOn
++                        else -> Icons.Outlined.Description
++                    },
++                    contentDescription = null,
++                    modifier = Modifier.size(14.dp),
++                    tint = if (sheet) Color.White
++                    else if (attachment.kind == AttachmentKind.UNREADABLE) MaterialTheme.colorScheme.error
++                    else MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
++            // `84 ك.ب · XLSX` under the name, the same line the card shows, so the chip and the
++            // card agree instead of each saying it its own way.
++            Spacer(Modifier.width(7.dp))
++            Column {
++                Text(
++                    text = attachment.name,
++                    style = MaterialTheme.typography.labelMedium,
++                    color = if (attachment.kind == AttachmentKind.UNREADABLE)
++                        MaterialTheme.colorScheme.error
++                    else MaterialTheme.colorScheme.onSurface,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.widthIn(max = 170.dp)
++                )
++                if (attachment.kind != AttachmentKind.UNREADABLE) {
+                     Text(
+-                        text = extension,
++                        text = ArtifactCardText.meta(
++                            attachment.name,
++                            attachment.sizeBytes,
++                            attachment.mime
++                        ),
+                         style = MaterialTheme.typography.labelSmall,
+                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
++                        maxLines = 1
+                     )
+                 }
+             }
+-            Text(
+-                text = "  ${attachment.readableSize}",
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant
+-            )
+             if (onSave != null) {
+                 TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
+                     Text("حفظ", style = MaterialTheme.typography.labelSmall)
+@@ -1089,59 +1118,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+  */
+ @Composable
+ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
++    val spreadsheet = ArtifactCardText.isSpreadsheet(artifact.name, artifact.mime)
+     Surface(
+-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+-        shape = RoundedCornerShape(12.dp),
++        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
++        shape = RoundedCornerShape(14.dp),
++        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+         modifier = Modifier
+             .fillMaxWidth()
+-            .padding(top = 6.dp)
++            .padding(top = 8.dp)
+             .clickable { onOpen() }
+     ) {
+         Row(
+-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
++            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+             verticalAlignment = Alignment.CenterVertically
+         ) {
+-            Icon(
+-                Icons.Outlined.Description,
+-                contentDescription = null,
+-                modifier = Modifier.size(18.dp),
+-                tint = MaterialTheme.colorScheme.primary
+-            )
+-            Spacer(Modifier.width(8.dp))
++            // The tile says which kind of file this is before the name is read: green for a
++            // spreadsheet, the theme's own accent for anything else.
++            Box(
++                contentAlignment = Alignment.Center,
++                modifier = Modifier
++                    .size(40.dp)
++                    .background(
++                        if (spreadsheet) ExcelGreen else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
++                        RoundedCornerShape(10.dp)
++                    )
++            ) {
++                Icon(
++                    imageVector = if (spreadsheet) Icons.Outlined.GridOn else Icons.Outlined.Description,
++                    contentDescription = null,
++                    modifier = Modifier.size(20.dp),
++                    tint = if (spreadsheet) Color.White else MaterialTheme.colorScheme.primary
++                )
++            }
++            Spacer(Modifier.width(10.dp))
+             Column(Modifier.weight(1f)) {
+                 Text(
+                     text = artifact.name,
+                     style = MaterialTheme.typography.bodyMedium,
++                    fontWeight = FontWeight.SemiBold,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis
+                 )
+                 Text(
+-                    text = listOf(
+-                        artifact.name.substringAfterLast('.', "").uppercase(),
+-                        dev.musaed.app.ui.extensions.bytesText(artifact.sizeBytes),
+-                        "افتحه في تطبيق متوافق"
+-                    ).filter { it.isNotBlank() }.joinToString(" · "),
++                    text = ArtifactCardText.meta(artifact.name, artifact.sizeBytes, artifact.mime),
+                     style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis
+                 )
+             }
+-            // The affordance the person taps, named: the same tap the whole card takes, said in
+-            // words so it is not a mystery icon.
++            Spacer(Modifier.width(8.dp))
++            // The affordance the person taps, named and outlined: the whole card takes the same
++            // tap, but the pill is what says so.
+             Surface(
+-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+-                shape = RoundedCornerShape(20.dp)
++                color = Color.Transparent,
++                shape = RoundedCornerShape(20.dp),
++                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+             ) {
+                 Row(
+-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
++                    modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                     verticalAlignment = Alignment.CenterVertically
+                 ) {
+                     Icon(
+-                        Icons.Outlined.OpenInNew,
++                        Icons.Outlined.ChevronLeft,
+                         contentDescription = null,
+-                        modifier = Modifier.size(13.dp),
++                        modifier = Modifier.size(15.dp),
+                         tint = MaterialTheme.colorScheme.primary
+                     )
+-                    Spacer(Modifier.width(4.dp))
++                    Spacer(Modifier.width(2.dp))
+                     Text(
+                         text = "فتح باستخدام",
+                         style = MaterialTheme.typography.labelSmall,
+@@ -1152,3 +1196,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
+         }
+     }
+ }
++
++/** Excel's own green, so a spreadsheet is recognised before the name is read. */
++private val ExcelGreen = Color(0xFF1E7B45)
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt b/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt
+new file mode 100644
+index 0000000..4f7400c
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt
+@@ -0,0 +1,159 @@
++package dev.musaed.app.ui.chat
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.RowScope
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.HorizontalDivider
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import dev.musaed.app.data.reconcile.ReconcilePreview
++
++/**
++ * The reconciliation answer's table, inside the chat.
++ *
++ * The answer used to end with a sentence and a file card, so the one thing a person checks - the
++ * rows, and whether the columns add up - was behind a tap into a spreadsheet. This draws the first
++ * few statement rows under the answer with the same four columns the statement prints, and a
++ * totals row that adds up exactly the rows above it.
++ *
++ * Every figure comes from [ReconcilePreview], which the tool built from the reconciliation it ran.
++ * Nothing here reads the model's prose, and nothing recomputes a number.
++ */
++@Composable
++internal fun ReconcileTableCard(preview: ReconcilePreview, modifier: Modifier = Modifier) {
++    if (preview.rows.isEmpty()) return
++    Column(modifier = modifier.fillMaxWidth().padding(top = 10.dp)) {
++        if (preview.label.isNotBlank()) {
++            Text(
++                text = preview.label,
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(bottom = 6.dp)
++            )
++        }
++
++        // One grid for the header and the rows, so the columns line up by construction.
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .background(
++                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
++                    RoundedCornerShape(10.dp)
++                )
++                .padding(horizontal = 10.dp, vertical = 7.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            HeaderCell("التاريخ", DATE_WIDTH)
++            HeaderCell("البيان", null)
++            HeaderCell("مدين", AMOUNT_WIDTH)
++            HeaderCell("دائن", AMOUNT_WIDTH)
++        }
++
++        preview.rows.forEach { row ->
++            Row(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(horizontal = 10.dp, vertical = 6.dp),
++                verticalAlignment = Alignment.CenterVertically
++            ) {
++                BodyCell(row.date, DATE_WIDTH, muted = true)
++                BodyCell(row.description, null)
++                BodyCell(row.debit, AMOUNT_WIDTH)
++                BodyCell(row.credit, AMOUNT_WIDTH)
++            }
++        }
++
++        HorizontalDivider(
++            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
++            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
++        )
++
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .padding(horizontal = 10.dp, vertical = 7.dp),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Spacer(Modifier.width(DATE_WIDTH))
++            Text(
++                text = "الإجمالي",
++                style = MaterialTheme.typography.labelMedium,
++                fontWeight = FontWeight.SemiBold,
++                color = MaterialTheme.colorScheme.onSurface,
++                maxLines = 1,
++                modifier = Modifier.weight(1f)
++            )
++            TotalCell(preview.debitTotal)
++            TotalCell(preview.creditTotal)
++        }
++
++        if (preview.caption.isNotBlank()) {
++            Text(
++                text = preview.caption,
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(top = 6.dp)
++            )
++        }
++    }
++}
++
++@Composable
++private fun RowScope.HeaderCell(text: String, width: Dp?) {
++    Text(
++        text = text,
++        style = MaterialTheme.typography.labelSmall,
++        color = MaterialTheme.colorScheme.onSurfaceVariant,
++        textAlign = TextAlign.Start,
++        maxLines = 1,
++        modifier = if (width != null) Modifier.width(width) else Modifier.weight(1f)
++    )
++}
++
++@Composable
++private fun RowScope.BodyCell(text: String, width: Dp?, muted: Boolean = false) {
++    Text(
++        text = text,
++        style = MaterialTheme.typography.bodySmall,
++        color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant
++        else MaterialTheme.colorScheme.onSurface,
++        textAlign = TextAlign.Start,
++        maxLines = 1,
++        overflow = TextOverflow.Ellipsis,
++        modifier = if (width != null) Modifier.width(width) else Modifier.weight(1f)
++    )
++}
++
++@Composable
++private fun RowScope.TotalCell(text: String) {
++    Text(
++        text = text,
++        style = MaterialTheme.typography.labelMedium,
++        fontWeight = FontWeight.SemiBold,
++        color = MaterialTheme.colorScheme.onSurface,
++        textAlign = TextAlign.Start,
++        maxLines = 1,
++        modifier = Modifier.width(AMOUNT_WIDTH)
++    )
++}
++
++private val DATE_WIDTH = 52.dp
++private val AMOUNT_WIDTH = 82.dp
+diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt
+new file mode 100644
+index 0000000..3f88b52
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt
+@@ -0,0 +1,112 @@
++package dev.musaed.app.data.reconcile
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * The table the chat draws under a reconciliation answer.
++ *
++ * The numbers here are the ones in the design frames: four statement rows, two credits and two
++ * debits, with a totals row that adds up exactly what is above it. The preview is built from
++ * statement rows, so it is tested without a ledger or a workbook.
++ */
++class ReconcilePreviewTest {
++
++    private fun row(index: Int, date: String, description: String, amount: Double) = StatementRow(
++        index = index,
++        page = 1,
++        date = date,
++        time = "12:30",
++        channel = "BRANCH",
++        description = description,
++        reference = "",
++        amount = amount,
++        balance = 0.0
++    )
++
++    private fun frames() = listOf(
++        row(4, "2026-01-02", "إيداع عميل — فاتورة 118", 18_400.00),
++        row(3, "2026-01-03", "سداد مورد — نور للتوريدات", -7_250.00),
++        row(2, "2026-01-04", "عمولة تحويل بنكي", -96.50),
++        row(1, "2026-01-05", "إيداع عميل — فاتورة 121", 12_930.00)
++    )
++
++    @Test
++    fun `the table is the first rows of the month, oldest first`() {
++        val preview = ReconcilePreview.of(frames())
++
++        assertEquals("أول 4 عمليات", preview.label)
++        assertEquals(4, preview.rows.size)
++        assertEquals(listOf("02/01", "03/01", "04/01", "05/01"), preview.rows.map { it.date })
++        assertEquals("إيداع عميل — فاتورة 118", preview.rows.first().description)
++    }
++
++    @Test
++    fun `a debit prints in its own column and a dash in the other`() {
++        val preview = ReconcilePreview.of(frames())
++
++        // Money in is a credit, money out is a debit: the same side the statement prints.
++        assertEquals("—", preview.rows[0].debit)
++        assertEquals("18,400.00", preview.rows[0].credit)
++        assertEquals("7,250.00", preview.rows[1].debit)
++        assertEquals("—", preview.rows[1].credit)
++        assertEquals("96.50", preview.rows[2].debit)
++        assertEquals("—", preview.rows[2].credit)
++    }
++
++    @Test
++    fun `the totals row adds up exactly the rows above it`() {
++        val preview = ReconcilePreview.of(frames())
++
++        assertEquals("7,346.50", preview.debitTotal)
++        assertEquals("31,330.00", preview.creditTotal)
++    }
++
++    @Test
++    fun `only the first four rows are shown, and the totals are of those rows`() {
++        val many = (1..30).map { row(it, "2026-01-%02d".format(it % 28 + 1), "صف $it", 10.0) }
++
++        val preview = ReconcilePreview.of(many)
++
++        assertEquals(4, preview.rows.size)
++        assertEquals("أول 4 عمليات", preview.label)
++        assertEquals("40.00", preview.creditTotal)
++        assertTrue("the caption says the file has the rest", preview.caption.contains("الملف الكامل"))
++    }
++
++    @Test
++    fun `the preview survives being stored on the message`() {
++        val preview = ReconcilePreview.of(frames())
++
++        val restored = ReconcilePreview.decode(preview.encode())
++
++        assertNotNull(restored)
++        assertEquals(preview, restored)
++    }
++
++    @Test
++    fun `a message with no preview, or a damaged one, draws nothing`() {
++        assertNull(ReconcilePreview.decode(""))
++        assertNull(ReconcilePreview.decode("{not json"))
++    }
++
++    @Test
++    fun `a statement with no rows is not a table`() {
++        val preview = ReconcilePreview.of(emptyList())
++
++        assertTrue(preview.rows.isEmpty())
++        assertEquals("", preview.label)
++    }
++
++    @Test
++    fun `money and dates are printed the way the statement prints them`() {
++        assertEquals("18,400.00", ReconcilePreview.money(18400.0))
++        assertEquals("96.50", ReconcilePreview.money(96.5))
++        assertEquals("0.00", ReconcilePreview.money(-0.001))
++        assertEquals("02/01", ReconcilePreview.day("2026-01-02"))
++        assertEquals("not a date", ReconcilePreview.day("not a date"))
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
+new file mode 100644
+index 0000000..be9c690
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
+@@ -0,0 +1,58 @@
++package dev.musaed.app.ui.chat
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * The line under a file's name, and the tile beside it.
++ *
++ * The frame says `24 ك.ب · XLSX · Spreadsheet`, in that order, on both the file card in the answer
++ * and the chip in the composer. This is the one place that wording is decided.
++ */
++class ArtifactCardTextTest {
++
++    private val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
++
++    @Test
++    fun `a spreadsheet reads as size, format, kind`() {
++        assertEquals(
++            "24 ك.ب · XLSX · Spreadsheet",
++            ArtifactCardText.meta("تقرير المطابقة يناير 2026.xlsx", 24_576, xlsx)
++        )
++    }
++
++    @Test
++    fun `a size that is not whole kilobytes keeps one decimal`() {
++        assertEquals("1.5 ك.ب", ArtifactCardText.size(1_536))
++        assertEquals("84 ك.ب", ArtifactCardText.size(86_016))
++        assertEquals("2.0 م.ب", ArtifactCardText.size(2_097_152))
++        assertEquals("512 بايت", ArtifactCardText.size(512))
++    }
++
++    @Test
++    fun `the kind comes from the extension first`() {
++        assertEquals("Spreadsheet", ArtifactCardText.kind("ledger.xlsx"))
++        assertEquals("Spreadsheet", ArtifactCardText.kind("export.csv"))
++        assertEquals("PDF", ArtifactCardText.kind("statement.pdf"))
++        assertEquals("Document", ArtifactCardText.kind("notes.docx"))
++        assertEquals("Presentation", ArtifactCardText.kind("deck.pptx"))
++        assertEquals("Image", ArtifactCardText.kind("chart.png"))
++        assertEquals("", ArtifactCardText.kind("archive.zip"))
++    }
++
++    @Test
++    fun `a file with no size or no extension still reads`() {
++        assertEquals("XLSX · Spreadsheet", ArtifactCardText.meta("report.xlsx", 0))
++        assertEquals("24 ك.ب", ArtifactCardText.meta("noextension", 24_576))
++    }
++
++    @Test
++    fun `the green tile is for spreadsheets only`() {
++        assertTrue(ArtifactCardText.isSpreadsheet("كشف البنك يناير 2026.xlsx"))
++        assertTrue(ArtifactCardText.isSpreadsheet("ledger.csv"))
++        assertFalse(ArtifactCardText.isSpreadsheet("statement.pdf"))
++        assertFalse(ArtifactCardText.isSpreadsheet("photo.jpg"))
++    }
++}
