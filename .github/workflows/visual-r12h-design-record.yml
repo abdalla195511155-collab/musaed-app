@@ -6,7 +6,7 @@ name: visual-r12h-design-record
   workflow_dispatch:
     inputs:
       note:
-        description: 'run g3 + fixtures + bars'
+        description: 'run g3 + fixtures + bars + fix-three'
         required: false
         default: ''
 concurrency:
