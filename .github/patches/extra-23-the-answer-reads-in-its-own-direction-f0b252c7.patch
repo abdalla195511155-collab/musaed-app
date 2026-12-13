@@ -1,0 +1,149 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/BidiText.kt b/app/src/main/java/dev/musaed/app/ui/BidiText.kt
+index 5e9b7c9..fa77f8c 100644
+--- a/app/src/main/java/dev/musaed/app/ui/BidiText.kt
++++ b/app/src/main/java/dev/musaed/app/ui/BidiText.kt
+@@ -14,10 +14,20 @@ import androidx.compose.ui.text.style.TextDirection
+  * every character of the sentence where it was written, and the right edge keeps it against the
+  * same edge as the Arabic rows above and below it.
+  */
+-fun TextStyle.forText(text: String): TextStyle {
++fun TextStyle.forText(text: String): TextStyle =
++    if (latinFirst(text)) copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Right) else this
++
++/**
++ * True when a paragraph's first strong character is Latin, so the paragraph reads left to right.
++ *
++ * The digit of a numbered heading is not a strong character, which is the point: "1. Expense Report
++ * Analysis" is a Latin paragraph that happens to start with a number, and in an Arabic paragraph
++ * the bidi algorithm puts that number at the visual end of the line and the full stop to its left.
++ * That is how the answer read "Expense Report Analysis .1" on the phone on 2026-12-13.
++ */
++internal fun latinFirst(text: String): Boolean {
+     val firstStrong = text.firstOrNull { it.isLetter() }
+-    val latin = firstStrong != null && firstStrong.code < 0x0590
+-    return if (latin) copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Right) else this
++    return firstStrong != null && firstStrong.code < 0x0590
+ }
+ 
+ /**
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/Markdown.kt b/app/src/main/java/dev/musaed/app/ui/chat/Markdown.kt
+index 783e03a..ce57037 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/Markdown.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/Markdown.kt
+@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.withStyle
+ import androidx.compose.ui.unit.dp
++import dev.musaed.app.ui.forText
++import dev.musaed.app.ui.latinFirst
+ 
+ /** One rendered piece of a markdown answer. */
+ sealed interface MdBlock {
+@@ -260,7 +262,11 @@ fun MarkdownText(
+             when (block) {
+                 is MdBlock.Paragraph -> Text(
+                     text = Markdown.inline(block.text, color),
+-                    style = MaterialTheme.typography.bodyLarge,
++                    // The paragraph, not the screen, decides which way it reads. Without this the
++                    // answer took the app's Arabic direction and reordered every Latin line it
++                    // held: a number went to the end of its heading and a file name was cut at its
++                    // hyphens. See BidiText.forText.
++                    style = MaterialTheme.typography.bodyLarge.forText(block.text),
+                     color = color
+                 )
+ 
+@@ -270,7 +276,7 @@ fun MarkdownText(
+                         1 -> MaterialTheme.typography.titleLarge
+                         2 -> MaterialTheme.typography.titleMedium
+                         else -> MaterialTheme.typography.titleSmall
+-                    },
++                    }.forText(block.text),
+                     fontWeight = FontWeight.SemiBold,
+                     color = color
+                 )
+@@ -332,7 +338,7 @@ fun MarkdownText(
+                             Spacer(Modifier.width(8.dp))
+                             Text(
+                                 text = Markdown.inline(item, color),
+-                                style = MaterialTheme.typography.bodyLarge,
++                                style = MaterialTheme.typography.bodyLarge.forText(item),
+                                 color = color
+                             )
+                         }
+@@ -341,14 +347,28 @@ fun MarkdownText(
+ 
+                 is MdBlock.Numbered -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                     block.items.forEachIndexed { index, item ->
+-                        Row {
+-                            Text("${index + 1}.", color = color, style = MaterialTheme.typography.bodyLarge)
+-                            Spacer(Modifier.width(8.dp))
+-                            Text(
+-                                text = Markdown.inline(item, color),
+-                                style = MaterialTheme.typography.bodyLarge,
+-                                color = color
+-                            )
++                        // A Latin item reads left to right, so its number is on its left and the
++                        // item keeps the order it was written in. An Arabic item keeps the row it
++                        // has always had. The row is the same height either way, so a list of both
++                        // kinds still lines up.
++                        val row: @Composable () -> Unit = {
++                            Row {
++                                Text("${index + 1}.", color = color, style = MaterialTheme.typography.bodyLarge)
++                                Spacer(Modifier.width(8.dp))
++                                Text(
++                                    text = Markdown.inline(item, color),
++                                    style = MaterialTheme.typography.bodyLarge.forText(item),
++                                    color = color
++                                )
++                            }
++                        }
++                        if (latinFirst(item)) {
++                            androidx.compose.runtime.CompositionLocalProvider(
++                                androidx.compose.ui.platform.LocalLayoutDirection provides
++                                    androidx.compose.ui.unit.LayoutDirection.Ltr
++                            ) { row() }
++                        } else {
++                            row()
+                         }
+                     }
+                 }
+@@ -363,7 +383,7 @@ fun MarkdownText(
+                     Spacer(Modifier.width(10.dp))
+                     Text(
+                         text = Markdown.inline(block.text, color),
+-                        style = MaterialTheme.typography.bodyMedium,
++                        style = MaterialTheme.typography.bodyMedium.forText(block.text),
+                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                     )
+                 }
+diff --git a/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt b/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt
+index 9f015d0..8b69773 100644
+--- a/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt
+@@ -3,6 +3,8 @@ package dev.musaed.app.ui
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.style.TextDirection
+ import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+ /**
+@@ -32,4 +34,17 @@ class BidiTextTest {
+     fun `a whole Latin field takes its own direction instead`() {
+         assertEquals(TextDirection.Ltr, TextStyle().ltr().textDirection)
+     }
++
++    @Test
++    fun `a numbered Latin heading is a Latin paragraph`() {
++        // The digit is not a strong character, so the first strong character decides, and in
++        // "1. Expense Report Analysis" it is the E. Read as an Arabic paragraph, that heading put
++        // the number at the end of the line and the full stop to its left, which is what the
++        // answer on the phone read on 2026-12-13.
++        assertTrue(latinFirst("1. Expense Report Analysis (كشف.xlsx)"))
++        assertTrue(latinFirst("The workbook remains in the Files screen."))
++        assertFalse(latinFirst("تحليل كشف المصروفات"))
++        assertFalse(latinFirst("١. بند"))
++        assertEquals(TextDirection.Ltr, TextStyle().forText("1. Expense Report Analysis").textDirection)
++    }
+ }
