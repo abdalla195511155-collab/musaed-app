@@ -8,7 +8,6 @@ permissions:
   actions: read
 jobs:
   unit:
-    if: '!contains(github.event.head_commit.message, ''[apk]'')'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -159,6 +158,78 @@ jobs:
         open(p, ''w'', encoding=''utf-8'').write(s)
 
         print(''the walk waits for and taps the Arabic skill name; the graph check keeps the wire name'')
+
+        PYEOF
+
+        git diff -- app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt || true
+
+        python3 - <<''PYEOF''
+
+        p = ''app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt''
+
+        s = open(p, encoding=''utf-8'').read()
+
+        anchor = ''        const val SKILL_LABEL = "\u0645\u0637\u0627\u0628\u0642\u0629 \u0643\u0634\u0641 \u0627\u0644\u0628\u0646\u0643"''
+
+        assert s.count(anchor) == 1, ''the skill label constant was not found exactly once''
+
+        s = s.replace(anchor, anchor + ''\n        const val ADD_ON_LABEL = "\u0627\u0644\u062a\u0645\u0648\u064a\u0644"'')
+
+        wait_old = ''awaitTrue(30_000) { hasText("\u0645\u062b\u0628\u062a\u0629") && hasText(ADD_ON) }''
+
+        wait_new = ''awaitTrue(30_000) { hasText("\u0645\u062b\u0628\u062a\u0629") && hasText(ADD_ON_LABEL) }''
+
+        assert s.count(wait_old) == 1, ''the screen-3 wait was not found exactly once''
+
+        s = s.replace(wait_old, wait_new)
+
+        tap_old = ''withManualClock { tapExact(ADD_ON) }''
+
+        tap_new = ''withManualClock { tapExact(ADD_ON_LABEL) }''
+
+        assert s.count(tap_old) == 1, ''the screen-4 add-on tap was not found exactly once''
+
+        s = s.replace(tap_old, tap_new)
+
+        open(p, ''w'', encoding=''utf-8'').write(s)
+
+        print(''the walk looks for the add-on under its Arabic name on the list and taps it there'')
+
+        PYEOF
+
+        git diff -- app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt || true
+
+        python3 - <<''PYEOF''
+
+        p = ''app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt''
+
+        s = open(p, encoding=''utf-8'').read()
+
+        anchor = ''        const val SKILL_LABEL = "\u0645\u0637\u0627\u0628\u0642\u0629 \u0643\u0634\u0641 \u0627\u0644\u0628\u0646\u0643"''
+
+        assert s.count(anchor) == 1, ''the skill label constant was not found exactly once''
+
+        s = s.replace(anchor, anchor + ''\n        const val ADD_ON_LABEL = "\u0627\u0644\u062a\u0645\u0648\u064a\u0644"'')
+
+        wait_old = ''awaitTrue(30_000) { hasText("\u0645\u062b\u0628\u062a\u0629") && hasText(ADD_ON) }''
+
+        wait_new = ''awaitTrue(30_000) { hasText("\u0645\u062b\u0628\u062a\u0629") && hasText(ADD_ON_LABEL) }''
+
+        assert s.count(wait_old) == 1, ''the screen-3 wait was not found exactly once''
+
+        s = s.replace(wait_old, wait_new)
+
+        tap_old = ''withManualClock { tapExact(ADD_ON) }''
+
+        tap_new = ''withManualClock { tapExact(ADD_ON_LABEL) }''
+
+        assert s.count(tap_old) == 1, ''the screen-4 add-on tap was not found exactly once''
+
+        s = s.replace(tap_old, tap_new)
+
+        open(p, ''w'', encoding=''utf-8'').write(s)
+
+        print(''the walk looks for the add-on under its Arabic name on the list and taps it there'')
 
         PYEOF
 
@@ -379,7 +450,6 @@ jobs:
         '
   capture:
     needs: unit
-    if: '!contains(github.event.head_commit.message, ''[apk]'')'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
