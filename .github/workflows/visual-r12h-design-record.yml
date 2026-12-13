@@ -405,6 +405,16 @@ jobs:
 
         echo "=== tour done"
 
+        # The tour leaves the app on whatever screen it finished on, drawer open. Put the app back to
+
+        # a cold start before the flow test, or the flow first tap lands on the drawer.
+
+        adb shell am force-stop "$PKG" || true
+
+        adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+
+        sleep 5
+
         adb shell screenrecord --time-limit 165 --bit-rate 6000000 /sdcard/recon-1.mp4 &
 
         REC=$!
