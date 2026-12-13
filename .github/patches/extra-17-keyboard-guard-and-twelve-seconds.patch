@@ -1,0 +1,103 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+index 37af458..c73bf84 100644
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -1,8 +1,10 @@
+ package dev.musaed.app
+ 
++import android.content.Context
+ import android.graphics.BitmapFactory
+ import android.util.Base64
+ import android.util.Log
++import android.view.inputmethod.InputMethodManager
+ import androidx.test.espresso.Espresso.closeSoftKeyboard
+ import androidx.test.platform.app.InstrumentationRegistry
+ import androidx.test.uiautomator.By
+@@ -115,10 +117,12 @@ class DesignCaptureTest : AppUiTest() {
+         )
+         // Held back so the step row is on screen for longer than it takes to photograph it. The
+         // delay is on the test's own wire, not in the app: nothing about the app changes.
+-        // Twenty seconds, not five: the approval card is clicked before the turn starts, and five
+-        // was eaten by that click, so screen 6 was photographed with the work already finished.
++        // Twelve seconds, not five: the approval card is clicked before the turn starts, and five
++        // was eaten by that click, so screen 6 was photographed with the work already finished. The
++        // shutter opens two or three seconds after the request, so twelve leaves a wide margin and
++        // costs eight seconds less on a step that is already minutes of waiting.
+         provider.enqueue(
+-            sse("""{"content":${JsonPrimitive(ANSWER)}}""").setBodyDelay(20, TimeUnit.SECONDS)
++            sse("""{"content":${JsonPrimitive(ANSWER)}}""").setBodyDelay(12, TimeUnit.SECONDS)
+         )
+ 
+         // 1 - the empty chat and the button that starts everything else.
+@@ -267,6 +271,23 @@ class DesignCaptureTest : AppUiTest() {
+             }
+         }
+         if (accepted) {
++            // A painted frame is not yet a picture of the screen. Screen 5 came back once with the
++            // soft keyboard across its bottom third and the paint check could not tell, so the
++            // bottom band is measured before the frame counts: the app is near-black down there and
++            // a keyboard is near-white, which is a difference no threshold argument can miss.
++            val bottom = bottomBrightness(file)
++            if (bottom >= KEYBOARD_BRIGHT) {
++                val imm = app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
++                val accepting = runCatching { imm.isAcceptingText }.getOrDefault(false)
++                val failedDir = File(app.filesDir, "exports/failed").apply { mkdirs() }
++                runCatching { file.copyTo(File(failedDir, "keyboard-screen-$number-$slug.png"), overwrite = true) }
++                runCatching { file.delete() }
++                val why = "the bottom of the frame is a keyboard: bottom brightness $bottom of 255 " +
++                    "(a screen is under ${KEYBOARD_BRIGHT}), and the input method reports " +
++                    "acceptingText=$accepting"
++                refused[number] = why
++                throw AssertionError("screen $number: $why")
++            }
+             assertTrue("screen $number: ${file.name} was written with no bytes in it", file.length() > 10_000)
+             captured[number] = "${file.name} ${file.length()} bytes, $measured distinct colours in the middle of the frame"
+             Log.i(TAG, "CAPTURED $number -> ${file.name} ${file.length()} bytes ($measured colours, frame $attempt)")
+@@ -326,6 +347,31 @@ class DesignCaptureTest : AppUiTest() {
+         compose.waitForIdle()
+     }
+ 
++    /**
++     * How bright the bottom of the frame is, 0 to 255.
++     *
++     * The app's ground is #12110F and its cards are dark; a soft keyboard is near-white with a light
++     * suggestion bar above it. So the bottom fifth of the frame answers one question plainly: is
++     * there a keyboard across the screen that was just photographed.
++     */
++    private fun bottomBrightness(file: File): Int {
++        val bitmap = BitmapFactory.decodeFile(file.path) ?: return 0
++        var sum = 0L
++        var count = 0
++        var y = (bitmap.height * 82) / 100
++        while (y < bitmap.height) {
++            var x = 0
++            while (x < bitmap.width) {
++                val pixel = bitmap.getPixel(x, y)
++                sum += (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
++                count++
++                x += 7
++            }
++            y += 5
++        }
++        return if (count == 0) 0 else (sum / count).toInt()
++    }
++
+     /** A picture of where the app actually is, kept apart from the eight so it cannot be taken for one. */
+     private fun diagnostic(number: Int, slug: String) {
+         val dir = File(app.filesDir, "exports/failed").apply { mkdirs() }
+@@ -408,6 +454,15 @@ class DesignCaptureTest : AppUiTest() {
+         /** Any real screen has more than this; it is a floor against a black rectangle, not a verdict. */
+         const val ANY_PAINT = 8
+ 
++        /**
++         * A keyboard makes the bottom of the frame this bright, out of 255.
++         *
++         * Every screen in the walk is dark down there: the ground is #12110F, the sheets are darker
++         * still. A soft keyboard and its suggestion bar are near-white. Ninety sits well clear of
++         * both, so this is a yes-or-no about a keyboard rather than a taste in thresholds.
++         */
++        const val KEYBOARD_BRIGHT = 90
++
+         /** The composer's add button, by the name a screen reader gives it. */
+         const val ADD_BUTTON = "قائمة الإضافة"
+ 
