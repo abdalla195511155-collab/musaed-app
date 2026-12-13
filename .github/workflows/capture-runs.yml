@@ -370,32 +370,6 @@ jobs:
     - &id016
       name: Give the build the preview identity
       run: "set -euo pipefail\ncat > /tmp/preview-identity.patch <<'PATCHEOF'\ndiff --git a/app/build.gradle.kts b/app/build.gradle.kts\nindex f1cced7..819cd93 100644\n--- a/app/build.gradle.kts\n+++ b/app/build.gradle.kts\n@@ -11,7 +11,11 @@ android {\n     compileSdk = 35\n \n     defaultConfig {\n-        applicationId = \"dev.musaed.app\"\n+        // -Ppreview opts in to a separate package and launcher label. The default build keeps\n+        // its existing package, launcher label resource and version name.\n+        val preview = providers.gradleProperty(\"preview\").isPresent\n+        applicationId = if (preview) \"dev.musaed.app.preview\" else \"dev.musaed.app\"\n+        manifestPlaceholders[\"appLabel\"] = if (preview) \"مساعد معاينة\" else \"@string/app_name\"\n         minSdk = 26\n         targetSdk = 35\n         // Every CI build gets its own version, so the phone can say which build it is running.\n@@ -22,7 +26,7 @@ android {\n         // repository's runs reached 10257; this offset keeps every build from here above that and\n         // leaves room for a hundred thousand more.\n         versionCode = ciBuild?.let { 30_000 + it } ?: 30_000\n-        versionName = ciBuild?.let { \"1.49.$it\" } ?: \"1.49.0\"\n+        versionName = (ciBuild?.let { \"1.49.$it\" } ?: \"1.49.0\") + if (preview) \"-preview\" else \"\"\n         testInstrumentationRunner = \"androidx.test.runner.AndroidJUnitRunner\"\n         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.\n         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,\ndiff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml\nindex e95278b..7660588 100644\n--- a/app/src/main/AndroidManifest.xml\n+++ b/app/src/main/AndroidManifest.xml\n@@ -36,7 +36,7 @@\n         android:name=\".MusaedApp\"\n         android:allowBackup=\"false\"\n         android:icon=\"@mipmap/ic_launcher\"\n-        android:label=\"@string/app_name\"\n+        android:label=\"${appLabel}\"\n         android:networkSecurityConfig=\"@xml/network_security_config\"\n         android:supportsRtl=\"true\"\n         android:theme=\"@style/Theme.Musaed\">\n@@ -72,7 +72,7 @@\n         <activity\n             android:name=\".CrashActivity\"\n             android:exported=\"false\"\n-            android:label=\"@string/app_name\"\n+            android:label=\"${appLabel}\"\n             android:process=\":crash\" />\n     </application>\n </manifest>\nPATCHEOF\ngit apply /tmp/preview-identity.patch\ngrep -n 'dev.musaed.app.preview' app/build.gradle.kts\ngrep -n 'appLabel' app/src/main/AndroidManifest.xml\n"
-    - name: Name the add-on in the top bar the way the sheet does
-      run: 'set -euo pipefail
-
-        python3 - <<''PYEOF''
-
-        p = ''app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt''
-
-        s = open(p, encoding=''utf-8'').read()
-
-        old = ''                            component?.name ?: "\\u0627\\u0644\\u0625\\u0636\\u0627\\u0641\\u0629",''
-
-        assert s.count(old) == 1, ''the top bar title was not found exactly once''
-
-        new = ''                            component?.let { AddOnComponents.componentName(it.name, it.id) }\\n                                ?: "\\u0627\\u0644\\u0625\\u0636\\u0627\\u0641\\u0629",''
-
-        s = s.replace(old, new)
-
-        open(p, ''w'', encoding=''utf-8'').write(s)
-
-        print(''the top bar names the add-on the same way the sheet header does'')
-
-        PYEOF
-
-        git diff -- app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt || true
-
-        '
     - name: Full unit suite
       run: 'set -euo pipefail
 
