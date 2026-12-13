@@ -1,0 +1,106 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -257,6 +257,30 @@
+         "rounds or on time, so no more tools are available to you now. Say plainly that the app " +
+         "stopped before the work was finished, what was done, and what is left. Do not say the work " +
+         "is complete, and do not say it cannot be done."
++
++/**
++ * How many times a reply that ran out of output tokens is asked to carry on.
++ *
++ * Two, not one. 8,192 output tokens is roughly 400 to 600 lines of bare Python, and a real
++ * journal-entry script is 150 to 250 lines, so the artifact itself fits in a single reply with
++ * room to spare. A reply that runs out has spent its budget on something other than the artifact,
++ * usually re-deriving in prose what the files it already read had told it. One continuation
++ * covers a script that was cut mid-write; the second covers a derivation that was cut before the
++ * script was written. More than two would let a model that keeps talking keep spending the
++ * owner's money, so the cap is hard and the honest notice is the fallback when it is reached.
++ */
++const val MAX_CONTINUATIONS = 2
++
++/**
++ * What a cut reply is asked to do next. It has to be blunt about not repeating: the partial answer
++ * is in the history, so a model that starts again from the top doubles the length of the answer
++ * the user reads and gains nothing.
++ */
++const val CONTINUE_SENTENCE =
++    "Your last reply was cut off by the output limit, not by the user and not by the work. " +
++        "Continue from the exact point where it stopped. Do not repeat anything you already " +
++        "wrote, do not start again, and do not apologise. If a file still has to be written, " +
++        "write it now with one tool call instead of describing it."
+ 
+ const val DEFAULT_SYSTEM_PROMPT =
+     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
+diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+--- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
++++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+@@ -595,6 +595,9 @@
+                     // reached the model is asked once more with no tools offered, so it answers
+                     // with what it has and the run ends with a result instead of dying mid-step.
+                     var closing = false
++                    // How many times this turn has asked a cut reply to carry on. Bounded by
++                    // MAX_CONTINUATIONS, which says why two and not more.
++                    var continuations = 0
+                     while (true) {
+                         if (!closing) {
+                             val overBudget = clock() > turnDeadline
+@@ -608,9 +611,20 @@
+                         }
+                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
+                         var truncated: StreamEvent.Truncated? = null
++                        // A continuation has to see the half-finished answer, or it cannot
++                        // carry on from it: the round in progress is left out of the history on
++                        // purpose, so it is put back only for these rounds.
++                        val continuing = continuations > 0 && !closing
+                         val history = forWire(
+                             _messages.value.filter {
+                                 it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
++                            } + if (continuing) {
++                                listOfNotNull(
++                                    _messages.value.firstOrNull { it.id == assistantForRound }
++                                        ?.copy(streaming = false)
++                                )
++                            } else {
++                                emptyList()
+                             }
+                         )
+ 
+@@ -624,8 +638,11 @@
+                         }
+                         // A run the app stopped is told to say so, in the one round that has no
+                         // tools left to offer.
+-                        val roundPrompt =
+-                            if (closing) systemPrompt + "\n\n" + STOPPED_SENTENCE else systemPrompt
++                        val roundPrompt = when {
++                            closing -> systemPrompt + "\n\n" + STOPPED_SENTENCE
++                            continuing -> systemPrompt + "\n\n" + CONTINUE_SENTENCE
++                            else -> systemPrompt
++                        }
+                         client.stream(
+                             key,
+                             roundPrompt,
+@@ -654,9 +671,22 @@
+                             val notice = cut.toolName?.let { name ->
+                                 "الرد اتقطع في نص أمر «$name» لأن الموديل وصل لحد أقصى طول للمخرجات، فالأمر مااتنفذش. جرّب تاني أو قسّم الطلب."
+                             } ?: "الرد اتقطع لأن الموديل وصل لحد أقصى طول للمخرجات، فاللي فوق ناقص."
++                            // A reply that was cut before it asked for anything is asked to
++                            // carry on, up to the cap. A cut tool call is never continued: half
++                            // an argument is not an instruction, and running it would be worse
++                            // than saying so.
++                            if (toolUses.isEmpty() && !closing && continuations < MAX_CONTINUATIONS) {
++                                continuations++
++                                updateMessage(assistantForRound) { it.copy(streaming = true) }
++                                continue
++                            }
+                             if (toolUses.isEmpty() || closing) {
+                                 updateMessage(assistantForRound) { it.copy(streaming = false, error = notice) }
+-                                _status.value = ChatStatus.Failed(notice)
++                                // The message carries the notice as the permanent record. The
++                                // status goes back to Idle so the same sentence is not drawn a
++                                // second time under the bubble.
++                                _status.value = ChatStatus.Idle
++                                settle()
+                                 return
+                             }
+                             updateMessage(assistantForRound) { it.copy(error = notice) }

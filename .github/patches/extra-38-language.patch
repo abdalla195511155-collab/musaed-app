@@ -1,0 +1,28 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -284,7 +284,8 @@
+ 
+ const val DEFAULT_SYSTEM_PROMPT =
+     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
+-        "Be concise and practical. Use the user's language (Arabic or English). " +
++        "Be concise and practical. Answer in the language the user wrote in; if they wrote in " +
++        "Arabic, answer in Arabic. " +
+         "When a skill below applies, follow its instructions. " +
+         WRITE_ROWS_SENTENCE + " " + CURRENT_TOOL_SENTENCE + " " + FALLBACK_SENTENCE
+ 
+diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+--- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
++++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+@@ -1396,6 +1396,11 @@
+             parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
+             else SkillInPlay.missing(selectedSkill)
+         }
++        // The tail of the prompt carries the most weight, and the last thing the model read
++        // before this was English tool policy. One line in the user's own language, last.
++        parts += "## اللغة\n" +
++            "اكتب ردك بالعربية لو المستخدم كتب بالعربية. الأرقام وأكواد الحسابات وأسماء " +
++            "الأعمدة تفضل زي ما هي، والشرح والنصوص بالعربي."
+         return parts.joinToString("\n\n")
+     }
+ 

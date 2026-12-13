@@ -434,6 +434,7 @@ jobs:
     - name: Report the exact unit test count
       run: "set -euo pipefail\npython3 - <<'PYEOF'\nimport glob, xml.etree.ElementTree as ET\nfiles = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))\nif not files:\n    raise SystemExit('::error::no JUnit XML was written, so the count is unknown')\nt = f = e = k = 0\nfor p in files:\n    r = ET.parse(p).getroot()\n    t += int(r.get('tests', 0))\n    f += int(r.get('failures', 0))\n    e += int(r.get('errors', 0))\n    k += int(r.get('skipped', 0))\nprint('unit tests: %d tests in %d classes; %d failures, %d errors, %d skipped' % (t, len(files), f, e, k))\nif f or e:\n    raise SystemExit('::error::the unit suite reported failures')\nPYEOF\n"
   capture:
+    if: ${{ false }}
     needs: unit
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -1114,6 +1115,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: gh release view "design-capture-${{ github.run_id }}-${{ matrix.copy }}" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[] | .name + "  " + .url' || true
   preview:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
