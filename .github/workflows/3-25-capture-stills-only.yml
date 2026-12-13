@@ -3,6 +3,7 @@ name: capture-runs
   push:
     branches:
     - palette-run
+  workflow_dispatch:
 permissions:
   contents: write
   actions: read
