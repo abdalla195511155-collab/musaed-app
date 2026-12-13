@@ -52,6 +52,36 @@ jobs:
         \     assertNotNull(refusal)\n-        assertTrue(refusal!!.reason.contains(\"run.py\"))\n-        assertTrue(refusal.alternative.contains(\"MCP\"))\n-        assertTrue(plan.files.isEmpty())\n+        assertTrue(\"a bundle with a Python script is installed, not refused\", plan.installable)\n+        assertEquals(null, plan.refusal)\n+        assertTrue(\n+            \"the script itself is installed\",\n+            plan.files.any { it.path.endsWith(\"scripts/run.py\") }\n+        )\n+        assertTrue(\n+            \"the review says the Python can run and does not claim the rest can: ${plan.warnings}\",\n+            plan.warnings.any { it.contains(\"run_python\") }\n+        )\n     }\n\n     @Test\n@@ -234,7 +245,9 @@ class ClaudePluginInstallTest {\n\n         val bio = plan.pluginChoices.first { it.root == \"bio-research\" }\n         assertTrue(\"a plugin with scripts is shown, and marked\", bio.hasScripts)\n-        assertFalse(bio.installable)\n+        // Scripts are not a reason to refuse a bundle any more: it is installable, and the\n+        // review says which of its code can run on the phone (see scriptsLine).\n+        assertTrue(\"a plugin with scripts is still installable\", bio.installable)\n\n         // Never offer a skill folder inside a plugin as if it were a separate component.\n         assertTrue(plan.candidates.none { it.startsWith(\"finance/skills/\") })\ndiff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt\nindex 7c8c943..07ebac8 100644\n--- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt\n+++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt\n@@ -116,15 +116,21 @@ class ClaudePluginTest {\n     }\n\n     @Test\n-    fun `a plugin that ships scripts is refused, and the reason names one`() {\n+    fun `a plugin that ships scripts keeps them, and names them`() {\n         val withScript = tree() + TreeFile(\"finance/skills/audit-support/scripts/run.py\", 120, \"abc\")\n         val scan = ClaudePluginReader.scan(withScript, \"finance\", plugin(), connectors())\n         assertEquals(1, scan.codeFiles.size)\n         assertTrue(scan.codeFiles.first().endsWith(\"run.py\"))\n+        assertTrue(\n+            \"the script is part of the skill it sits in, not dropped\",\n+            scan.skills.first { it.folder.endsWith(\"audit-support\") }\n+                .resources.any { it.endsWith(\"scripts/run.py\") }\n+        )\n\n         val detection = ComponentClassifier.classify(withScript, \"finance\")\n         assertNotNull(detection)\n         assertEquals(ComponentKind.PLUGIN, detection.kind)\n+        assertTrue(\"a plugin with scripts is supported\", detection.supported)\n     }\n\n     @Test\ndiff --git a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt\nindex eaf8be8..d352b14 100644\n--- a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt\n+++ b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt\n@@ -69,13 +69,13 @@ class ComponentClassifierTest {\n     }\n\n     @Test\n-    fun `a skill that ships scripts is refused instead of installed half working`() {\n+    fun `a skill that ships scripts is supported, and the scripts are recorded`() {\n         val detection = ComponentClassifier.classify(\n             files(\"SKILL.md\", \"scripts/run.py\", \"references/rules.md\")\n         )\n         assertEquals(ComponentKind.SKILL, detection.kind)\n-        assertTrue(!detection.supported)\n-        assertTrue(detection.refusal!!.reason.contains(\"run.py\"))\n+        assertTrue(\"a skill with scripts is importable\", detection.supported)\n+        assertTrue(detection.reason.contains(\"شيفرة\"))\n         assertTrue(detection.codeFiles.contains(\"scripts/run.py\"))\n     }\n\ndiff --git a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt\nindex 20a4c56..3a0c7c3 100644\n--- a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt\n+++ b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt\n@@ -151,8 +151,9 @@ class ExtensionInstallerTest {\n         val plan = installer.analyse(\"acme/skills\")\n\n         assertFalse(plan.installable)\n-        // skills/alpha is importable, skills/beta ships a script and is not offered.\n-        assertEquals(listOf(\"skills/alpha\"), plan.candidates)\n+        // Both skill folders are importable: a skill that ships a script is supported now, and\n+        // the review says which of its files can run.\n+        assertEquals(listOf(\"skills/alpha\", \"skills/beta\"), plan.candidates)\n         assertNotNull(plan.refusal)\n         assertTrue(plan.refusal!!.reason.contains(\"skills/alpha\"))\n         assertTrue(plan.refusal!!.alternative.contains(\"/tree/main/skills/alpha\"))\nPATCHEOF\ngit apply --stat /tmp/src.patch | tail -12\ngit apply /tmp/src.patch\necho applied\n"
     - name: Apply the design patch
       run: "set -euo pipefail\nif [ ! -f .github/patches/1-design.patch ]; then\n  echo \"::error::the design patch is not in the tree\"\n  exit 1\nfi\ngit add -A\ngit status --short\ngit apply .github/patches/1-design.patch\necho design-patch-applied\n"
+    - name: Clear the keyboard before the approval lookup
+      run: 'set -euo pipefail
+
+        python3 - <<''PYEOF''
+
+        p = ''app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt''
+
+        s = open(p, encoding=''utf-8'').read()
+
+        marker = ''        val allow = device.wait(Until.findObject(By.text("السماح مرة")), 15_000)''
+
+        assert s.count(marker) == 1, ''the approval lookup was not found exactly once''
+
+        insert = ''        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }\n        settle()\n        runCatching { device.findObject(By.scrollable(true))?.scroll(androidx.test.uiautomator.Direction.DOWN, 1.0f) }\n        settle()\n''
+
+        s = s.replace(marker, insert + marker)
+
+        tail = ''        assertNotNull("The explicit approval button was not reachable", allow)''
+
+        assert s.count(tail) == 1, ''the approval assertion was not found exactly once''
+
+        s = s.replace(tail, ''        if (allow == null) captureEvidence("03-approval-missing-keyboard-closed")\n'' + tail)
+
+        open(p, ''w'', encoding=''utf-8'').write(s)
+
+        print(''the flow now clears the keyboard and scrolls before it looks for the approval button'')
+
+        PYEOF
+
+        '
     - name: Rename the one test whose name Kotlin rejects
       run: 'python3 - <<''PYEOF''
 
@@ -395,6 +425,18 @@ jobs:
 
         adb install -r -t "$TAPK" || { echo "INSTALL FAILED test"; exit 1; }
 
+        # Match the design frames: 1080x2460 at 420 dpi. The wm lines below show what the device really reports.
+
+        adb shell wm size 1080x2460 || true
+
+        adb shell wm density 420 || true
+
+        echo "display override applied"
+
+        adb shell wm size
+
+        adb shell wm density
+
         mkdir -p rec stills
 
         adb shell screenrecord --time-limit 165 --bit-rate 6000000 /sdcard/recon-1.mp4 &
@@ -448,6 +490,8 @@ jobs:
         echo "=== recording"; ls -la rec
 
         echo "=== stills"; ls -1 stills | head -60
+
+        ls -la stills > stills/manifest.txt 2>/dev/null || true
 
         echo "instrument exit: $INSTR"
 
