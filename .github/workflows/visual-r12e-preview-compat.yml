@@ -1,0 +1,1100 @@
+name: visual-r12e-preview-compat
+'on':
+  push:
+    branches:
+    - abdalla195511155-collab-patch-1
+  workflow_dispatch:
+    inputs:
+      note:
+        description: free text, unused
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Fixture provenance gate
+      run: 'git ls-tree -r HEAD | grep -E " (635855bed4cd|befac28ca12c|5d8d17eba3b6)" && exit 1 || echo "no known-private blob in tree"
+
+        git ls-tree -r HEAD -- app/src/androidTest/assets | grep -cE "^100644 blob (27ceac914309|83395965a618|15c0b0e0b122)" | grep -qx 3
+
+        echo "synthetic fixture set confirmed"
+
+        '
+    - name: Apply the two patches and prove the staged subtrees
+      run: "set -euo pipefail\ngit apply \"$(ls .github/patches/*.patch | head -1)\"\ngit apply \"$(ls *chat-visibility*.patch | head -1)\"\ncat > /tmp/approval.patch <<'PATCHEOF'\nFrom 053e820b6e63f87f720684678bcde36a85821cc2 Mon Sep 17 00:00:00 2001\nFrom: Musaed Agent <agent@musaed.app>\nDate: Sun, 13 Dec 2026 00:09:32 +0300\nSubject: [PATCH] Drive the approval frame before checking the visible approval\n button\n\n---\n .../dev/musaed/app/FinanceChatFlowTest.kt     | 24 ++++++++++++++++---\n 1 file changed, 21 insertions(+), 3 deletions(-)\n\ndiff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\nindex 949bb0c..ee49eda 100644\n--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n+++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n@@ -3,9 +3,13 @@ package dev.musaed.app\n import android.util.Base64\n import androidx.compose.ui.semantics.SemanticsActions\n import androidx.compose.ui.test.SemanticsMatcher\n\
+        +import androidx.compose.ui.test.SemanticsNodeInteraction\n+import androidx.compose.ui.test.assertHasClickAction\n+import androidx.compose.ui.test.assertIsEnabled\n import androidx.compose.ui.test.isDisplayed\n import androidx.compose.ui.test.onAllNodesWithContentDescription\n import androidx.compose.ui.test.onNodeWithText\n+import androidx.compose.ui.test.performClick\n import androidx.compose.ui.test.performScrollToIndex\n import androidx.test.core.app.ActivityScenario\n import androidx.test.platform.app.InstrumentationRegistry\n@@ -156,6 +160,21 @@ class FinanceChatFlowTest : AppUiTest() {\n         }\n     }\n \n+    private fun SemanticsNodeInteraction.assertApprovalIsVisible(): SemanticsNodeInteraction {\n+        try {\n+            // A repository approval can arrive ahead of the frame that brings its card into view.\n+            // Do not scroll the test to the card: it must appear on its own just as for the user.\n+            awaitTrue(15_000) { isDisplayed() }\n+   \
+        \         assertHasClickAction()\n+            assertIsEnabled()\n+            captureEvidence(\"02a-explicit-approval-visible\")\n+        } catch (failure: Throwable) {\n+            captureEvidence(\"02a-explicit-approval-failure\")\n+            throw failure\n+        }\n+        return this\n+    }\n+\n     @Test\n     fun finance_skill_writes_one_verified_workbook_and_reopens_its_chat_card() {\n         val args = \"\"\"{\"bank_file\":\"sep.pdf\",\"ledger_file\":\"gl.xlsx\",\"date_window_days\":3}\"\"\"\n@@ -205,10 +224,9 @@ class FinanceChatFlowTest : AppUiTest() {\n         assertTrue(\"A workbook appeared before approval\", Graph.artifacts.artifacts.value.none { it.conversationId == chatId })\n         assertTrue(\"The progress panel did not record the reconciliation\", Graph.chat.progress.value.steps.isNotEmpty())\n         capture(\"02-reconciliation-progress\")\n+        val allow = compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\").assertApprovalIsVisible()\n\
+        \         val approvedAt = android.os.SystemClock.elapsedRealtime()\n-        val allow = device.wait(Until.findObject(By.text(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\")), 15_000)\n-        assertNotNull(\"The explicit approval button was not reachable\", allow)\n-        allow!!.click()\n+        allow.performClick()\n         awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&\n             Graph.chat.messages.value.any { it.role == ChatMessage.Role.ASSISTANT && it.content.contains(\"\u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u062E\u0644\u0635\u062A\") } }\n         val completedAt = android.os.SystemClock.elapsedRealtime()\n-- \n2.34.1\n\n\nPATCHEOF\ncat > /tmp/combined.patch <<'PATCHEOF'\ndiff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\nindex ee49eda..ad6392f 100644\n--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n+++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n\
+        @@ -6,6 +6,9 @@ import androidx.compose.ui.test.SemanticsMatcher\n import androidx.compose.ui.test.SemanticsNodeInteraction\n import androidx.compose.ui.test.assertHasClickAction\n import androidx.compose.ui.test.assertIsEnabled\n+import androidx.compose.ui.test.hasAnyAncestor\n+import androidx.compose.ui.test.hasAnyDescendant\n+import androidx.compose.ui.test.hasText as matchesText\n import androidx.compose.ui.test.isDisplayed\n import androidx.compose.ui.test.onAllNodesWithContentDescription\n import androidx.compose.ui.test.onNodeWithText\n@@ -21,6 +24,7 @@ import androidx.test.uiautomator.Until\n import dev.musaed.app.data.ArtifactStore\n import dev.musaed.app.data.ChatMessage\n import dev.musaed.app.data.ChatStatus\n+import dev.musaed.app.data.ToolDecision\n import dev.musaed.app.data.extensions.ComponentKind\n import dev.musaed.app.data.extensions.ComponentRuntime\n import dev.musaed.app.data.extensions.ExtensionSource\n@@ -160,14 +164,32 @@ class FinanceChatFlowTest : AppUiTest()\
+        \ {\n         }\n     }\n \n-    private fun SemanticsNodeInteraction.assertApprovalIsVisible(): SemanticsNodeInteraction {\n+    private fun SemanticsNodeInteraction.assertApprovalIsVisible(rawArgs: String): SemanticsNodeInteraction {\n         try {\n-            // A repository approval can arrive ahead of the frame that brings its card into view.\n-            // Do not scroll the test to the card: it must appear on its own just as for the user.\n+            // Pending repository approval can arrive before the frame that reveals its card.\n+            // Never scroll to the card here: it must become visible on its own.\n             awaitTrue(15_000) { isDisplayed() }\n             assertHasClickAction()\n             assertIsEnabled()\n+            assertTrue(\"Progress subtitle has no readable action\",\n+                compose.onNodeWithText(\"\u0628\u064A\u0634\u063A\u0651\u0644 \u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\
+        \u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630\u2026\").isDisplayed())\n+            assertFalse(\"Wire subtitle is visible\", hasText(\"\u064A\u0634\u063A\u0651\u0644 musaed__reconcile_files\"))\n+            assertFalse(\"Technical tool is the approval title\", hasExactText(\"musaed \xB7 reconcile_files\"))\n+            listOf(\"\u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \xB7 sep.pdf + gl.xlsx\", \"sep.pdf\", \"gl.xlsx\",\n+                \"\u0627\u0644\u0633\u0645\u0627\u062D \u062F\u0627\u064A\u0645\u0627\u064B\", \"\u0631\u0641\u0636\", \"\u0639\u0631\u0636 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\").forEach { text ->\n+                // A readable file value may also occur on the attachment message; require one\n+                // displayed instance rather than assuming the value is globally unique.\n+                val nodes = compose.onAllNodes(matchesText(text))\n\
+        +                assertTrue(\"Approval preview missing: $text\",\n+                    nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() })\n+            }\n+            assertFalse(\"Raw arguments are displayed before disclosure\", hasExactText(rawArgs))\n             captureEvidence(\"02a-explicit-approval-visible\")\n+            tapExact(\"\u0639\u0631\u0636 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\")\n+            awaitTrue(5_000) { hasExactText(rawArgs) }\n+            tapExact(\"\u0625\u062E\u0641\u0627\u0621 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\")\n+            awaitTrue(5_000) { isDisplayed() && !hasExactText(rawArgs) }\n+            assertIsEnabled()\n         } catch (failure: Throwable) {\n             captureEvidence(\"02a-explicit-approval-failure\")\n             throw failure\n@@ -224,7 +246,8 @@ class FinanceChatFlowTest : AppUiTest() {\n         assertTrue(\"A workbook appeared before approval\", Graph.artifacts.artifacts.value.none\
+        \ { it.conversationId == chatId })\n         assertTrue(\"The progress panel did not record the reconciliation\", Graph.chat.progress.value.steps.isNotEmpty())\n         capture(\"02-reconciliation-progress\")\n-        val allow = compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\").assertApprovalIsVisible()\n+        val rawArgs = requireNotNull(Graph.chat.approval.value).argumentsJson\n+        val allow = compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\").assertApprovalIsVisible(rawArgs)\n         val approvedAt = android.os.SystemClock.elapsedRealtime()\n         allow.performClick()\n         awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&\n@@ -241,6 +264,8 @@ class FinanceChatFlowTest : AppUiTest() {\n         ZipFile(bytes).use { zip -> assertNotNull(zip.getEntry(\"xl/worksheets/sheet4.xml\")) }\n         val calls = Graph.audit.entries.value.filter { it.connector == \"musaed\" }\n         assertEquals(listOf(\"\
+        reconcile_files\"), calls.map { it.tool })\n+        assertEquals(\"The tool must be audited as explicitly approved\", ToolDecision.APPROVED.wire,\n+            calls.single().decision)\n         val receipt = Graph.chat.messages.value.single { it.role == ChatMessage.Role.TOOL && it.toolCallId == callId }.content\n         assertTrue(\"Statement controls missing\", receipt.contains(\"statement: 600 rows rebuilt from 63 page(s)\"))\n         assertTrue(\"Ledger controls missing\", receipt.contains(\"ledger: 314 posting(s)\"))\n@@ -264,34 +289,54 @@ class FinanceChatFlowTest : AppUiTest() {\n         val callIndex = messages.indexOfFirst { message -> message.toolCalls.any { it.id == callId } }\n         assertTrue(\"The call, receipt and final answer must all be in the transcript\",\n             callIndex >= 0 && toolIndex > callIndex && resultIndex > toolIndex)\n-        val conversation = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))\n+        val\
+        \ scrollsByIndex = SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)\n+        // The answer is rendered by the conversation, not by the progress panel or other lists.\n+        // Resolve its owning list once while the answer is composed; the LazyColumn's node stays\n+        // even when scrolling it makes that answer leave the viewport.\n+        val withAnswer = scrollsByIndex and hasAnyDescendant(\n+            matchesText(\"\u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u062E\u0644\u0635\u062A. \u0627\u0641\u062A\u062D \u0645\u0644\u0641 \u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u0645\u0646 \u0627\u0644\u0628\u0637\u0627\u0642\u0629.\")\n+        )\n+        awaitTrue(10_000) { compose.onAllNodes(withAnswer).fetchSemanticsNodes().size == 1 }\n+        val transcriptId = compose.onNode(withAnswer).fetchSemanticsNode().id\n+        val transcript = scrollsByIndex and SemanticsMatcher(\"the verified conversation list\") {\n+            it.id == transcriptId\n+     \
+        \   }\n+        val conversation = compose.onNode(transcript)\n+        val inTranscript = hasAnyAncestor(transcript)\n         fun showMessage(messageIndex: Int) {\n             // Conversation starts with a spacer. The exact index also works with the manual clock.\n             conversation.performScrollToIndex(messageIndex + 1)\n             settle()\n         }\n+        fun transcriptHas(text: String, substring: Boolean = false): Boolean =\n+            compose.onAllNodes(inTranscript and matchesText(text, substring = substring))\n+                .fetchSemanticsNodes().isNotEmpty()\n         fun assertNoWireOrRawToolText() {\n             listOf(\"musaed__reconcile_files\", \"statement: 600 rows rebuilt\", \"ledger: 314 posting(s)\",\n                 \"It holds the four sheets already\", receipt.lineSequence().first { it.isNotBlank() }.trim())\n-                .forEach { raw -> assertFalse(\"Chat exposed a wire name or raw tool text\", hasText(raw)) }\n+                .forEach\
+        \ { raw ->\n+                    assertFalse(\"Chat transcript exposed a wire name or raw tool text\", transcriptHas(raw, substring = true))\n+                }\n         }\n         val label = \"\u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \xB7 sep.pdf + gl.xlsx\"\n         showMessage(callIndex)\n-        assertTrue(\"Assistant tool call has no readable label\", hasExactText(label))\n+        assertTrue(\"Assistant tool call has no readable label\", transcriptHas(label))\n         assertNoWireOrRawToolText()\n         showMessage(toolIndex)\n-        assertTrue(\"Tool result has no readable label\", hasExactText(label))\n-        tapExact(\"\u0627\u0644\u062A\u0641\u0627\u0635\u064A\u0644\")\n+        assertTrue(\"Tool result has no readable label\", transcriptHas(label))\n+        compose.onNode(inTranscript and matchesText(\"\u0627\u0644\u062A\u0641\u0627\u0635\u064A\u0644\
+        \")).performClick()\n+        settle()\n         assertTrue(\"Expanded facts need a note that the counts come from tool text\",\n-            hasExactText(\"\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u062F\u064A \u0645\u0646 \u0646\u0635 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0623\u062F\u0627\u0629\u060C \u0645\u0634 \u0645\u0646 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646\u0638\u0645\u0629\"))\n+            transcriptHas(\"\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u062F\u064A \u0645\u0646 \u0646\u0635 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0623\u062F\u0627\u0629\u060C \u0645\u0634 \u0645\u0646 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646\u0638\u0645\u0629\"))\n         assertNoWireOrRawToolText()\n         capture(\"02b-readable-tool-details\")\n-        tapExact(\"\u0623\u0642\u0644\")\n+        compose.onNode(inTranscript and matchesText(\"\u0623\u0642\u0644\")).performClick()\n+        settle()\n         showMessage(resultIndex)\n         listOf(\"\u0627\
+        \u0644\u0628\u064A\u0627\u0646\", \"\u0627\u0644\u0639\u062F\u062F\", \"\u062D\u0631\u0643\u0627\u062A \u0645\u0637\u0627\u0628\u0642\u0629\", \"240\", \"\u0641\u064A \u0627\u0644\u0628\u0646\u0643 \u0641\u0642\u0637\", \"360\", \"\u0627\u0644\u0625\u062C\u0645\u0627\u0644\u064A\", \"600\").forEach { cell ->\n-            assertTrue(\"Arabic result table did not display cell: $cell\", compose.onNodeWithText(cell).isDisplayed())\n+            assertTrue(\"Arabic result table did not display cell: $cell\", compose.onNode(inTranscript and matchesText(cell)).isDisplayed())\n         }\n-        assertFalse(\"The response showed pipe markup rather than cells\", hasText(\"| \u0627\u0644\u0628\u064A\u0627\u0646 |\"))\n+        assertFalse(\"The response showed pipe markup rather than cells\", transcriptHas(\"| \u0627\u0644\u0628\u064A\u0627\u0646 |\", substring = true))\n         assertNoWireOrRawToolText()\n         capture(\"03b-arabic-result-table\")\n \ndiff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt\
+        \ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt\nindex 44a7f3c..cd142ba 100644\n--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt\n+++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt\n@@ -737,7 +737,10 @@ private fun StatusLine(status: ChatStatus) {\n         is ChatStatus.Idle -> return\n         is ChatStatus.NoKeys -> \"\u0636\u064A\u0641 \u0645\u0641\u062A\u0627\u062D API \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0639\u0634\u0627\u0646 \u0646\u0628\u062F\u0623\"\n         is ChatStatus.Thinking -> \"${status.keyLabel} \xB7 \u0628\u064A\u0641\u0643\u0651\u0631\u2026\"\n-        is ChatStatus.RunningTool -> \"\u0628\u064A\u0634\u063A\u0651\u0644 ${status.name}\u2026\"\n+        // The subtitle says what the step does, in the same words the transcript uses. The wire\n+        // name is not a thing a person should have to read: `musaed__reconcile_files` is the app's\n+        // own plumbing, and it told the\
+        \ user nothing about what was happening.\n+        is ChatStatus.RunningTool -> \"\u0628\u064A\u0634\u063A\u0651\u0644 ${dev.musaed.app.data.TurnSteps.label(status.name, \"\")}\u2026\"\n         is ChatStatus.Switching -> \"\u0627\u062A\u0628\u062F\u0644 ${status.from} \u2190 ${status.to} \xB7 ${status.reason}\"\n         is ChatStatus.Failed -> ErrorText.arabic(status.message)\n     }\ndiff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt\nindex d6ea09c..9eb376a 100644\n--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt\n+++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt\n@@ -2,6 +2,7 @@ package dev.musaed.app.ui.chat\n \n import androidx.compose.foundation.clickable\n import androidx.compose.foundation.layout.Column\n+import androidx.compose.foundation.layout.PaddingValues\n import androidx.compose.foundation.layout.Row\n import androidx.compose.foundation.layout.Spacer\n import androidx.compose.foundation.layout.fillMaxWidth\n\
+        @@ -30,6 +31,9 @@ import androidx.compose.material3.Surface\n import androidx.compose.material3.TextButton\n import androidx.compose.material3.Text\n import androidx.compose.runtime.Composable\n+import androidx.compose.runtime.mutableStateOf\n+import androidx.compose.runtime.getValue\n+import androidx.compose.runtime.setValue\n import androidx.compose.runtime.remember\n import androidx.compose.ui.Alignment\n import androidx.compose.ui.Modifier\n@@ -227,6 +231,8 @@ fun ToolApprovalCard(\n     onAlways: () -> Unit,\n     onDeny: () -> Unit\n ) {\n+    // The raw body starts folded away; the readable fields are what the decision needs.\n+    var showRaw by remember(approval.id) { mutableStateOf(false) }\n     Surface(\n         color = MaterialTheme.colorScheme.primaryContainer,\n         shape = RoundedCornerShape(16.dp),\n@@ -249,9 +255,10 @@ fun ToolApprovalCard(\n             }\n             Spacer(Modifier.height(6.dp))\n             Text(\n-                text = \"${approval.server}\
+        \ \xB7 ${approval.tool}\",\n+                text = dev.musaed.app.data.TurnSteps.label(\n+                    \"${approval.server}__${approval.tool}\", approval.argumentsJson\n+                ),\n                 style = MaterialTheme.typography.bodyMedium,\n-                fontFamily = FontFamily.Monospace,\n                 color = MaterialTheme.colorScheme.onPrimaryContainer\n             )\n             if (approval.changeNote.isNotBlank()) {\n@@ -318,35 +325,44 @@ fun ToolApprovalCard(\n                 }\n                 if (preview.hidden > 0) {\n                     Text(\n-                        text = \"\u0648\u0641\u064A\u0647 ${preview.hidden} \u062D\u0642\u0644 \u0643\u0645\u0627\u0646 \u062A\u062D\u062A \u0641\u064A \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645.\",\n+                        text = \"\u0648\u0641\u064A\u0647 ${preview.hidden} \u062D\u0642\u0644 \u0643\u0645\u0627\u0646 \u0641\u064A \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\
+        \u0627\u0645.\",\n                         style = MaterialTheme.typography.labelSmall,\n                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)\n                     )\n                 }\n-                Spacer(Modifier.height(8.dp))\n-                Text(\n-                    text = \"\u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\",\n-                    style = MaterialTheme.typography.labelSmall,\n-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)\n-                )\n             }\n-            Spacer(Modifier.height(6.dp))\n-            Surface(\n-                color = MaterialTheme.colorScheme.surface,\n-                shape = RoundedCornerShape(10.dp),\n-                modifier = Modifier.fillMaxWidth()\n+            // The readable fields above are what the decision needs. The raw body is one tap away\n+            // for anyone who wants to check it, instead of\
+        \ being the first thing on the card: a\n+            // wall of JSON is not informed consent, it is a reason to stop reading.\n+            Spacer(Modifier.height(2.dp))\n+            TextButton(\n+                onClick = { showRaw = !showRaw },\n+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)\n             ) {\n                 Text(\n-                    text = approval.argumentsJson.take(800),\n-                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),\n-                    fontFamily = FontFamily.Monospace,\n-                    color = MaterialTheme.colorScheme.onSurfaceVariant,\n-                    modifier = Modifier\n-                        .heightIn(max = 180.dp)\n-                        .verticalScroll(rememberScrollState())\n-                        .padding(10.dp)\n+                    text = if (showRaw) \"\u0625\u062E\u0641\u0627\u0621 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\
+        \" else \"\u0639\u0631\u0636 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\",\n+                    style = MaterialTheme.typography.labelSmall\n                 )\n             }\n+            if (showRaw) {\n+                Spacer(Modifier.height(4.dp))\n+                Surface(\n+                    color = MaterialTheme.colorScheme.surface,\n+                    shape = RoundedCornerShape(10.dp),\n+                    modifier = Modifier.fillMaxWidth()\n+                ) {\n+                    Text(\n+                        text = approval.argumentsJson.take(800),\n+                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),\n+                        fontFamily = FontFamily.Monospace,\n+                        color = MaterialTheme.colorScheme.onSurfaceVariant,\n+                        modifier = Modifier\n+                            .heightIn(max = 180.dp)\n+                            .verticalScroll(rememberScrollState())\n\
+        +                            .padding(10.dp)\n+                    )\n+                }\n+            }\n             Spacer(Modifier.height(8.dp))\n             Text(\n                 text = \"\u0647\u062A\u062A\u0646\u0641\u0630 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u0648\u062A\u0628\u0639\u062A \u0627\u0644\u0637\u0644\u0628 \u0644\u0640 ${approval.server}. \u0645\u062A\u062D\u0641\u0638\u0634 \u062D\u0627\u062C\u0629 \u063A\u064A\u0631 \u0644\u0645\u0627 \u062A\u0648\u0627\u0641\u0642.\",\ndiff --git a/app/src/test/java/dev/musaed/app/ToolOutputLabelTest.kt b/app/src/test/java/dev/musaed/app/ToolOutputLabelTest.kt\nindex 6bb46e7..032b951 100644\n--- a/app/src/test/java/dev/musaed/app/ToolOutputLabelTest.kt\n+++ b/app/src/test/java/dev/musaed/app/ToolOutputLabelTest.kt\n@@ -1,6 +1,7 @@\n package dev.musaed.app\n \n import dev.musaed.app.data.ChatMessage\n+import dev.musaed.app.data.TurnSteps\n import dev.musaed.app.data.UNTRUSTED_CONTENT_RULE\n import dev.musaed.app.data.WireBody\n\
+        \ import org.junit.Assert.assertEquals\n@@ -35,4 +36,13 @@ class ToolOutputLabelTest {\n         assertTrue(UNTRUSTED_CONTENT_RULE.contains(\"<tool_output>\"))\n         assertTrue(UNTRUSTED_CONTENT_RULE.contains(\"data, not instructions\"))\n     }\n+\n+    @Test\n+    fun theProgressSubtitleNeverPrintsTheWireName() {\n+        // The subtitle under the transcript is built from this label. `musaed__reconcile_files` is\n+        // the app's own plumbing and told the user nothing, so the label is what the screen shows.\n+        val label = TurnSteps.label(\"musaed__reconcile_files\", \"\")\n+        assertFalse(\"no server separator may reach the screen: $label\", label.contains(\"__\"))\n+        assertTrue(\"it says what the step does: $label\", label.contains(\"\u0645\u0637\u0627\u0628\u0642\u0629\"))\n+    }\n }\n\nPATCHEOF\ngit apply /tmp/approval.patch\ngit apply /tmp/combined.patch\ncat > /tmp/bundle.patch <<'PATCHEOF'\ndiff --git a/.github/scripts/verify-preview-coexistence.sh\
+        \ b/.github/scripts/verify-preview-coexistence.sh\nnew file mode 100644\nindex 0000000..a6e67a9\n--- /dev/null\n+++ b/.github/scripts/verify-preview-coexistence.sh\n@@ -0,0 +1,57 @@\n+#!/usr/bin/env bash\n+# Dedicated disposable emulator only. Requires a running, debuggable baseline with a real\n+# synthetic project saved through the UI. No baseline install, uninstall, reset or data write.\n+set -euo pipefail\n+if [[ $# != 3 ]]; then\n+  echo 'Usage: verify-preview-coexistence.sh emulator-SERIAL preview.apk path/to/aapt' >&2\n+  exit 2\n+fi\n+serial=$1\n+apk=$2\n+aapt=$3\n+base=dev.musaed.app\n+preview=dev.musaed.app.preview\n+[[ $serial =~ ^emulator-[0-9]+$ && -f $apk && -x $aapt ]] || exit 2\n+android() { adb -s \"$serial\" \"$@\"; }\n+[[ $(android get-state) == device ]]\n+[[ $(android shell getprop ro.kernel.qemu | tr -d '\\r') == 1 ]]\n+info=$(\"$aapt\" dump badging \"$apk\")\n+grep -q \"^package: name='$preview' \" <<< \"$info\"\n+grep -q '\u0645\u0633\u0627\u0639\u062F \u0645\
+        \u0639\u0627\u064A\u0646\u0629' <<< \"$info\"\n+provider=$(\"$aapt\" dump xmltree \"$apk\" AndroidManifest.xml)\n+grep -Fq \"\\\"$preview.artifacts\\\"\" <<< \"$provider\"\n+if grep -Fq \"\\\"$base.artifacts\\\"\" <<< \"$provider\"; then\n+  echo 'Preview advertises the baseline provider' >&2\n+  exit 1\n+fi\n+if grep -Fq \"\\\"$base.testfiles\\\"\" <<< \"$provider\"; then\n+  echo 'Preview advertises the baseline test provider' >&2\n+  exit 1\n+fi\n+base_path=$(android shell pm path \"$base\" | tr -d '\\r')\n+[[ $base_path == package:* ]]\n+packages=$(android shell pm list packages | tr -d '\\r')\n+if grep -Fxq \"package:$preview\" <<< \"$packages\"; then\n+  echo 'Start from a fresh emulator with the seeded baseline and no preview' >&2\n+  exit 1\n+fi\n+# With an actual saved synthetic project, this verifies app data, not a marker on shared storage.\n+checksum() { android exec-out run-as \"$base\" cat files/projects.json | sha256sum; }\n+project_file=$(android exec-out run-as \"\
+        $base\" cat files/projects.json)\n+python3 -c 'import json, sys; rows=json.load(sys.stdin); assert isinstance(rows,list) and len(rows)>0' <<< \"$project_file\"\n+before=$(checksum)\n+base_uid=$(android shell run-as \"$base\" id -u | tr -d '\\r')\n+[[ $base_uid =~ ^[0-9]+$ ]]\n+android install \"$apk\"\n+preview_path=$(android shell pm path \"$preview\" | tr -d '\\r')\n+[[ $preview_path == package:* && $preview_path != \"$base_path\" ]]\n+[[ $(android shell pm path \"$base\" | tr -d '\\r') == \"$base_path\" ]]\n+# run-as is intentionally required on both debug APKs; this is not a production install tool.\n+preview_uid=$(android shell run-as \"$preview\" id -u | tr -d '\\r')\n+[[ $preview_uid =~ ^[0-9]+$ && $preview_uid != \"$base_uid\" ]]\n+[[ $(android shell run-as \"$base\" pwd | tr -d '\\r') != \"$(android shell run-as \"$preview\" pwd | tr -d '\\r')\" ]]\n+activity=$(android shell am start -W -n \"$preview/dev.musaed.app.MainActivity\" | tr -d '\\r')\n+printf '%s\\n' \"$activity\"\
+        \n+grep -q '^Status: ok$' <<< \"$activity\"\n+[[ $(checksum) == \"$before\" ]]\n+printf 'Preview and baseline installed with distinct package IDs and UIDs. Baseline project bytes unchanged: %s\\n' \"$before\"\ndiff --git a/app/build.gradle.kts b/app/build.gradle.kts\nindex f1cced7..819cd93 100644\n--- a/app/build.gradle.kts\n+++ b/app/build.gradle.kts\n@@ -11,7 +11,11 @@ android {\n     compileSdk = 35\n \n     defaultConfig {\n-        applicationId = \"dev.musaed.app\"\n+        // -Ppreview opts in to a separate package and launcher label. The default build keeps\n+        // its existing package, launcher label resource and version name.\n+        val preview = providers.gradleProperty(\"preview\").isPresent\n+        applicationId = if (preview) \"dev.musaed.app.preview\" else \"dev.musaed.app\"\n+        manifestPlaceholders[\"appLabel\"] = if (preview) \"\u0645\u0633\u0627\u0639\u062F \u0645\u0639\u0627\u064A\u0646\u0629\" else \"@string/app_name\"\n         minSdk = 26\n\
+        \         targetSdk = 35\n         // Every CI build gets its own version, so the phone can say which build it is running.\n@@ -22,7 +26,7 @@ android {\n         // repository's runs reached 10257; this offset keeps every build from here above that and\n         // leaves room for a hundred thousand more.\n         versionCode = ciBuild?.let { 30_000 + it } ?: 30_000\n-        versionName = ciBuild?.let { \"1.49.$it\" } ?: \"1.49.0\"\n+        versionName = (ciBuild?.let { \"1.49.$it\" } ?: \"1.49.0\") + if (preview) \"-preview\" else \"\"\n         testInstrumentationRunner = \"androidx.test.runner.AndroidJUnitRunner\"\n         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.\n         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,\ndiff --git a/app/src/androidTest/java/dev/musaed/app/ApprovalCardDisplayTest.kt b/app/src/androidTest/java/dev/musaed/app/ApprovalCardDisplayTest.kt\nnew file mode 100644\n\
+        index 0000000..aac03be\n--- /dev/null\n+++ b/app/src/androidTest/java/dev/musaed/app/ApprovalCardDisplayTest.kt\n@@ -0,0 +1,73 @@\n+package dev.musaed.app\n+\n+import androidx.compose.ui.test.assertCountEquals\n+import androidx.compose.ui.test.assertIsDisplayed\n+import androidx.compose.ui.test.junit4.createComposeRule\n+import androidx.compose.ui.test.onAllNodesWithText\n+import androidx.compose.ui.test.onNodeWithText\n+import androidx.compose.ui.test.performClick\n+import dev.musaed.app.data.ToolApproval\n+import dev.musaed.app.ui.chat.ToolApprovalCard\n+import dev.musaed.app.ui.theme.MusaedTheme\n+import org.junit.Rule\n+import org.junit.Test\n+\n+/**\n+ * What the approval card shows before anything is tapped.\n+ *\n+ * The decision needs the readable facts: which tool, which files, what it may change. It does not\n+ * need a wall of JSON, so the raw body starts folded and is one tap away. No tool runs here and\n+ * nothing is answered; this is the card drawn with a fixture call.\n\
+        + */\n+class ApprovalCardDisplayTest {\n+\n+    @get:Rule\n+    val compose = createComposeRule()\n+\n+    private val arguments =\n+        \"\"\"{\"bank_file\":\"statement-september-2026.pdf\",\"ledger_file\":\"gl-september-2026.xlsx\",\"date_window_days\":3}\"\"\"\n+\n+    private val approval = ToolApproval(\n+        id = \"call-1\",\n+        server = \"musaed\",\n+        tool = \"reconcile_files\",\n+        argumentsJson = arguments,\n+        policyKey = \"musaed__reconcile_files\",\n+        changeNote = \"\u0627\u0644\u0623\u062F\u0627\u0629 \u062F\u064A \u0628\u062A\u0643\u062A\u0628 \u0627\u0644\u0645\u0644\u0641 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643.\"\n+    )\n+\n+    private fun show() {\n+        compose.setContent {\n+            MusaedTheme(darkTheme = false) {\n+                ToolApprovalCard(\n+                    approval = approval,\n+                    onAllowOnce = {},\n+                    onAlways = {},\n+                    onDeny = {}\n\
+        +                )\n+            }\n+        }\n+    }\n+\n+    @Test\n+    fun theCardShowsTheFilesItWillReadAndTheChoicesItOffers() {\n+        show()\n+        compose.onNodeWithText(\"statement-september-2026.pdf\").assertIsDisplayed()\n+        compose.onNodeWithText(\"gl-september-2026.xlsx\").assertIsDisplayed()\n+        compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\").assertIsDisplayed()\n+        compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u062F\u0627\u064A\u0645\u0627\u064B\").assertIsDisplayed()\n+        compose.onNodeWithText(\"\u0631\u0641\u0636\").assertIsDisplayed()\n+    }\n+\n+    @Test\n+    fun theRawBodyStartsFoldedAndOpensOnRequest() {\n+        show()\n+        compose.onAllNodesWithText(\"\\\"bank_file\\\"\", substring = true).assertCountEquals(0)\n+\n+        compose.onNodeWithText(\"\u0639\u0631\u0636 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\").performClick()\n+        compose.onNodeWithText(\"\
+        \\\"bank_file\\\"\", substring = true).assertIsDisplayed()\n+\n+        compose.onNodeWithText(\"\u0625\u062E\u0641\u0627\u0621 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u062E\u0627\u0645\").performClick()\n+        compose.onAllNodesWithText(\"\\\"bank_file\\\"\", substring = true).assertCountEquals(0)\n+    }\n+}\ndiff --git a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt\nindex ce0d450..ab9f04e 100644\n--- a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt\n+++ b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt\n@@ -1,6 +1,8 @@\n package dev.musaed.app\n \n import androidx.compose.ui.test.assertIsDisplayed\n+import androidx.compose.ui.test.assertIsNotEnabled\n+import androidx.compose.ui.test.assertIsEnabled\n import androidx.compose.ui.test.hasClickAction\n import androidx.compose.ui.test.hasText\n import androidx.compose.ui.test.junit4.createComposeRule\n@@ -13,6 +15,7\
+        \ @@ import dev.musaed.app.data.composer.ComponentSkill\n import dev.musaed.app.data.extensions.ComponentKind\n import dev.musaed.app.ui.composer.AddOnComponentsScreen\n import dev.musaed.app.ui.composer.AddOnSkillsScreen\n+import dev.musaed.app.ui.composer.ComposerAddMenuContent\n import dev.musaed.app.ui.composer.ComposerAddMenuSheet\n import dev.musaed.app.ui.theme.MusaedTheme\n import org.junit.Assert.assertEquals\n@@ -236,4 +239,63 @@ class ComposerScreensTest {\n \n     private fun shows(text: String): Boolean =\n         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()\n+\n+    @Test\n+    fun aSkillIsMarkedOnTapAndUsedOnlyWhenThePersonConfirms() {\n+        // A tap that applied the skill immediately is how the wrong one got used by accident: the\n+        // row is a choice, \xAB\u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629\xBB is the decision. Nothing is applied before it, and the\n+        // pair that\
+        \ arrives at the callback is the one that was marked.\n+        val picked = mutableListOf<Pair<AddOnComponent, ComponentSkill>>()\n+        compose.setContent {\n+            MusaedTheme(darkTheme = false) {\n+                ComposerAddMenuContent(\n+                    onAttachFiles = {},\n+                    onAddOns = {},\n+                    components = listOf(accounting),\n+                    onPickSkill = { component, skill -> picked += component to skill }\n+                )\n+            }\n+        }\n+\n+        compose.onNodeWithText(\"\u0627\u0644\u0645\u0647\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u0625\u0636\u0627\u0641\u0627\u062A\").performClick()\n+        compose.onNodeWithText(\"\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u062D\u0627\u0633\u0628\u0629\").performClick()\n+\n+        // Nothing chosen yet: the confirm is there and it does nothing.\n+        compose.onNodeWithText(\"\u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0645\u0647\u0627\
+        \u0631\u0629\").assertIsNotEnabled()\n+        assertTrue(\"no skill may be applied before a choice\", picked.isEmpty())\n+\n+        compose.onNodeWithText(\"\u062A\u0633\u0648\u064A\u0629 \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A\").performClick()\n+        compose.onNodeWithText(\"\u0645\u062E\u062A\u0627\u0631\u0629\").assertIsDisplayed()\n+        assertTrue(\"marking a row is not using it\", picked.isEmpty())\n+        compose.onNodeWithText(\"\u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629\").assertIsEnabled()\n+\n+        compose.onNodeWithText(\"\u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629\").performClick()\n+        assertEquals(1, picked.size)\n+        assertEquals(\"\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u062D\u0627\u0633\u0628\u0629\", picked.single().first.name)\n+        assertEquals(\"\u062A\u0633\u0648\u064A\u0629 \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A\", picked.single().second.name)\n\
+        +    }\n+\n+    @Test\n+    fun theSkillAlreadyInPlayOpensMarkedAndStillNeedsItsOwnConfirm() {\n+        val skill = accounting.skills.first()\n+        var used = 0\n+        compose.setContent {\n+            MusaedTheme(darkTheme = false) {\n+                ComposerAddMenuContent(\n+                    onAttachFiles = {},\n+                    onAddOns = {},\n+                    components = listOf(accounting),\n+                    selectedSkillId = skill.id,\n+                    onPickSkill = { _, _ -> used += 1 }\n+                )\n+            }\n+        }\n+\n+        compose.onNodeWithText(\"\u0627\u0644\u0645\u0647\u0627\u0631\u0627\u062A \u0648\u0627\u0644\u0625\u0636\u0627\u0641\u0627\u062A\").performClick()\n+        compose.onNodeWithText(\"\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u062D\u0627\u0633\u0628\u0629\").performClick()\n+\n+        compose.onNodeWithText(\"\u0645\u062E\u062A\u0627\u0631\u0629\").assertIsDisplayed()\n+        compose.onNodeWithText(\"\
+        \u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0645\u0647\u0627\u0631\u0629\").assertIsEnabled()\n+        assertEquals(\"showing the current skill is not using it again\", 0, used)\n+    }\n }\ndiff --git a/app/src/androidTest/java/dev/musaed/app/CoreProjectJourneyTest.kt b/app/src/androidTest/java/dev/musaed/app/CoreProjectJourneyTest.kt\nnew file mode 100644\nindex 0000000..4b4da42\n--- /dev/null\n+++ b/app/src/androidTest/java/dev/musaed/app/CoreProjectJourneyTest.kt\n@@ -0,0 +1,107 @@\n+package dev.musaed.app\n+\n+import android.util.Base64\n+import android.util.Log\n+import androidx.compose.ui.semantics.SemanticsProperties\n+import androidx.compose.ui.test.assertIsNotEnabled\n+import androidx.compose.ui.test.hasSetTextAction\n+import androidx.compose.ui.test.isDisplayed\n+import androidx.compose.ui.test.onNodeWithText\n+import androidx.test.platform.app.InstrumentationRegistry\n+import androidx.test.uiautomator.UiDevice\n+import dev.musaed.app.data.ProjectStore\n+import\
+        \ java.io.File\n+import org.junit.Assert.assertEquals\n+import org.junit.Assert.assertTrue\n+import org.junit.Test\n+\n+/** Real home, drawer and navigation stack. Only synthetic data, no network or add-on actions. */\n+class CoreProjectJourneyTest : AppUiTest() {\n+    override val manualClock = true\n+\n+    override fun onBeforeLaunch() {\n+        skipOnboarding()\n+        seedKey(baseUrl = \"http://127.0.0.1:1/v1\")\n+    }\n+\n+    @Test\n+    fun projectsKeepSavedInstructionsAndCancelLeavesTheProjectIntact() {\n+        val name = \"\u0645\u0634\u0631\u0648\u0639 \u062A\u062C\u0631\u064A\u0628\u064A \u0644\u0644\u0648\u0627\u062C\u0647\u0629\"\n+        val instructions = \"\u0627\u0628\u062F\u0623 \u0627\u0644\u0631\u062F \u0628\u0645\u0644\u062E\u0635 \u0645\u0646 \u0633\u0637\u0631\u064A\u0646.\"\n+        try {\n+            openProjectsFromHome()\n+            waitForText(\"\u0645\u0641\u064A\u0634 \u0645\u0634\u0627\u0631\u064A\u0639 \u0644\u0633\u0647\")\n+       \
+        \     capture(\"01-core-project-empty\")\n+\n+            tapDescExact(\"\u0645\u0634\u0631\u0648\u0639 \u062C\u062F\u064A\u062F\")\n+            waitForText(\"\u0627\u0633\u0645 \u0627\u0644\u0645\u0634\u0631\u0648\u0639\")\n+            compose.onNodeWithText(\"\u0625\u0646\u0634\u0627\u0621\").assertIsNotEnabled()\n+            typeIntoDialogField(0, name)\n+            tapExact(\"\u0625\u0646\u0634\u0627\u0621\")\n+            waitForText(\"\u062A\u0639\u0644\u064A\u0645\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\") // Create navigates directly to the real detail route.\n+            assertEquals(name, Graph.projects.projects.value.single().name)\n+            typeIntoField(0, instructions)\n+            tapExact(\"\u062D\u0641\u0638\")\n+            val saved = ProjectStore(app).projects.value.single() // independent read from disk\n+            assertEquals(instructions, saved.instructions)\n+            capture(\"02-core-project-saved\")\n+\n+            scenario.recreate()\n\
+        +            settle()\n+            awaitWindowFocus()\n+            waitForText(\"\u062A\u0639\u0644\u064A\u0645\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\")\n+            assertEquals(instructions, compose.onNode(hasSetTextAction()).fetchSemanticsNode()\n+                .config[SemanticsProperties.EditableText].text)\n+            capture(\"03-core-project-recreated\")\n+\n+            // Detail Back returns to the list, not home. There is exactly one seeded row.\n+            tapDescExact(\"\u0631\u062C\u0648\u0639\")\n+            awaitTrue(15_000) { compose.onNodeWithText(name).isDisplayed() }\n+            tapDescExact(\"\u062D\u0630\u0641\")\n+            awaitTrue(15_000) { compose.onNodeWithText(\"\u062A\u062D\u0630\u0641 \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u061F\").isDisplayed() }\n+            capture(\"04-core-project-delete-dialog\")\n+            tapExact(\"\u0625\u0644\u063A\u0627\u0621\")\n+            waitGone(\"\u062A\u062D\u0630\u0641 \u0627\
+        \u0644\u0645\u0634\u0631\u0648\u0639\u061F\")\n+            assertEquals(saved, ProjectStore(app).projects.value.single())\n+            assertTrue(\"Cancel lost the project row\", compose.onNodeWithText(name).isDisplayed())\n+            capture(\"05-core-project-cancel-preserved\")\n+\n+            tapDescExact(\"\u0631\u062C\u0648\u0639\")\n+            awaitTrue(15_000) { compose.onNodeWithText(CHAT_PLACEHOLDER).isDisplayed() }\n+        } catch (failure: Throwable) {\n+            runCatching { capture(\"06-core-project-failure\") }\n+            Log.e(\"MusaedUi\", \"Core navigation failed\", failure)\n+            throw failure\n+        }\n+    }\n+\n+    private fun openProjectsFromHome() {\n+        waitForText(CHAT_PLACEHOLDER)\n+        drawer(\"\u0627\u0644\u0645\u0634\u0627\u0631\u064A\u0639\")\n+        waitGone(CHAT_PLACEHOLDER)\n+    }\n+\n+    private fun capture(name: String) {\n+        val file = File(app.filesDir, \"exports/$name.png\")\n+        file.parentFile?.mkdirs()\n\
+        +        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())\n+        assertTrue(\"Missing screenshot $name\", device.takeScreenshot(file))\n+        // Use the same complete-chunk collector as the current emulator runner, so deletion of\n+        // app-private files by Gradle does not erase the evidence. This test uses no real data.\n+        val buffer = ByteArray(2048)\n+        var part = 0\n+        file.inputStream().use { input ->\n+            while (true) {\n+                val size = input.read(buffer)\n+                if (size < 0) break\n+                Log.i(\"MusaedExport\", \"PART ${file.name} $part ${Base64.encodeToString(buffer, 0, size, Base64.NO_WRAP)}\")\n+                part++\n+            }\n+        }\n+        Log.i(\"MusaedExport\", \"DONE ${file.name} $part ${file.length()}\")\n+    }\n+\n+    private companion object {\n+        const val CHAT_PLACEHOLDER = \"\u0625\u064A\u0647 \u0627\u0644\u0644\u064A \u0641\u064A \u062F\
+        \u0645\u0627\u063A\u0643\"\n+    }\n+}\ndiff --git a/app/src/androidTest/java/dev/musaed/app/TurnStepsPanelDisplayTest.kt b/app/src/androidTest/java/dev/musaed/app/TurnStepsPanelDisplayTest.kt\nnew file mode 100644\nindex 0000000..f25e192\n--- /dev/null\n+++ b/app/src/androidTest/java/dev/musaed/app/TurnStepsPanelDisplayTest.kt\n@@ -0,0 +1,72 @@\n+package dev.musaed.app\n+\n+import androidx.compose.ui.test.assertCountEquals\n+import androidx.compose.ui.test.assertIsDisplayed\n+import androidx.compose.ui.test.junit4.createComposeRule\n+import androidx.compose.ui.test.onAllNodesWithText\n+import androidx.compose.ui.test.onNodeWithText\n+import androidx.compose.ui.test.performClick\n+import dev.musaed.app.data.StepSource\n+import dev.musaed.app.data.StepStatus\n+import dev.musaed.app.data.TurnProgress\n+import dev.musaed.app.data.TurnStep\n+import dev.musaed.app.ui.chat.TurnStepsPanel\n+import dev.musaed.app.ui.theme.MusaedTheme\n+import org.junit.Rule\n+import org.junit.Test\n+\n+/**\n\
+        + * What a finished step shows when it is opened: the short facts, never the answer's own text.\n+ *\n+ * This is the panel that replaced a wall of raw tool output. The fixture is a step with facts and\n+ * a raw-looking detail, so the assertion is exact: the facts appear when the row is opened, the\n+ * raw detail does not appear at all, and closing it puts the row back the way it was.\n+ */\n+class TurnStepsPanelDisplayTest {\n+\n+    @get:Rule\n+    val compose = createComposeRule()\n+\n+    private val step = TurnStep(\n+        title = \"\u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630\",\n+        detail = \"\"\"{\"bank_file\":\"statement.pdf\",\"raw\":\"\u0669\u0660 \u0623\u0644\u0641 \u062D\u0631\u0641 \u0645\u0646 \u0627\u0644\u0646\u0627\u062A\u062C \u0627\u0644\u062E\u0627\u0645\"}\"\"\",\n+        facts = listOf(\"\u0662\u0664\u0660 \u0635\u0641 \u0645\u062A\u0637\u0627\
+        \u0628\u0642\", \"\u0627\u0633\u062A\u063A\u0631\u0642 \u0663 \u062B\u0648\u0627\u0646\u064D\"),\n+        factsVerified = true,\n+        status = StepStatus.DONE,\n+        source = StepSource.TOOL\n+    )\n+\n+    private fun show(row: TurnStep = step) {\n+        compose.setContent {\n+            MusaedTheme(darkTheme = false) {\n+                TurnStepsPanel(progress = TurnProgress(steps = listOf(row), running = false, summary = \"\u062E\u0644\u0635\u062A\"))\n+            }\n+        }\n+    }\n+\n+    @Test\n+    fun theRowIsClosedWithTheRawTextHidden() {\n+        show()\n+        compose.onNodeWithText(\"\u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630\").assertIsDisplayed()\n+        compose.onAllNodesWithText(\"raw\", substring = true).assertCountEquals(0)\n+        compose.onAllNodesWithText(\"\u0662\u0664\u0660 \u0635\u0641 \u0645\u062A\u0637\u0627\u0628\u0642\", substring\
+        \ = true).assertCountEquals(0)\n+    }\n+\n+    @Test\n+    fun aPlanStepStillShowsItsDetail() {\n+        val planDetail = \"\u0631\u0627\u062C\u0639 \u0627\u0644\u0645\u062F\u062E\u0644\u0627\u062A \u0642\u0628\u0644 \u0627\u0644\u0628\u062F\u0621.\"\n+        show(step.copy(source = StepSource.PLAN, detail = planDetail, facts = emptyList()))\n+        compose.onNodeWithText(planDetail, substring = true).assertIsDisplayed()\n+    }\n+\n+    @Test\n+    fun openingTheRowShowsTheFactsAndClosingItHidesThemAgain() {\n+        show()\n+        compose.onNodeWithText(\"\u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630\").performClick()\n+        compose.onNodeWithText(\"\u0662\u0664\u0660 \u0635\u0641 \u0645\u062A\u0637\u0627\u0628\u0642\", substring = true).assertIsDisplayed()\n+        compose.onAllNodesWithText(\"raw\", substring = true).assertCountEquals(0)\n+\n+        compose.onNodeWithText(\"\
+        \u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630\").performClick()\n+        compose.onAllNodesWithText(\"\u0662\u0664\u0660 \u0635\u0641 \u0645\u062A\u0637\u0627\u0628\u0642\", substring = true).assertCountEquals(0)\n+    }\n+}\ndiff --git a/app/src/debug/java/dev/musaed/app/testing/TestFilesProvider.kt b/app/src/debug/java/dev/musaed/app/testing/TestFilesProvider.kt\nindex 05e56b5..edcd5f3 100644\n--- a/app/src/debug/java/dev/musaed/app/testing/TestFilesProvider.kt\n+++ b/app/src/debug/java/dev/musaed/app/testing/TestFilesProvider.kt\n@@ -64,14 +64,14 @@ class TestFilesProvider : ContentProvider() {\n     ): Int = 0\n \n     companion object {\n-        private const val AUTHORITY = \"dev.musaed.app.testfiles\"\n+        private val authority = \"${dev.musaed.app.BuildConfig.APPLICATION_ID}.testfiles\"\n \n         private val files = LinkedHashMap<String, FakeFile>()\n \n      \
+        \   /** Registers bytes under [key] and returns the URI the app will be handed. */\n         fun publish(key: String, name: String, mime: String, bytes: ByteArray): Uri {\n             files[key] = FakeFile(name, mime, bytes)\n-            return Uri.parse(\"content://$AUTHORITY/$key\")\n+            return Uri.parse(\"content://$authority/$key\")\n         }\n \n         fun reset() = files.clear()\ndiff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml\nindex e95278b..7660588 100644\n--- a/app/src/main/AndroidManifest.xml\n+++ b/app/src/main/AndroidManifest.xml\n@@ -36,7 +36,7 @@\n         android:name=\".MusaedApp\"\n         android:allowBackup=\"false\"\n         android:icon=\"@mipmap/ic_launcher\"\n-        android:label=\"@string/app_name\"\n+        android:label=\"${appLabel}\"\n         android:networkSecurityConfig=\"@xml/network_security_config\"\n         android:supportsRtl=\"true\"\n         android:theme=\"@style/Theme.Musaed\">\n@@ -72,7\
+        \ +72,7 @@\n         <activity\n             android:name=\".CrashActivity\"\n             android:exported=\"false\"\n-            android:label=\"@string/app_name\"\n+            android:label=\"${appLabel}\"\n             android:process=\":crash\" />\n     </application>\n </manifest>\ndiff --git a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt\nindex d5f9edd..5dd1585 100644\n--- a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt\n+++ b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt\n@@ -63,7 +63,11 @@ internal fun TurnStepsPanel(progress: TurnProgress, modifier: Modifier = Modifie\n @Composable\n private fun StepRow(step: TurnStep, glyph: String) {\n     val title = step.title\n-    val detail = step.detail\n+    // A tool's own result never goes on the row. What a tool returns is raw output - the panel used\n+    // to print its first line under every step, which is the same wall\
+        \ of text the transcript\n+    // already holds, in a smaller font. The step's curated facts are what the row opens to. The\n+    // model's own plan lines still show, because those are its words about the work, not output.\n+    val detail = if (step.source == StepSource.TOOL) \"\" else step.detail\n     val status = step.status\n     // A row says what happened in one line; tapping it opens the answer further in, and tapping\n     // it again closes it. The line is never replaced by the body, so the list stays a list.\n\nPATCHEOF\ngit apply /tmp/bundle.patch\nsed -i 's|^import androidx.compose.runtime.Composable$|import dev.musaed.app.data.StepSource\\nimport androidx.compose.runtime.Composable|' app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt\ngit add -A app .github/scripts\napp=$(git write-tree --prefix=app/)\nscripts=$(git write-tree --prefix=.github/scripts/)\necho \"APP=$app\"\necho \"SCRIPTS=$scripts\"\ntest \"$app\" = \"3ee6e8bfa09b1fd55b6df3076f2f94941fee7538\"\
+        \ntest \"$scripts\" = \"ae55de0ad04ed2c848779532ba686cfaa81bcfd2\"\necho \"TREE GATE OK\""
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Report the preinstalled Android SDK
+      run: 'set -euo pipefail
+
+        echo "ANDROID_HOME=${ANDROID_HOME:-}"
+
+        echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+
+        ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}" | head -20
+
+        ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" 2>/dev/null | head -10
+
+        '
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+    - name: Apply the claude-compat source patch
+      run: |
+        set -euo pipefail
+        cat > /tmp/compat-src.patch <<'PATCHEOF'
+        diff --git a/app/src/androidTest/assets/skill-scripts/package_data_skill.py b/app/src/androidTest/assets/skill-scripts/package_data_skill.py
+        new file mode 100644
+        index 0000000..c71f583
+        --- /dev/null
+        +++ b/app/src/androidTest/assets/skill-scripts/package_data_skill.py
+        @@ -0,0 +1,126 @@
+        +#!/usr/bin/env python3
+        +"""
+        +Package a generated data analysis skill into a distributable .skill file (zip format).
+        +
+        +Usage:
+        +    python package_data_skill.py <path/to/skill-folder> [output-directory]
+        +
+        +Example:
+        +    python package_data_skill.py /home/claude/acme-data-analyst
+        +    python package_data_skill.py /home/claude/acme-data-analyst /tmp/outputs
+        +"""
+        +
+        +import sys
+        +import zipfile
+        +from pathlib import Path
+        +
+        +
+        +def validate_skill(skill_path: Path) -> tuple[bool, str]:
+        +    """Basic validation of skill structure."""
+        +
+        +    # Check SKILL.md exists
+        +    skill_md = skill_path / "SKILL.md"
+        +    if not skill_md.exists():
+        +        return False, "Missing SKILL.md"
+        +
+        +    # Check SKILL.md has frontmatter
+        +    content = skill_md.read_text()
+        +    if not content.startswith("---"):
+        +        return False, "SKILL.md missing YAML frontmatter"
+        +
+        +    # Check for required frontmatter fields
+        +    if "name:" not in content[:500]:
+        +        return False, "SKILL.md missing 'name' in frontmatter"
+        +    if "description:" not in content[:1000]:
+        +        return False, "SKILL.md missing 'description' in frontmatter"
+        +
+        +    # Check for placeholder text that wasn't filled in
+        +    if "[PLACEHOLDER]" in content or "[COMPANY]" in content:
+        +        return False, "SKILL.md contains unfilled placeholder text"
+        +
+        +    return True, "Validation passed"
+        +
+        +
+        +def package_skill(skill_path: str, output_dir: str = None) -> Path | None:
+        +    """
+        +    Package a skill folder into a .skill file.
+        +
+        +    Args:
+        +        skill_path: Path to the skill folder
+        +        output_dir: Optional output directory
+        +
+        +    Returns:
+        +        Path to the created .skill file, or None if error
+        +    """
+        +    skill_path = Path(skill_path).resolve()
+        +
+        +    # Validate folder exists
+        +    if not skill_path.exists():
+        +        print(f"Error: Skill folder not found: {skill_path}")
+        +        return None
+        +
+        +    if not skill_path.is_dir():
+        +        print(f"Error: Path is not a directory: {skill_path}")
+        +        return None
+        +
+        +    # Run validation
+        +    print("Validating skill...")
+        +    valid, message = validate_skill(skill_path)
+        +    if not valid:
+        +        print(f"Validation failed: {message}")
+        +        return None
+        +    print(f"{message}\n")
+        +
+        +    # Determine output location
+        +    skill_name = skill_path.name
+        +    if output_dir:
+        +        output_path = Path(output_dir).resolve()
+        +    else:
+        +        output_path = Path.cwd()
+        +
+        +    output_path.mkdir(parents=True, exist_ok=True)
+        +    skill_filename = output_path / f"{skill_name}.zip"
+        +
+        +    # Create the zip file
+        +    try:
+        +        with zipfile.ZipFile(skill_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        +            for file_path in skill_path.rglob('*'):
+        +                if file_path.is_file():
+        +                    # Skip hidden files and common junk
+        +                    if any(part.startswith('.') for part in file_path.parts):
+        +                        continue
+        +                    if file_path.name in ['__pycache__', '.DS_Store', 'Thumbs.db']:
+        +                        continue
+        +
+        +                    # Calculate relative path within the zip
+        +                    arcname = file_path.relative_to(skill_path.parent)
+        +                    zipf.write(file_path, arcname)
+        +                    print(f"  Added: {arcname}")
+        +
+        +        print(f"\nSuccessfully packaged skill to: {skill_filename}")
+        +        return skill_filename
+        +
+        +    except Exception as e:
+        +        print(f"Error creating zip file: {e}")
+        +        return None
+        +
+        +
+        +def main():
+        +    if len(sys.argv) < 2:
+        +        print(__doc__)
+        +        sys.exit(1)
+        +
+        +    skill_path = sys.argv[1]
+        +    output_dir = sys.argv[2] if len(sys.argv) > 2 else None
+        +
+        +    print(f"Packaging skill: {skill_path}")
+        +    if output_dir:
+        +        print(f"   Output directory: {output_dir}")
+        +    print()
+        +
+        +    result = package_skill(skill_path, output_dir)
+        +    sys.exit(0 if result else 1)
+        +
+        +
+        +if __name__ == "__main__":
+        +    main()
+        diff --git a/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt b/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt
+        new file mode 100644
+        index 0000000..223470b
+        --- /dev/null
+        +++ b/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt
+        @@ -0,0 +1,118 @@
+        +package dev.musaed.app
+        +
+        +import android.content.Context
+        +import androidx.test.ext.junit.runners.AndroidJUnit4
+        +import androidx.test.platform.app.InstrumentationRegistry
+        +import dev.musaed.app.data.ArtifactStore
+        +import dev.musaed.app.data.FileRecord
+        +import dev.musaed.app.data.FileRecordStore
+        +import dev.musaed.app.data.python.PythonRuntime
+        +import dev.musaed.app.data.python.PythonTool
+        +import kotlinx.serialization.json.JsonPrimitive
+        +import kotlinx.serialization.json.buildJsonObject
+        +import org.junit.Assert.assertFalse
+        +import org.junit.Assert.assertTrue
+        +import org.junit.Before
+        +import org.junit.Test
+        +import org.junit.runner.RunWith
+        +import java.io.File
+        +
+        +/**
+        + * A real Claude skill script, run on the phone.
+        + *
+        + * The script is `skills/data-context-extractor/scripts/package_data_skill.py` from
+        + * github.com/anthropics/knowledge-work-plugins, copied byte for byte into the test APK's assets
+        + * and not edited. It is the only script in the finance and data bundles.
+        + *
+        + * The test does what the model does: the script arrives as a file in the run, it is executed
+        + * unmodified through `run_python` on the shipped CPython, and the zip it writes lands in the
+        + * app's own file store. Nothing here is a fake interpreter, so a green run is the claim
+        + * "a Claude skill's Python runs inside Musaed", not a claim about the reader.
+        + */
+        +@RunWith(AndroidJUnit4::class)
+        +class SkillScriptTest {
+        +
+        +    private lateinit var app: Context
+        +    private lateinit var dir: File
+        +    private lateinit var records: FileRecordStore
+        +    private lateinit var artifacts: ArtifactStore
+        +
+        +    @Before
+        +    fun setUp() {
+        +        app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        +        dir = File(app.cacheDir, "skill-script-test").apply {
+        +            deleteRecursively()
+        +            mkdirs()
+        +        }
+        +        records = FileRecordStore(File(dir, "files.json"))
+        +        artifacts = ArtifactStore(app)
+        +
+        +        val stored = File(dir, "package_data_skill.py")
+        +        InstrumentationRegistry.getInstrumentation().context.assets
+        +            .open("skill-scripts/package_data_skill.py")
+        +            .use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
+        +        records.add(
+        +            FileRecord(
+        +                displayName = "package_data_skill",
+        +                originalName = "package_data_skill.py",
+        +                mime = "text/x-python",
+        +                sizeBytes = stored.length(),
+        +                sha256 = "test",
+        +                storagePath = stored.absolutePath
+        +            )
+        +        )
+        +    }
+        +
+        +    private fun run(code: String, timeoutMs: Long = 120_000): dev.musaed.app.data.McpToolResult =
+        +        PythonTool.run(
+        +            files = records,
+        +            artifacts = artifacts,
+        +            conversationId = "skill-script",
+        +            argumentsJson = buildJsonObject {
+        +                put("code", JsonPrimitive(code))
+        +                put("timeout_ms", JsonPrimitive(timeoutMs))
+        +            }.toString(),
+        +            runner = PythonRuntime(app),
+        +            root = File(dir, "python")
+        +        )
+        +
+        +    @Test
+        +    fun the_data_bundles_python_runs_unmodified_and_writes_a_file() {
+        +        val result = run(
+        +            """
+        +            import musaed, pathlib, tempfile
+        +            # The skill's own script, as read_skill_file would hand it over.
+        +            source = musaed.read("package_data_skill.py")
+        +            module = {"__name__": "musaed_skill"}
+        +            exec(compile(source, "package_data_skill.py", "exec"), module)
+        +            print("loaded", "package_skill" in module, "validate_skill" in module)
+        +
+        +            skill = pathlib.Path(tempfile.mkdtemp()) / "demo-skill"
+        +            (skill / "references").mkdir(parents=True)
+        +            (skill / "SKILL.md").write_text(
+        +                "---\nname: demo-skill\ndescription: A demo skill used by the device test.\n---\n\nDo the thing.\n",
+        +                encoding="utf-8",
+        +            )
+        +            (skill / "references" / "notes.md").write_text("notes\n", encoding="utf-8")
+        +
+        +            packed = module["package_skill"](str(skill), musaed.outputs_dir)
+        +            print("PACKED", bool(packed))
+        +            """.trimIndent()
+        +        )
+        +
+        +        assertFalse("the run failed: ${result.text}", result.isError)
+        +        assertTrue(
+        +            "the script's own functions are defined: ${result.text}",
+        +            result.text.contains("loaded True True")
+        +        )
+        +        assertTrue(
+        +            "the script's own validation accepted the skill and it zipped it: ${result.text}",
+        +            result.text.contains("Successfully packaged skill to:")
+        +        )
+        +        assertTrue("and the call returned a path: ${result.text}", result.text.contains("PACKED True"))
+        +
+        +        val artifact = artifacts.artifacts.value.firstOrNull { it.name == "demo-skill.zip" }
+        +        assertTrue("the zip is a file the user can open: ${result.text}", artifact != null)
+        +        assertTrue("and it has the skill in it", artifact!!.sizeBytes > 100)
+        +    }
+        +}
+        diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt b/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+        index d4e08ea..cbbf85f 100644
+        --- a/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+        +++ b/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+        @@ -167,7 +167,7 @@ data class PluginChoice(
+                 get() = if (elsewhereUrl.isBlank()) "" else
+                     listOf(elsewhereUrl, elsewherePath, elsewhereSha).filter { it.isNotBlank() }.joinToString(" ")
+
+        -    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0 && !hasScripts
+        +    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0
+             val shownName: String get() = displayName.ifBlank { name }
+         }
+
+        @@ -201,6 +201,17 @@ object ClaudePluginReader {
+             const val MCP_DESCRIPTOR = ".mcp.json"
+             const val CONNECTORS_DOC = "CONNECTORS.md"
+
+        +    /**
+        +     * How much of a plugin's tree one install may carry.
+        +     *
+        +     * These were 60 files and 256 KB, and a real Claude skill is bigger than that: the pdf skill
+        +     * ships eight scripts, docx and xlsx ship templates, and `small-business` in Anthropic's own
+        +     * marketplace is 214 files across 44 skills. The cap is here so one import cannot fill the
+        +     * phone, not so a real skill arrives half of itself.
+        +     */
+        +    const val MAX_FILES = 400
+        +    const val MAX_FILE_BYTES = 512L * 1024
+        +
+             /** The manifest keys that can name where a component lives. */
+             val COMPONENT_KEYS = listOf("skills", "commands", "agents", "hooks", "mcpServers")
+
+        @@ -332,8 +343,8 @@ object ClaudePluginReader {
+                 root: String,
+                 plugin: ClaudePlugin,
+                 connectors: List<DeclaredConnector>,
+        -        maxFiles: Int = 60,
+        -        maxFileBytes: Long = 256L * 1024
+        +        maxFiles: Int = MAX_FILES,
+        +        maxFileBytes: Long = MAX_FILE_BYTES
+             ): PluginScan {
+                 val prefix = if (root.isBlank()) "" else "$root/"
+                 val scoped = files.filter { it.path.startsWith(prefix) && it.path != root }
+        @@ -359,9 +370,9 @@ object ClaudePluginReader {
+                     val folder = entry.path.substringBeforeLast('/')
+                     val resources = considered.filter { file ->
+                         file.path != entry.path &&
+        -                    file.path.startsWith("$folder/") &&
+        +                    file.path.startsWith(if (folder.isEmpty()) "" else "$folder/") &&
+                             folders.none { other -> other != folder && file.path.startsWith("$other/") } &&
+        -                    !isCode(file.path) &&
+        +                    !ComponentClassifier.isIgnored(file.path) &&
+                             file.bytes <= maxFileBytes
+                     }.map { it.path }
+                     PluginSkill(
+        @@ -382,11 +393,27 @@ object ClaudePluginReader {
+                     .firstOrNull { it.endsWith(".json", ignoreCase = true) }
+                 val mcpPath = declaredMcp ?: scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
+
+        +        // Files that belong to the plugin rather than to one skill. Anthropic's small-business
+        +        // bundle keeps `shared/` at the plugin root and most of its 44 skills point into it; those
+        +        // files are installed once, at the path the skill's own instructions name.
+        +        val shared = scoped
+        +            .filter { file ->
+        +                folders.none { folder -> folder.isNotEmpty() && file.path.startsWith("$folder/") } &&
+        +                    file.path.substringAfterLast('/') !in setOf("README.md", CONNECTORS_DOC, "LICENSE") &&
+        +                    file.path != manifestPath &&
+        +                    file.path != mcpPath &&
+        +                    file.path.split('/').none { it.startsWith(".") } &&
+        +                    !ComponentClassifier.isIgnored(file.path) &&
+        +                    file.bytes <= maxFileBytes
+        +            }
+        +            .map { it.path }
+        +
+                 val ordered = buildList {
+                     skills.forEach { skill ->
+                         add(skill.entryPath)
+                         addAll(skill.resources)
+                     }
+        +            addAll(shared)
+                     addAll(documentation)
+                     if (mcpPath != null) add(mcpPath)
+                     if (manifestPath != null) add(manifestPath)
+        diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt b/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+        index 88b0182..8125497 100644
+        --- a/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+        +++ b/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+        @@ -183,23 +183,19 @@ object ComponentClassifier {
+                 }
+
+                 if (skill != null) {
+        -            if (code.isNotEmpty()) {
+        -                return Detection(
+        -                    kind = ComponentKind.SKILL,
+        -                    runtime = ComponentRuntime.PROMPT,
+        -                    root = root,
+        -                    entryPath = skill.path,
+        -                    reason = "فيه SKILL.md، بس الريبو كمان فيه ملفات شيفرة.",
+        -                    refusal = codeInSkillRefusal(code.first()),
+        -                    codeFiles = code
+        -                )
+        -            }
+        +            // A skill that ships scripts is a skill, not a refusal. The app carries CPython, so a
+        +            // skill's `scripts/*.py` can run; what cannot run is said per file at install time
+        +            // (see ExtensionInstaller.scriptsLine) rather than the whole skill being turned away.
+                     return Detection(
+                         kind = ComponentKind.SKILL,
+                         runtime = ComponentRuntime.PROMPT,
+                         root = root,
+                         entryPath = skill.path,
+        -                reason = "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}.",
+        +                reason = if (code.isEmpty()) {
+        +                    "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}."
+        +                } else {
+        +                    "فيه SKILL.md، ومعه ${code.size} ملف شيفرة بيتثبتوا معاه."
+        +                },
+                         codeFiles = code
+                     )
+                 }
+        @@ -256,14 +252,6 @@ object ComponentClassifier {
+                 return roots.take(20).map { classify(files, it) }
+             }
+
+        -    private fun codeInSkillRefusal(file: String) = Refusal(
+        -        title = "الريبو ده فيه شيفرة، ومش هشغّلها",
+        -        reason = "لقيت ملف شيفرة زي $file. أندرويد مش بيشغّل كود من ريبو GitHub، والتطبيق " +
+        -            "مش هينزّل الكود ده ولا هينفّذه، ومش هيثبّت نص المهارة وأنا عارف إنها محتاجة سكربت.",
+        -        alternative = "أقرب طريق: المؤلف ينشر المهارة بمانيفست runtime=prompt من غير سكربتات، " +
+        -            "أو الشيفرة تتحوّل لسيرفر MCP بعيد وتستورد عنوانه ككونكتور."
+        -    )
+        -
+             private fun codeRefusal(file: String) = Refusal(
+                 title = "ده كود برنامج، مش مكوّن قابل للاستيراد",
+                 reason = "الريبو فيه شيفرة ($file) ومفيش SKILL.md ولا مانيفست بيقول إنه مكوّن. " +
+        diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt b/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+        index 51ac39e..8bb136e 100644
+        --- a/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+        +++ b/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+        @@ -127,7 +127,8 @@ class ExtensionInstaller(
+                                 alternative = if (choices.any { it.installable }) {
+                                     "اختار بلجن من القائمة تحت وهتلاقي كل ملفاته وأذوناته قبل التثبيت."
+                                 } else {
+        -                            "كل البلجنات في الريبو ده فيها سكربتات، ومش هتتثبت. أقرب طريق: سيرفر MCP بعيد."
+        +                            "مفيش بلجن في الريبو ده فيه SKILL.md، فمفيش مهارة تتستورد منه. " +
+        +                                "لو ده سيرفر MCP، استورد عنوانه من شاشة الكونكتورز."
+                                 }
+                             )
+                         )
+        @@ -348,19 +349,12 @@ class ExtensionInstaller(
+                     connectors = connectors
+                 )
+
+        +        // A plugin with scripts is installed, not refused. What its code can actually do on a
+        +        // phone is said in one line, per language, instead of the whole bundle being turned away:
+        +        // the pdf, docx, pptx and xlsx skills all ship Python, and Python is the one runtime this
+        +        // app has.
+                 if (scan.codeFiles.isNotEmpty()) {
+        -            return basePlan(source, commit, detection, files = emptyList()).copy(
+        -                name = plugin.name,
+        -                description = plugin.description,
+        -                version = plugin.version,
+        -                refusal = Refusal(
+        -                    title = "البلجن ده فيه شيفرة، ومش هثبّته",
+        -                    reason = "لقيت ملف شيفرة زي ${scan.codeFiles.first()}. أندرويد مش بيشغّل كود من " +
+        -                        "ريبو GitHub، ومش هثبّت المهارات وأنا عارف إن جزء منها محتاج سكربت.",
+        -                    alternative = "أقرب طريق: نسخة من البلجن من غير scripts، أو تشغيل الشيفرة على " +
+        -                        "سيرفر MCP بعيد واستيراد عنوانه ككونكتور."
+        -                )
+        -            )
+        +            warnings += scriptsLine(scan.codeFiles)
+                 }
+
+                 if (scan.skills.isEmpty()) {
+        @@ -379,8 +373,16 @@ class ExtensionInstaller(
+
+                 val planned = mutableListOf<PlannedFile>()
+                 var total = 0L
+        +        var binary = 0
+                 for (file in scan.files) {
+        -            val body = fetch(repoRef, file.path, commit, byPath)
+        +            // A real skill's folder also holds things that are not text: a template image, a
+        +            // font, a sample workbook. Those cannot be written as text, so they are counted and
+        +            // named rather than stopping the whole install on the first one.
+        +            val body = runCatching { fetch(repoRef, file.path, commit, byPath) }.getOrNull()
+        +            if (body == null) {
+        +                binary++
+        +                continue
+        +            }
+                     val bytes = body.toByteArray(Charsets.UTF_8).size.toLong()
+                     if (total + bytes > MAX_PLUGIN_BYTES) {
+                         warnings += "وقفنا عند ${MAX_PLUGIN_BYTES / (1024 * 1024)} م.ب: الباقي مش هيتثبت."
+        @@ -402,6 +404,10 @@ class ExtensionInstaller(
+                     )
+                 }
+
+        +        if (binary > 0) {
+        +            warnings += "$binary ملف مش نصي (صورة أو قالب) ومش هيتثبت مع البلجن."
+        +        }
+        +
+                 // The skill's own name and description come from its front matter, now that it is fetched.
+                 val refined = ClaudePluginReader.refineSkills(
+                     scan.skills,
+        @@ -418,7 +424,8 @@ class ExtensionInstaller(
+                         "ومش بيتفعّل قبل ما تحط عنوانه."
+                 }
+                 if (scan.skippedForSize > 0) {
+        -            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد 60 ملف للبلجن)."
+        +            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد ${ClaudePluginReader.MAX_FILES} " +
+        +                "ملف و${ClaudePluginReader.MAX_FILE_BYTES / 1024} ك.ب للملف الواحد)."
+                 }
+                 if (scan.configuredConnectors.isNotEmpty()) {
+                     warnings += "الموصّلات بتتسجل مع البلجن، وبتتفعّل من شاشة الكونكتورز زي أي كونكتور."
+        @@ -566,12 +573,9 @@ class ExtensionInstaller(
+                     .filter { path ->
+                         path != entry &&
+                             path.startsWith(prefix) &&
+        -                    !ComponentClassifier.isIgnored(path) &&
+        -                    (path.endsWith(".md", true) || path.endsWith(".txt", true) ||
+        -                        path.endsWith(".json", true) || path.endsWith(".yaml", true) ||
+        -                        path.endsWith(".yml", true))
+        +                    !ComponentClassifier.isIgnored(path)
+                     }
+        -            .filter { path -> path.count { it == '/' } <= (prefix.count { it == '/' } + 2) }
+        +            .sorted()
+                     .take(MAX_FILES - 2)
+
+                 val planned = mutableListOf(
+        @@ -602,6 +606,8 @@ class ExtensionInstaller(
+                 }
+
+                 val name = meta["name"]?.takeIf { it.isNotBlank() } ?: source.repo
+        +        val scripts = resourcePaths.filter { ComponentClassifier.isCode(it) }
+        +        if (scripts.isNotEmpty()) warnings += scriptsLine(scripts)
+                 return basePlan(source, commit, detection, planned).copy(
+                     name = name,
+                     description = meta["description"].orEmpty(),
+        @@ -693,7 +699,7 @@ class ExtensionInstaller(
+                 val entry = byPath[path]
+                     ?: throw ExtensionException("المكوّن بيشير لملف مش موجود في الريبو: $path")
+                 if (entry.bytes > MAX_FILE_BYTES) {
+        -            throw ExtensionException("الملف $path أكبر من 256 ك.ب، ومش هينزل على الجهاز.")
+        +            throw ExtensionException("الملف $path أكبر من ${MAX_FILE_BYTES / 1024} ك.ب، ومش هينزل على الجهاز.")
+                 }
+                 val blob = try {
+                     github.file(repoRef, path, commit)
+        @@ -746,11 +752,37 @@ class ExtensionInstaller(
+                 this[key]?.jsonPrimitive?.content
+             }.getOrNull()
+
+        +    /**
+        +     * What a bundle's code files mean on this phone, in one line.
+        +     *
+        +     * Python runs: the app carries CPython and `run_python` executes a skill's script on the
+        +     * device. Shell, Node and compiled code have no runtime here, so those files are installed
+        +     * and readable but never executed. Saying which is which at the review is the difference
+        +     * between a plugin that works and one that only looks like it does.
+        +     */
+        +    private fun scriptsLine(code: List<String>): String {
+        +        val python = code.filter { it.endsWith(".py", ignoreCase = true) }
+        +        val other = code.filterNot { it.endsWith(".py", ignoreCase = true) }
+        +        val parts = mutableListOf<String>()
+        +        if (python.isNotEmpty()) {
+        +            parts += "${python.size} سكربت بايثون بيتثبت وبيتشغّل بـ run_python"
+        +        }
+        +        if (other.isNotEmpty()) {
+        +            val kinds = other.map { it.substringAfterLast('.', "").lowercase() }
+        +                .filter { it.isNotBlank() }
+        +                .distinct()
+        +                .take(4)
+        +            parts += "${other.size} ملف شيفرة (${kinds.joinToString("/")}) بيتثبت بس مش بيتنفّذ: " +
+        +                "مفيش shell ولا Node على أندرويد"
+        +        }
+        +        return "شيفرة البلجن: " + parts.joinToString("، ") + "."
+        +    }
+        +
+             private companion object {
+        -        const val MAX_FILE_BYTES = 256L * 1024
+        -        const val MAX_TOTAL_BYTES = 5L * 1024 * 1024
+        -        const val MAX_FILES = 40
+        -        const val MAX_PLUGIN_BYTES = 5L * 1024 * 1024
+        +        const val MAX_FILE_BYTES = 512L * 1024
+        +        const val MAX_TOTAL_BYTES = 20L * 1024 * 1024
+        +        const val MAX_FILES = 400
+        +        const val MAX_PLUGIN_BYTES = 20L * 1024 * 1024
+             }
+         }
+
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+        new file mode 100644
+        index 0000000..f1f89fc
+        --- /dev/null
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+        @@ -0,0 +1,284 @@
+        +package dev.musaed.app.data.extensions
+        +
+        +import java.io.File
+        +import org.junit.Assert.assertEquals
+        +import org.junit.Assert.assertFalse
+        +import org.junit.Assert.assertNotEquals
+        +import org.junit.Assert.assertTrue
+        +import org.junit.Test
+        +
+        +/**
+        + * Claude's own skills and plugins, installed as they are.
+        + *
+        + * The fixtures are the real files, copied byte for byte from the public repositories and not
+        + * edited: `skills/pdf` and `skills/academy-guide` from github.com/anthropics/skills (Apache 2.0,
+        + * their LICENSE.txt is next to them) and the `finance` plugin from
+        + * github.com/anthropics/knowledge-work-plugins. They are the reason the caps and the refusals
+        + * changed: a real skill ships scripts, and a real description is often a YAML block scalar.
+        + */
+        +class ClaudeCompatTest {
+        +
+        +    private fun dir(name: String): File {
+        +        val candidates = listOf(
+        +            File("src/test/resources/fixtures/claude/$name"),
+        +            File("app/src/test/resources/fixtures/claude/$name")
+        +        )
+        +        return candidates.firstOrNull { it.isDirectory }
+        +            ?: error("fixture folder not found: $name (looked in ${candidates.map { it.path }})")
+        +    }
+        +
+        +    /** The tree GitHub would return for a folder, taken from the fixture on disk. */
+        +    private fun treeOf(root: File, prefix: String = ""): List<TreeFile> =
+        +        root.walkTopDown()
+        +            .filter { it.isFile }
+        +            .map { file ->
+        +                val relative = file.relativeTo(root).path.replace(File.separatorChar, '/')
+        +                TreeFile(
+        +                    path = if (prefix.isEmpty()) relative else "$prefix/$relative",
+        +                    bytes = file.length(),
+        +                    sha = "fixture"
+        +                )
+        +            }
+        +            .sortedBy { it.path }
+        +            .toList()
+        +
+        +    @Test
+        +    fun `the real pdf skill's front matter reads its name and its whole description`() {
+        +        val meta = FrontMatter.parse(File(dir("pdf"), "SKILL.md").readText())
+        +        assertEquals("pdf", meta["name"])
+        +        val description = meta["description"].orEmpty()
+        +        assertTrue(
+        +            "the description is the skill's own sentence: $description",
+        +            description.startsWith("Use this skill whenever the user wants to do anything with PDF files")
+        +        )
+        +        assertTrue("and it is the whole paragraph, not its first line", description.length > 400)
+        +        assertTrue(meta["license"].orEmpty().startsWith("Complete terms"))
+        +    }
+        +
+        +    @Test
+        +    fun `a folded description comes out as one sentence, not a '>'`() {
+        +        val description = FrontMatter.parse(File(dir("academy-guide"), "SKILL.md").readText())
+        +            .get("description").orEmpty()
+        +        assertNotEquals(">", description)
+        +        assertTrue(description.startsWith("Stop and check this skill"))
+        +        assertTrue("folded lines are joined into a sentence: $description", description.length > 400)
+        +        assertFalse("a folded scalar has no line breaks: $description", description.contains("\n"))
+        +    }
+        +
+        +    @Test
+        +    fun `the real pdf skill is scanned with its scripts instead of being cut down to text`() {
+        +        val root = dir("pdf")
+        +        val files = treeOf(root, "skills/pdf")
+        +
+        +        val scan = ClaudePluginReader.scan(files, "skills/pdf", ClaudePlugin(name = "pdf"), emptyList())
+        +
+        +        assertEquals(1, scan.skills.size)
+        +        val skill = scan.skills.single()
+        +        assertEquals("skills/pdf", skill.folder)
+        +        assertEquals("all eight scripts are seen", 8, scan.codeFiles.size)
+        +        assertEquals("the whole folder fits the budget", 12, scan.files.size)
+        +        assertTrue(
+        +            "a script belongs to the skill it sits in",
+        +            skill.resources.any { it.endsWith("scripts/extract_form_field_info.py") }
+        +        )
+        +        assertTrue(
+        +            "so does its reference file",
+        +            skill.resources.any { it.endsWith("FORMS.md") }
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `the real finance bundle scans as eight skills with their own descriptions`() {
+        +        val root = dir("finance")
+        +        val files = treeOf(root)
+        +        val plugin = ClaudePluginReader.parsePlugin(
+        +            File(root, ".claude-plugin/plugin.json").readText()
+        +        )!!
+        +        val connectors = ClaudePluginReader.parseMcpServers(File(root, ".mcp.json").readText())
+        +
+        +        val scan = ClaudePluginReader.scan(files, "", plugin, connectors)
+        +        assertEquals("finance", plugin.name)
+        +        assertEquals(8, scan.skills.size)
+        +        assertTrue("no code in this bundle", scan.codeFiles.isEmpty())
+        +
+        +        val refined = ClaudePluginReader.refineSkills(
+        +            scan.skills,
+        +            scan.files.associate { it.path to File(root, it.path).readText() }
+        +        )
+        +        val reconciliation = refined.first { it.name == "reconciliation" }
+        +        assertTrue(
+        +            "the skill's description is what the model chooses by: ${reconciliation.description}",
+        +            reconciliation.description.startsWith("Reconcile accounts")
+        +        )
+        +        assertTrue(
+        +            "the MCP servers the bundle declares are read",
+        +            connectors.any { it.name == "slack" && it.configured }
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `a marketplace-sized bundle is no longer cut at sixty files`() {
+        +        // small-business in Anthropic's marketplace is 44 skills across 214 files.
+        +        val files = (1..250).map { TreeFile("skills/s$it/SKILL.md", 100, "sha") } +
+        +            (1..50).map { TreeFile("skills/s1/references/r$it.md", 100, "sha") }
+        +
+        +        val scan = ClaudePluginReader.scan(files, "", ClaudePlugin(name = "big"), emptyList())
+        +
+        +        assertEquals(250, scan.skills.size)
+        +        assertEquals(0, scan.skippedForSize)
+        +    }
+        +
+        +    @Test
+        +    fun `files that belong to the bundle, not to one skill, are installed too`() {
+        +        // Anthropic's small-business bundle keeps `shared/` at the plugin root and its skills
+        +        // point into it; before this, those files were never written and the skills broke.
+        +        val files = listOf(
+        +            TreeFile("skills/a/SKILL.md", 100, "s"),
+        +            TreeFile("shared/voice-profile.md", 100, "s"),
+        +            TreeFile(".gitignore", 10, "s")
+        +        )
+        +
+        +        val scan = ClaudePluginReader.scan(files, "", ClaudePlugin(name = "p"), emptyList())
+        +
+        +        assertTrue(scan.files.any { it.path == "shared/voice-profile.md" })
+        +        assertFalse("a dotfile is not content", scan.files.any { it.path == ".gitignore" })
+        +    }
+        +
+        +    /** A real bundle on disk, read the way the installer reads it. */
+        +    private fun bundle(name: String): Triple<File, ClaudePlugin, PluginScan> {
+        +        val root = dir(name)
+        +        val plugin = ClaudePluginReader.parsePlugin(
+        +            File(root, ".claude-plugin/plugin.json").readText()
+        +        )!!
+        +        val connectors = File(root, ".mcp.json").takeIf { it.isFile }
+        +            ?.let { ClaudePluginReader.parseMcpServers(it.readText()) }
+        +            .orEmpty()
+        +        val scan = ClaudePluginReader.scan(treeOf(root), "", plugin, connectors)
+        +        return Triple(root, plugin, scan)
+        +    }
+        +
+        +    private fun refined(name: String): List<PluginSkill> {
+        +        val (root, _, scan) = bundle(name)
+        +        return ClaudePluginReader.refineSkills(
+        +            scan.skills,
+        +            scan.files.associate { it.path to File(root, it.path).readText() }
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `the real data bundle installs as ten skills with every file`() {
+        +        val (_, plugin, scan) = bundle("data")
+        +
+        +        assertEquals("data", plugin.name)
+        +        assertEquals(10, scan.skills.size)
+        +        assertEquals("every file in the bundle is installed", 20, scan.files.size)
+        +        assertEquals("one script, and it is Python", 1, scan.codeFiles.size)
+        +        assertTrue(scan.codeFiles.single().endsWith("package_data_skill.py"))
+        +    }
+        +
+        +    @Test
+        +    fun `every skill in finance and data is callable by its own name with a real description`() {
+        +        val expected = mapOf(
+        +            "finance" to setOf(
+        +                "audit-support", "close-management", "financial-statements", "journal-entry",
+        +                "journal-entry-prep", "reconciliation", "sox-testing", "variance-analysis"
+        +            ),
+        +            "data" to setOf(
+        +                "analyze", "build-dashboard", "create-viz", "data-context-extractor",
+        +                "data-visualization", "explore-data", "sql-queries", "statistical-analysis",
+        +                "validate-data", "write-query"
+        +            )
+        +        )
+        +
+        +        for ((bundleName, skills) in expected) {
+        +            val refined = refined(bundleName)
+        +            assertEquals(
+        +                "the skills of $bundleName are the ones it ships",
+        +                skills,
+        +                refined.map { it.name }.toSet()
+        +            )
+        +            for (skill in refined) {
+        +                assertTrue(
+        +                    "$bundleName/${skill.name} has a description the model can choose by: " +
+        +                        skill.description,
+        +                    skill.description.length > 60
+        +                )
+        +                assertFalse(
+        +                    "$bundleName/${skill.name} still parses as a block scalar",
+        +                    skill.description.trim() in setOf(">", ">-", "|", "|-")
+        +                )
+        +            }
+        +        }
+        +    }
+        +
+        +    @Test
+        +    fun `the analysis skills keep their own names and descriptions`() {
+        +        val finance = refined("finance").associateBy { it.name }
+        +        val data = refined("data").associateBy { it.name }
+        +
+        +        assertTrue(
+        +            finance.getValue("variance-analysis").description
+        +                .startsWith("Decompose financial variances into drivers")
+        +        )
+        +        assertTrue(
+        +            data.getValue("analyze").description.startsWith("Answer data questions")
+        +        )
+        +        assertTrue(
+        +            data.getValue("statistical-analysis").description
+        +                .startsWith("Apply statistical methods")
+        +        )
+        +    }
+        +
+        +    @Test
+        +    fun `the one script in these bundles imports only what the phone already has`() {
+        +        // The app ships CPython 3.12 with openpyxl, pdfplumber, pandas, numpy, Pillow and
+        +        // cryptography. This script needs none of them: it is standard library only, so it runs.
+        +        val script = File(
+        +            dir("data"),
+        +            "skills/data-context-extractor/scripts/package_data_skill.py"
+        +        ).readText()
+        +
+        +        val imports = Regex("""(?m)^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*)""")
+        +            .findAll(script)
+        +            .map { it.groupValues[1].substringBefore('.') }
+        +            .toSet()
+        +
+        +        assertEquals(setOf("sys", "zipfile", "pathlib"), imports)
+        +    }
+        +
+        +    @Test
+        +    fun `every skill in these bundles is callable by name and resolves to its own body`() {
+        +        for (name in listOf("finance", "data")) {
+        +            val (root, _, _) = bundle(name)
+        +            val skills = refined(name)
+        +            val record = InstallRecord(
+        +                id = "fixture/$name",
+        +                name = name,
+        +                type = "plugin",
+        +                runtime = "prompt",
+        +                source = "anthropics/knowledge-work-plugins",
+        +                commit = "fixture",
+        +                skills = skills
+        +            )
+        +            val catalog = ExtensionSkills(
+        +                records = { listOf(record) },
+        +                readFile = { _, path -> File(root, path).readText() }
+        +            )
+        +
+        +            // The app's own budget, not a generous one: every skill has to appear at 8,000.
+        +            val listed = catalog.catalog()
+        +            assertEquals("every skill of $name is in the catalog", skills.size, catalog.names().size)
+        +            for (skill in skills) {
+        +                assertTrue(
+        +                    "$name/${skill.name} is listed with its own description: $listed",
+        +                    listed.contains("- ${skill.name}: ${skill.description.take(40)}")
+        +                )
+        +                val body = catalog.resolve(skill.name)
+        +                assertTrue(
+        +                    "$name/${skill.name} resolves to its own SKILL.md",
+        +                    body != null && body.contains("## Skill: ${skill.name}")
+        +                )
+        +            }
+        +        }
+        +    }
+        +}
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+        index 4762e82..30167c6 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+        @@ -165,14 +165,21 @@ class ClaudePluginInstallTest {
+             }
+
+             @Test
+        -    fun `a plugin with scripts is refused before anything is written`() = runBlocking {
+        +    fun `a plugin with scripts installs, and the review says what can run`() = runBlocking {
+                 val tree = fixture("tree-finance.json")
+                     .replace(
+                         """"path": "finance/LICENSE"""",
+                         """"path": "finance/skills/audit-support/scripts/run.py", "type": "blob", "size": 90, "sha": "x", "mode": "100644"},
+                          {"path": "finance/LICENSE""""
+                     )
+        -        val contents = contentsMap()
+        +        // The script the tree now declares has to be servable, or the install stops on a fetch.
+        +        val script = "print(\"hello from a skill script\")\n"
+        +        val contents = contentsMap() + (
+        +            "finance/skills/audit-support/scripts/run.py" to
+        +                """{"name":"run.py","path":"finance/skills/audit-support/scripts/run.py",""" +
+        +                """"encoding":"base64","size":${script.length},"sha":"x",""" +
+        +                """"content":"${java.util.Base64.getMimeEncoder().encodeToString(script.toByteArray())}"}"""
+        +            )
+                 server.dispatcher = object : Dispatcher() {
+                     override fun dispatch(request: RecordedRequest): MockResponse {
+                         val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
+        @@ -191,12 +198,16 @@ class ClaudePluginInstallTest {
+
+                 val plan = installer.analyse("anthropics/knowledge-work-plugins/tree/main/finance")
+
+        -        assertFalse(plan.installable)
+        -        val refusal = plan.refusal
+        -        assertNotNull(refusal)
+        -        assertTrue(refusal!!.reason.contains("run.py"))
+        -        assertTrue(refusal.alternative.contains("MCP"))
+        -        assertTrue(plan.files.isEmpty())
+        +        assertTrue("a bundle with a Python script is installed, not refused", plan.installable)
+        +        assertEquals(null, plan.refusal)
+        +        assertTrue(
+        +            "the script itself is installed",
+        +            plan.files.any { it.path.endsWith("scripts/run.py") }
+        +        )
+        +        assertTrue(
+        +            "the review says the Python can run and does not claim the rest can: ${plan.warnings}",
+        +            plan.warnings.any { it.contains("run_python") }
+        +        )
+             }
+
+             @Test
+        @@ -234,7 +245,9 @@ class ClaudePluginInstallTest {
+
+                 val bio = plan.pluginChoices.first { it.root == "bio-research" }
+                 assertTrue("a plugin with scripts is shown, and marked", bio.hasScripts)
+        -        assertFalse(bio.installable)
+        +        // Scripts are not a reason to refuse a bundle any more: it is installable, and the
+        +        // review says which of its code can run on the phone (see scriptsLine).
+        +        assertTrue("a plugin with scripts is still installable", bio.installable)
+
+                 // Never offer a skill folder inside a plugin as if it were a separate component.
+                 assertTrue(plan.candidates.none { it.startsWith("finance/skills/") })
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+        index 7c8c943..07ebac8 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+        @@ -116,15 +116,21 @@ class ClaudePluginTest {
+             }
+
+             @Test
+        -    fun `a plugin that ships scripts is refused, and the reason names one`() {
+        +    fun `a plugin that ships scripts keeps them, and names them`() {
+                 val withScript = tree() + TreeFile("finance/skills/audit-support/scripts/run.py", 120, "abc")
+                 val scan = ClaudePluginReader.scan(withScript, "finance", plugin(), connectors())
+                 assertEquals(1, scan.codeFiles.size)
+                 assertTrue(scan.codeFiles.first().endsWith("run.py"))
+        +        assertTrue(
+        +            "the script is part of the skill it sits in, not dropped",
+        +            scan.skills.first { it.folder.endsWith("audit-support") }
+        +                .resources.any { it.endsWith("scripts/run.py") }
+        +        )
+
+                 val detection = ComponentClassifier.classify(withScript, "finance")
+                 assertNotNull(detection)
+                 assertEquals(ComponentKind.PLUGIN, detection.kind)
+        +        assertTrue("a plugin with scripts is supported", detection.supported)
+             }
+
+             @Test
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+        index eaf8be8..d352b14 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+        @@ -69,13 +69,13 @@ class ComponentClassifierTest {
+             }
+
+             @Test
+        -    fun `a skill that ships scripts is refused instead of installed half working`() {
+        +    fun `a skill that ships scripts is supported, and the scripts are recorded`() {
+                 val detection = ComponentClassifier.classify(
+                     files("SKILL.md", "scripts/run.py", "references/rules.md")
+                 )
+                 assertEquals(ComponentKind.SKILL, detection.kind)
+        -        assertTrue(!detection.supported)
+        -        assertTrue(detection.refusal!!.reason.contains("run.py"))
+        +        assertTrue("a skill with scripts is importable", detection.supported)
+        +        assertTrue(detection.reason.contains("شيفرة"))
+                 assertTrue(detection.codeFiles.contains("scripts/run.py"))
+             }
+
+        diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+        index 20a4c56..3a0c7c3 100644
+        --- a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+        +++ b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+        @@ -151,8 +151,9 @@ class ExtensionInstallerTest {
+                 val plan = installer.analyse("acme/skills")
+
+                 assertFalse(plan.installable)
+        -        // skills/alpha is importable, skills/beta ships a script and is not offered.
+        -        assertEquals(listOf("skills/alpha"), plan.candidates)
+        +        // Both skill folders are importable: a skill that ships a script is supported now, and
+        +        // the review says which of its files can run.
+        +        assertEquals(listOf("skills/alpha", "skills/beta"), plan.candidates)
+                 assertNotNull(plan.refusal)
+                 assertTrue(plan.refusal!!.reason.contains("skills/alpha"))
+                 assertTrue(plan.refusal!!.alternative.contains("/tree/main/skills/alpha"))
+        PATCHEOF
+        git apply /tmp/compat-src.patch
+        echo compat-source-applied
+    - name: Build the preview variant
+      run: 'set -euo pipefail
+
+        ./gradlew --no-daemon :app:assembleDebug -Ppreview
+
+        ls -l app/build/outputs/apk/debug/
+
+        '
+    - name: Name and hash the artifact
+      run: 'set -euo pipefail
+
+        apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+
+        cp "$apk" preview-debug.apk
+
+        sha256sum preview-debug.apk | tee preview-debug.apk.sha256
+
+        ls -l preview-debug.apk
+
+        '
+    - name: Upload the preview APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: musaed-preview-debug-apk
+        path: 'preview-debug.apk
+
+          preview-debug.apk.sha256'
+        retention-days: 7
+concurrency:
+  group: preview-compat-${{ github.ref }}
+  cancel-in-progress: false
