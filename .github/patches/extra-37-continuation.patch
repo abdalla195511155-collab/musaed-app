@@ -1,11 +1,10 @@
 diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
 --- a/app/src/main/java/dev/musaed/app/data/Models.kt
 +++ b/app/src/main/java/dev/musaed/app/data/Models.kt
-@@ -257,6 +257,30 @@
-         "rounds or on time, so no more tools are available to you now. Say plainly that the app " +
+@@ -258,6 +258,30 @@ const val STOPPED_SENTENCE =
          "stopped before the work was finished, what was done, and what is left. Do not say the work " +
          "is complete, and do not say it cannot be done."
-+
+ 
 +/**
 + * How many times a reply that ran out of output tokens is asked to carry on.
 + *
@@ -29,30 +28,41 @@ diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java
 +        "Continue from the exact point where it stopped. Do not repeat anything you already " +
 +        "wrote, do not start again, and do not apologise. If a file still has to be written, " +
 +        "write it now with one tool call instead of describing it."
- 
++
  const val DEFAULT_SYSTEM_PROMPT =
      "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
+         "Be concise and practical. Answer in the language the user wrote in; if they wrote in " +
 diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 --- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 +++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
-@@ -595,6 +595,9 @@
-                     // reached the model is asked once more with no tools offered, so it answers
-                     // with what it has and the run ends with a result instead of dying mid-step.
-                     var closing = false
-+                    // How many times this turn has asked a cut reply to carry on. Bounded by
-+                    // MAX_CONTINUATIONS, which says why two and not more.
-+                    var continuations = 0
-                     while (true) {
-                         if (!closing) {
-                             val overBudget = clock() > turnDeadline
-@@ -608,9 +611,20 @@
+@@ -578,6 +578,13 @@ class ChatRepository(
+         // Every key that failed this turn, so the final line can say which were tried and why.
+         val attempts = mutableListOf<Pair<String, String>>()
+ 
++        // How many times this turn has asked a cut reply to carry on, and whether the round about
++        // to run is one of them. Both belong to the turn and not to the key: a failover must not
++        // hand the model a fresh pair, or the cap that bounds what a talking model costs the
++        // owner is multiplied by the number of keys the owner has.
++        var continuations = 0
++        var continueNext = false
++
+         val turnStarted = clock()
+         val turnDeadline = turnStarted + turnBudgetMs
+         _progress.value = TurnProgress(running = true, startedAt = turnStarted)
+@@ -608,9 +615,26 @@ class ChatRepository(
                          }
                          val toolUses = mutableListOf<StreamEvent.ToolUse>()
                          var truncated: StreamEvent.Truncated? = null
-+                        // A continuation has to see the half-finished answer, or it cannot
-+                        // carry on from it: the round in progress is left out of the history on
-+                        // purpose, so it is put back only for these rounds.
-+                        val continuing = continuations > 0 && !closing
++                        // Whether this round is a continuation, which is a fact about this round
++                        // and not about the turn: the flag is set where a cut is answered and
++                        // spent here, so a round that follows a tool call is never one. It was not
++                        // cut, and the assistant message it would put back on the wire is the new
++                        // empty one made after the tools ran, which Anthropic rejects outright.
++                        // A continuation has to see the half-finished answer, or it cannot carry
++                        // on from it: the round in progress is left out of the history on purpose,
++                        // so it is put back only for these rounds.
++                        val continuing = continueNext && !closing
++                        continueNext = false
                          val history = forWire(
                              _messages.value.filter {
                                  it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
@@ -66,7 +76,7 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
                              }
                          )
  
-@@ -624,8 +638,11 @@
+@@ -624,8 +648,11 @@ class ChatRepository(
                          }
                          // A run the app stopped is told to say so, in the one round that has no
                          // tools left to offer.
@@ -80,7 +90,7 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
                          client.stream(
                              key,
                              roundPrompt,
-@@ -650,13 +667,30 @@
+@@ -650,13 +677,31 @@ class ChatRepository(
                          // The provider ran out of output tokens. Whatever came back stops mid-word or
                          // mid-call, so the user is told the answer is short instead of being handed a
                          // half-written file as if the model had finished.
@@ -99,6 +109,7 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
 +                            // cut is the only reliable sign that the limit landed inside one.
 +                            if (cut.toolName == null && toolUses.isEmpty() && !closing && continuations < MAX_CONTINUATIONS) {
 +                                continuations++
++                                continueNext = true
 +                                updateMessage(assistantForRound) { it.copy(streaming = true) }
 +                                continue
 +                            }
