@@ -547,6 +547,9 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: claude-compat-unit-reports
-        path: app/build/reports/tests/testDebugUnitTest
+        path: |
+          app/build/reports/tests/testDebugUnitTest
+          app/build/screenshots
+          app/build/outputs/androidTest-results
         retention-days: 7
         if-no-files-found: warn
