@@ -1,3 +1,38 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+index 949bb0c..5282631 100644
+--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+@@ -1,10 +1,9 @@
+ package dev.musaed.app
+ 
+ import android.util.Base64
+-import androidx.compose.ui.semantics.SemanticsActions
+-import androidx.compose.ui.test.SemanticsMatcher
+ import androidx.compose.ui.test.isDisplayed
+ import androidx.compose.ui.test.onAllNodesWithContentDescription
++import androidx.compose.ui.test.onNodeWithTag
+ import androidx.compose.ui.test.onNodeWithText
+ import androidx.compose.ui.test.performScrollToIndex
+ import androidx.test.core.app.ActivityScenario
+@@ -22,6 +21,7 @@ import dev.musaed.app.data.extensions.ComponentRuntime
+ import dev.musaed.app.data.extensions.ExtensionSource
+ import dev.musaed.app.data.extensions.Hashing
+ import dev.musaed.app.data.extensions.InstallPlan
++import dev.musaed.app.ui.chat.CHAT_MESSAGES_TAG
+ import dev.musaed.app.data.extensions.PlannedFile
+ import dev.musaed.app.data.extensions.PluginSkill
+ import kotlinx.serialization.json.JsonPrimitive
+@@ -246,7 +246,9 @@ class FinanceChatFlowTest : AppUiTest() {
+         val callIndex = messages.indexOfFirst { message -> message.toolCalls.any { it.id == callId } }
+         assertTrue("The call, receipt and final answer must all be in the transcript",
+             callIndex >= 0 && toolIndex > callIndex && resultIndex > toolIndex)
+-        val conversation = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
++        // The message list by name, not "the first scrollable on the screen": a composer or a
++        // sheet with its own scroll container used to make this ambiguous.
++        val conversation = compose.onNodeWithTag(CHAT_MESSAGES_TAG)
+         fun showMessage(messageIndex: Int) {
+             // Conversation starts with a spacer. The exact index also works with the manual clock.
+             conversation.performScrollToIndex(messageIndex + 1)
 diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 index 0fdf8fd..2e5c616 100644
 --- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
@@ -213,10 +248,10 @@ index 50b3ac8..4b8ef8a 100644
  
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt
 new file mode 100644
-index 0000000..1667b92
+index 0000000..a0d135e
 --- /dev/null
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,63 @@
 +package dev.musaed.app.ui.chat
 +
 +import java.util.Locale
@@ -238,7 +273,9 @@ index 0000000..1667b92
 +        if (sizeBytes > 0) parts += size(sizeBytes)
 +        val extension = name.substringAfterLast('.', "").uppercase(Locale.ROOT)
 +        if (extension.isNotEmpty() && extension.length <= 5) parts += extension
-+        kind(name, mime).takeIf { it.isNotBlank() }?.let { parts += it }
++        // `PDF · PDF` reads like a mistake. When the kind is the format's own name, say it once.
++        val what = kind(name, mime)
++        if (what.isNotBlank() && !what.equals(extension, ignoreCase = true)) parts += what
 +        return parts.joinToString(" · ")
 +    }
 +
@@ -279,10 +316,26 @@ index 0000000..1667b92
 +        kind(name, mime) == "Spreadsheet"
 +}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-index 44a7f3c..ec4ab42 100644
+index 44a7f3c..28436c5 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-@@ -36,7 +36,12 @@ import androidx.compose.material.icons.outlined.AttachFile
+@@ -3,7 +3,6 @@ package dev.musaed.app.ui.chat
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.horizontalScroll
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.foundation.lazy.rememberLazyListState
+-import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardOptions
+@@ -36,7 +34,12 @@ import androidx.compose.material.icons.outlined.AttachFile
  import androidx.compose.material.icons.outlined.AutoAwesome
  import androidx.compose.material.icons.outlined.Build
  import androidx.compose.material.icons.outlined.Close
@@ -295,7 +348,66 @@ index 44a7f3c..ec4ab42 100644
  import androidx.compose.material.icons.outlined.OpenInNew
  import androidx.compose.material.icons.outlined.TaskAlt
  import androidx.compose.material.icons.outlined.FolderOpen
-@@ -663,6 +668,11 @@ private fun MessageRow(
+@@ -70,6 +73,7 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+@@ -450,6 +454,9 @@ private fun Greeting(
+     }
+ }
+ 
++/** The message list, named so a test can scroll it without matching the first scrollable it sees. */
++internal const val CHAT_MESSAGES_TAG = "chat-messages"
++
+ @Composable
+ private fun Conversation(
+     messages: List<ChatMessage>,
+@@ -474,7 +481,7 @@ private fun Conversation(
+     }
+     LazyColumn(
+         state = listState,
+-        modifier = modifier
++        modifier = modifier.testTag(CHAT_MESSAGES_TAG)
+             .fillMaxWidth()
+             .padding(horizontal = 14.dp),
+         verticalArrangement = Arrangement.spacedBy(12.dp)
+@@ -532,24 +539,27 @@ private fun MessageRow(
+             modifier = Modifier.fillMaxWidth()
+         ) {
+             if (message.attachments.isNotEmpty()) {
+-                Row(
++                // Stacked, not scrolled: a chip that is wider than the bubble was laid out past
++                // the edge of the screen and could not be reached at all.
++                Column(
+                     modifier = Modifier
+                         .fillMaxWidth()
+-                        .horizontalScroll(rememberScrollState())
+                         .padding(bottom = 4.dp),
+-                    horizontalArrangement = Arrangement.End
++                    horizontalAlignment = Alignment.End
+                 ) {
+                     message.attachments.forEach { attachment ->
+                         AttachmentChip(
+                             attachment = attachment,
+                             onRemove = null,
++                            fullWidth = true,
++                            modifier = Modifier.fillMaxWidth(0.85f),
+                             onSave = if (attachment.kind == AttachmentKind.IMAGE &&
+                                 attachment.imageBase64.isNotEmpty()
+                             ) {
+                                 { onSaveAttachment(attachment) }
+                             } else null
+                         )
+-                        Spacer(Modifier.width(6.dp))
++                        Spacer(Modifier.height(6.dp))
+                     }
+                 }
+             }
+@@ -663,6 +673,11 @@ private fun MessageRow(
              if (message.content.isNotBlank()) {
                  MarkdownText(text = message.content, onSaveCode = onSaveCode)
              }
@@ -307,7 +419,50 @@ index 44a7f3c..ec4ab42 100644
              // A file card appears here only when a call of this turn really wrote a file: the
              // binding is the store's own record, not the model's sentence about it.
              ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
-@@ -904,10 +914,17 @@ internal fun Composer(
+@@ -813,23 +828,32 @@ internal fun Composer(
+             }
+ 
+             if (pending.isNotEmpty() || readingFiles) {
+-                Row(
++                // The files sit in the composer card as rows of their own, one under the other,
++                // the way the design shows two of them: a horizontal scroller here laid a row of
++                // chips out past the edge of the screen, which is not a place a person can reach.
++                Column(
+                     modifier = Modifier
+                         .fillMaxWidth()
+-                        .horizontalScroll(rememberScrollState())
+                         .padding(horizontal = 8.dp, vertical = 4.dp)
+                 ) {
+                     if (readingFiles) {
+-                        CircularProgressIndicator(
+-                            modifier = Modifier.size(14.dp),
+-                            strokeWidth = 1.5.dp,
+-                            color = MaterialTheme.colorScheme.primary
+-                        )
+-                        Spacer(Modifier.width(8.dp))
++                        Row(verticalAlignment = Alignment.CenterVertically) {
++                            CircularProgressIndicator(
++                                modifier = Modifier.size(14.dp),
++                                strokeWidth = 1.5.dp,
++                                color = MaterialTheme.colorScheme.primary
++                            )
++                            Spacer(Modifier.width(8.dp))
++                        }
+                     }
+                     pending.forEach { attachment ->
+-                        AttachmentChip(attachment = attachment, onRemove = { onRemoveAttachment(attachment.id) })
+-                        Spacer(Modifier.width(6.dp))
++                        AttachmentChip(
++                            attachment = attachment,
++                            onRemove = { onRemoveAttachment(attachment.id) },
++                            fullWidth = true,
++                            modifier = Modifier.fillMaxWidth()
++                        )
++                        Spacer(Modifier.height(6.dp))
+                     }
+                 }
+             }
+@@ -904,10 +928,17 @@ internal fun Composer(
              }
              line?.let { (text, ok) ->
                  Row(
@@ -327,7 +482,21 @@ index 44a7f3c..ec4ab42 100644
                      verticalAlignment = Alignment.CenterVertically
                  ) {
                      Icon(
-@@ -1013,51 +1030,68 @@ private fun AttachmentChip(
+@@ -1003,61 +1034,80 @@ private fun AttachmentChip(
+      * In the composer the chip owns its row: the whole file name on one line, because a name cut
+      * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
+      */
+-    fullWidth: Boolean = false
++    fullWidth: Boolean = false,
++    modifier: Modifier = Modifier
+ ) {
+     Surface(
+         color = MaterialTheme.colorScheme.surface,
+-        shape = RoundedCornerShape(12.dp)
++        shape = RoundedCornerShape(12.dp),
++        modifier = modifier
+     ) {
+         Row(
              modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
              verticalAlignment = Alignment.CenterVertically
          ) {
@@ -435,7 +604,7 @@ index 44a7f3c..ec4ab42 100644
              if (onSave != null) {
                  TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
                      Text("حفظ", style = MaterialTheme.typography.labelSmall)
-@@ -1118,59 +1152,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+@@ -1118,59 +1168,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
   */
  @Composable
  private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
@@ -535,7 +704,7 @@ index 44a7f3c..ec4ab42 100644
                      Text(
                          text = "فتح باستخدام",
                          style = MaterialTheme.typography.labelSmall,
-@@ -1181,3 +1230,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
+@@ -1181,3 +1246,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
          }
      }
  }
@@ -843,10 +1012,10 @@ index a915b4a..28b4d84 100644
      }
 diff --git a/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
 new file mode 100644
-index 0000000..be9c690
+index 0000000..1258632
 --- /dev/null
 +++ b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,66 @@
 +package dev.musaed.app.ui.chat
 +
 +import org.junit.Assert.assertEquals
@@ -889,6 +1058,14 @@ index 0000000..be9c690
 +        assertEquals("Presentation", ArtifactCardText.kind("deck.pptx"))
 +        assertEquals("Image", ArtifactCardText.kind("chart.png"))
 +        assertEquals("", ArtifactCardText.kind("archive.zip"))
++    }
++
++    @Test
++    fun `a kind that is the format's own name is said once`() {
++        assertEquals("82 ك.ب · PDF", ArtifactCardText.meta("sep.pdf", 83_968, "application/pdf"))
++        // The other two that could collide do not: the kind is a word, not the extension.
++        assertEquals("12 ك.ب · XLS · Spreadsheet", ArtifactCardText.meta("gl.xls", 12_288))
++        assertEquals("9 ك.ب · DOC · Document", ArtifactCardText.meta("letter.doc", 9_216))
 +    }
 +
 +    @Test
