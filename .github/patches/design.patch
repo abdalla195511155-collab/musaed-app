@@ -825,6 +825,22 @@ index 0000000..3f88b52
 +        assertEquals("not a date", ReconcilePreview.day("not a date"))
 +    }
 +}
+diff --git a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
+index a915b4a..28b4d84 100644
+--- a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
+@@ -274,7 +274,10 @@ class AddOnDetailScreensTest {
+         }
+         compose.waitForIdle()
+         compose.onNodeWithText("bank-statement-nov.csv").assertIsDisplayed()
+-        compose.onNodeWithText("CSV").assertIsDisplayed()
++        // The chip says size, format and kind on one line now ("13 بايت · CSV · Spreadsheet"), so
++        // the format is asserted as part of that line rather than as a node of its own. The
++        // intent is unchanged: the chip still tells the person what kind of file it is.
++        compose.onNodeWithText("CSV", substring = true).assertIsDisplayed()
+         compose.onNodeWithText("المهارة في المحادثة: reconciliation · Finance").assertExists()
+         }
+     }
 diff --git a/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
 new file mode 100644
 index 0000000..be9c690
