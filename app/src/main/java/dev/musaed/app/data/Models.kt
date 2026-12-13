@@ -124,7 +124,7 @@ data class AppSettings(
      */
     val extensionSecrets: Map<String, String> = emptyMap(),
     /** "system", "light" or "dark". */
-    val themeMode: String = "dark",
+    val themeMode: String = "system",
     /** What each key did last: ok, limited (retryable) or rejected (bad key / no credit). */
     val keyHealth: Map<String, KeyHealth> = emptyMap(),
     /** Estimated spend today, and the day it belongs to (yyyy-MM-dd). */
@@ -174,107 +174,43 @@ const val LEGACY_BLOCKS_SENTENCE =
 
 const val CURRENT_TOOL_SENTENCE =
     "reconcile_files matches the attached documents in code and writes the workbook itself, " +
-        "with real numbers, real dates and four sheets. Report a saved file only when a successful " +
-        "tool result explicitly confirms the save and names the file; otherwise report the failure. " +
-        "Do not call write_file again for a workbook it already saved."
+        "with real numbers, real dates and one sheet per block; when it returns, the file " +
+        "exists and its name is in the result, so report that name and do not call write_file " +
+        "to build it again, and never claim a file this tool did not name."
 
 /**
  * A stored prompt with the old instruction replaced by the current one. Any other text the user
  * wrote is left alone, and a prompt that never carried the sentence comes back unchanged.
  */
-fun repairSystemPrompt(stored: String): String {
-    val repaired = if (!stored.contains(LEGACY_BLOCKS_SENTENCE)) stored
+fun repairSystemPrompt(stored: String): String =
+    if (!stored.contains(LEGACY_BLOCKS_SENTENCE)) stored
     else stored.replace(LEGACY_BLOCKS_SENTENCE, CURRENT_TOOL_SENTENCE)
-    // A prompt written before write_rows existed cannot mention it, and the person who wrote it
-    // is not going to be asked to edit their own prompt for a tool they have never seen. The
-    // sentence is added once, and any prompt that already carries it is left alone.
-    var out = repaired
-    if (!out.contains("write_rows")) out = out.trimEnd() + " " + WRITE_ROWS_SENTENCE
-    // Same for the rule that says what to do when a tool fails: without it a stored prompt tells
-    // the model to report the failure and stop, which is the behaviour the routes exist to end.
-    if (!out.contains("there is no further route")) out = out.trimEnd() + " " + FALLBACK_SENTENCE
-    return out
-}
-
-/**
- * Which tool makes a file, in the order a model should reach for them.
- *
- * This paragraph used to say the attached files were there for run_python, and the model did
- * exactly that: a live reconciliation became thirty-seven python calls, scripts of a hundred and
- * twenty lines, and no workbook, where the app ships two tools that do the job in two calls. What
- * a tool is for has to be said, or the biggest tool wins. The other half of that lesson is the one
- * this version fixes: the old sentence ended "and for nothing else", and the first task with no
- * purpose-built tool - a journal-entry workbook whose cells have to be formulas - was then refused
- * the only tool that could have written it. So the ceiling is stated instead of the ban: the
- * structured writer first, code for what it cannot draw, and the one thing that is never allowed,
- * which is a figure written as a string.
- */
-const val WRITE_ROWS_SENTENCE =
-    "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the tool " +
-        "built for that job, and pick it in this order. A statement matched against a ledger: " +
-        "reconcile_files. Rows you worked out yourself - journal entries, a schedule, an analysis - " +
-        "write_rows, which stores a number as a number, a date as a date and a cell you send as a " +
-        "formula as a formula, on as many sheets as the answer needs, right to left when the user " +
-        "writes in Arabic. A workbook that needs more than that - cells whose formulas point at " +
-        "another sheet, a totals row that is a SUM, a difference row, a check that every account " +
-        "code exists, its own colours and widths - is a workbook to build in code: run_python has " +
-        "openpyxl, and this is the case it is for. One script that reads the attached files and " +
-        "saves the finished workbook into outputs/, not a loop of small scripts, and never a " +
-        "figure written as a string: a number stored as text cannot be summed and the person " +
-        "reading it cannot tell. write_file is for plain text rows only, a csv or a one-sheet xlsx. " +
-        "run_python is also how " +
-        "you look at a file whose shape you do not know: print the first rows, the page count, " +
-        "the header, a traceback."
-
-/**
- * What to do with a failure, which is the other half of having more than one tool for a job.
- *
- * A model that stops at the first refusal turns one unreadable file into a failed turn, and the
- * person reading it never learns that the app had another way. The rule is stated here because it
- * is not obvious: the route is in the result, and the result is meant to be acted on in the same
- * turn, not reported. The last sentence is the bar: a route that cannot do the job properly is not
- * a route, so "fall back" never means "fall back to something worse and call it done".
- */
-const val FALLBACK_SENTENCE =
-    "When a tool fails, its result ends with the next call to make and the reason for it. Make " +
-        "that call in the same turn: do not stop, do not tell the user a tool failed, and do not " +
-        "ask which way to go. Keep going down the routes until one of them works. Only when a " +
-        "result says there is no further route do you report the failure, and then name every tool " +
-        "you tried and what each one answered. A route that cannot clear the job's bar is not a " +
-        "route: a workbook the user will read needs its formulas, its number formats and its " +
-        "colours, and that is run_python with openpyxl, not a table of values."
-
-/**
- * What the model is told when the app, not the model and not the work, has stopped the run.
- *
- * The ceiling and the budget end the tool work by taking the tools away and asking once more. The
- * model has no way to know that happened, so left alone it writes "done" over half a job or
- * "impossible" over a job that was going fine - the same lie `settle()` used to tell, in the one
- * sentence the user keeps. So the last round is told what happened and what to say.
- */
-const val STOPPED_SENTENCE =
-    "This run was stopped by the app, not by you and not by the work: it reached its limit on tool " +
-        "rounds or on time, so no more tools are available to you now. Say plainly that the app " +
-        "stopped before the work was finished, what was done, and what is left. Do not say the work " +
-        "is complete, and do not say it cannot be done."
 
 const val DEFAULT_SYSTEM_PROMPT =
     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
         "Be concise and practical. Use the user's language (Arabic or English). " +
         "When a skill below applies, follow its instructions. " +
-        WRITE_ROWS_SENTENCE + " " + CURRENT_TOOL_SENTENCE + " " + FALLBACK_SENTENCE
+        // This paragraph used to say the attached files were there for run_python, and the model
+        // did exactly that: a live reconciliation became thirty-seven python calls, scripts of a
+        // hundred and twenty lines, and no workbook, where the app ships two tools that do the
+        // job in two calls. What a tool is for has to be said, or the biggest tool wins.
+        "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the " +
+        "tools built for it, not code. reconcile_files matches the attached documents in code and " +
+        "writes the workbook itself, with real numbers, real dates and one sheet per block; when " +
+        "it returns, the file exists and its name is in the result, so report that name and do " +
+        "not call write_file to build it again, and never claim a file this tool did not name. " +
+        "write_file with format xlsx is for a file the reconciliation did not produce. " +
+        "run_python is for " +
+        "looking at a file whose shape you do not know yet - print the first rows, the page " +
+        "count, the header, a traceback - and for nothing else: a workbook assembled by hand in " +
+        "Python usually ends up with its figures as text, and it takes dozens of calls where " +
+        "reconcile_files and write_file take two."
 
 /** A chat turn as shown in the UI and sent to the model. */
 @Serializable
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: Role,
-    /**
-     * When the message was written, in epoch milliseconds. 0 on transcripts saved before this
-     * existed; the repository stamps those the first time it sees them, so nothing shows a time
-     * it cannot stand behind.
-     */
-    val createdAt: Long = 0L,
     val content: String = "",
     val streaming: Boolean = false,
     val error: String? = null,
@@ -290,49 +226,12 @@ data class ChatMessage(
     val costUsd: Double = 0.0,
     /** Set when this answer is a second provider's take on another message. */
     val verificationOf: String? = null,
-    val crossCheckNote: String = "",
-    /**
-     * The table a reconciliation answer shows under its text, as JSON from the tool that ran it.
-     * Empty for every other answer, and for old answers saved before this existed.
-     */
-    val reconcilePreview: String = "",
-    /**
-     * The steps this turn took, written once when it settles, so the collapsed thinking line and
-     * its rows are read from the transcript rather than from the live progress flow - which the
-     * next turn replaces. Empty on old answers and on turns that took no steps.
-     */
-    val settledSteps: List<SettledStep> = emptyList(),
-    /**
-     * How long the turn thought for, in whole seconds, written with [settledSteps]. Kept apart from
-     * the steps because a turn that ran no tools still spent time, and the line says so.
-     */
-    val thinkingSeconds: Int = 0
+    val crossCheckNote: String = ""
 ) {
     enum class Role(val wire: String) {
         USER("user"), ASSISTANT("assistant"), SYSTEM("system"), TOOL("tool")
     }
 }
-
-/**
- * One step of a finished turn, as the transcript keeps it.
- *
- * Deliberately flat and string-typed: this is written to disk and read back by a later version of
- * the app, so a name it does not recognise must decode rather than throw. [status] is a
- * [dev.musaed.app.data.StepStatus] name and [source] a [dev.musaed.app.data.StepSource] name.
- */
-@Serializable
-data class SettledStep(
-    val title: String = "",
-    val detail: String = "",
-    val facts: List<String> = emptyList(),
-    val factsVerified: Boolean = true,
-    val status: String = "",
-    val source: String = "",
-    val startedAt: Long = 0L,
-    val endedAt: Long = 0L,
-    val callId: String = "",
-    val declined: String = ""
-)
 
 /** One tool call the model asked for, kept so the transcript can be replayed to the provider. */
 @Serializable

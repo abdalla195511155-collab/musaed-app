@@ -160,7 +160,7 @@ class ArtifactStore(context: Context) {
             fileName = fileName
         )
         if (!write(_artifacts.value + artifact)) {
-            runCatching { file.delete() }
+            runCatching { target.delete() }
             return null
         }
         return artifact

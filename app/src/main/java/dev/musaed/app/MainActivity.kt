@@ -66,9 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -101,27 +99,6 @@ class MainActivity : ComponentActivity() {
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
             MusaedTheme(darkTheme = dark) {
-                // The bars belong to the window, not to Compose: without this the activity keeps
-                // the platform's default light navigation bar while the app draws dark, which is a
-                // pale strip across the bottom of every screen. Both bars take the theme's own
-                // background and the icon appearance follows the same `dark` flag the theme
-                // resolved, so there is no second place that has to know which theme is on.
-                val windowView = androidx.compose.ui.platform.LocalView.current
-                val barsColor = MaterialTheme.colorScheme.background
-                androidx.compose.runtime.SideEffect {
-                    val window = (windowView.context as? android.app.Activity)?.window
-                    if (window != null) {
-                        @Suppress("DEPRECATION")
-                        window.statusBarColor = barsColor.toArgb()
-                        @Suppress("DEPRECATION")
-                        window.navigationBarColor = barsColor.toArgb()
-                        androidx.core.view.WindowCompat.getInsetsController(window, windowView).apply {
-                            isAppearanceLightStatusBars = !dark
-                            isAppearanceLightNavigationBars = !dark
-                        }
-                    }
-                }
-
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -157,17 +134,6 @@ private fun RootScreen(startRoute: String? = null) {
     val composerAddOnsViewModel: dev.musaed.app.ui.composer.ComposerAddOnsViewModel =
         viewModel(factory = AppViewModelFactory)
 
-    // Debug builds only: an instrumented test can hand the composer a file it has staged, in the
-    // shape a picked document arrives in, so the flow never has to drive the system file picker.
-    // The release stub's flow is always empty, so this does nothing for a real person.
-    val context = LocalContext.current
-    val seededFiles by TestEntryPoint.seededAttachments.collectAsState()
-    LaunchedEffect(seededFiles) {
-        if (seededFiles.isEmpty()) return@LaunchedEffect
-        val uris = TestEntryPoint.takeSeeded(context)
-        if (uris.isNotEmpty()) chatViewModel.attach(context, uris)
-    }
-
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -175,8 +141,6 @@ private fun RootScreen(startRoute: String? = null) {
 
     val conversations by chatViewModel.conversations.collectAsState()
     val currentId by chatViewModel.currentId.collectAsState()
-    // Read once here, so the chat's add-ons sheet and the list's own route show the same list.
-    val composerComponents by composerAddOnsViewModel.components.collectAsState()
 
     fun go(route: String) {
         scope.launch { drawerState.close() }
@@ -229,20 +193,26 @@ private fun RootScreen(startRoute: String? = null) {
                 modifier = Modifier.padding(padding)
             ) {
                 composable("chat") {
+                    val components by composerAddOnsViewModel.components.collectAsState()
                     ChatHomeScreen(
                         viewModel = chatViewModel,
                         userName = "عبدالله",
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onOpenSettings = { navController.navigate("settings") },
-                        // The add-ons are a sheet over the chat now, as the design draws them.
-                        components = composerComponents,
-                        onSelectAddOnSkill = composerAddOnsViewModel::select,
-                        onManageAddOns = { navController.navigate("addons") }
+                        onOpenAddOns = { navController.navigate("composer-addons") },
+                        components = components,
+                        onPickSkill = { component, skill ->
+                            composerAddOnsViewModel.select(component, skill)
+                        },
+                        onOpenComponent = { component ->
+                            navController.navigate(
+                                "composer-addons/" + android.net.Uri.encode(component.id)
+                            )
+                        }
                     )
                 }
                 composable("composer-addons") {
                     val components by composerAddOnsViewModel.components.collectAsState()
-                    val chosen by chatViewModel.selectedSkill.collectAsState()
                     dev.musaed.app.ui.composer.AddOnComponentsScreen(
                         components = components,
                         onBack = { navController.popBackStack() },
@@ -252,11 +222,7 @@ private fun RootScreen(startRoute: String? = null) {
                             )
                         },
                         // Management and adding a new one live where they already live.
-                        onManage = { navController.navigate("addons") },
-                        // The tinted row is the add-on the conversation's skill came from.
-                        selectedId = components.firstOrNull { component ->
-                            chosen != null && component.skills.any { it.id == chosen?.id }
-                        }?.id
+                        onManage = { navController.navigate("addons") }
                     )
                 }
                 composable("composer-addons/{componentId}") { entry ->

@@ -1,7 +1,5 @@
 package dev.musaed.app.ui.composer
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,19 +21,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,25 +49,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.ui.forText
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.AddOnComponents
 import dev.musaed.app.data.composer.ComponentFile
 import dev.musaed.app.data.composer.ComponentSkill
-import dev.musaed.app.ui.SelectionDot
-import dev.musaed.app.ui.chat.SparkleStar
-import dev.musaed.app.ui.forText
-import dev.musaed.app.ui.isolate
-import dev.musaed.app.ui.ltr
 
 /**
- * One add-on, opened, in the design's shape: the skills as rows with the one in use marked, and one
- * full-width button at the bottom that puts the marked skill in the conversation.
+ * One add-on or imported plugin, opened: the same shape as the page Claude shows for a plugin.
  *
- * Nothing is picked by opening a row: a tap marks the skill, and the button is what uses it. That is
- * the same two steps as the picker sheet, so the same skill behaves the same way in both places.
- *
- * The files that were really installed are one row down the page rather than a tab of their own:
- * they are the receipt for the install, not the reason the page is open.
+ * Overview carries the description, the connectors the component declares and its skills; Files
+ * carries every file that was actually installed, and opening one shows what is in it. Nothing is
+ * invented: the connectors and the files come from the install record on the device, and a skill
+ * with no SKILL.md on disk says so instead of pretending.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,36 +74,23 @@ fun AddOnDetailScreen(
     onConnectors: (() -> Unit)? = null,
     onAllSkills: (() -> Unit)? = null,
     readFile: (String) -> String? = { null },
-    /** 1 opens the installed files straight away; 0 leaves them folded. */
+    /** Which tab opens first: 0 is Overview, 1 is Files. */
     initialTab: Int = 0,
     /** A file to open straight away, so a caller can land on what it points at. */
-    initialOpenFile: String? = null,
-    /**
-     * Drawn as a bottom sheet over the chat, the way the design draws it: the map's own header
-     * instead of a top bar, because a sheet's title sits with the content, not above it.
-     */
-    sheet: Boolean = false
+    initialOpenFile: String? = null
 ) {
+    var tab by remember { mutableStateOf(initialTab) }
     var showAllSkills by remember { mutableStateOf(false) }
-    var filesOpen by remember { mutableStateOf(initialTab == 1) }
-    var aboutOpen by remember { mutableStateOf(false) }
+    var expandedSkill by remember { mutableStateOf<String?>(null) }
     var openFile by remember { mutableStateOf(initialOpenFile) }
     var codeView by remember { mutableStateOf(false) }
-    var picked by remember(component?.id, selectedSkillId) { mutableStateOf(selectedSkillId) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            if (!sheet) TopAppBar(
+            TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            component?.let {
-                                AddOnComponents.componentName(it.name, it.id)
-                            } ?: "الإضافة",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text(component?.name ?: "الإضافة", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (component?.verified == true) {
                             Spacer(Modifier.width(5.dp))
                             Icon(
@@ -135,35 +114,6 @@ fun AddOnDetailScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             )
-        },
-        bottomBar = {
-            if (component != null) {
-                val chosen = component.skills.firstOrNull { it.id == picked }
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Button(
-                            onClick = { chosen?.let { onSelectSkill(component, it) } },
-                            enabled = chosen != null,
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Text("استخدم المهارة", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Text(
-                            "تقدر تغيّرها في أي وقت من زر الإضافة",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
-                }
-            }
         }
     ) { padding ->
         if (component == null) {
@@ -171,312 +121,265 @@ fun AddOnDetailScreen(
             return@Scaffold
         }
 
-        val shown = if (showAllSkills) component.skills else component.skills.take(COLLAPSED_SKILLS)
-        val toggle = AddOnComponents.skillToggleLabel(shown.size, component.skills.size)
-
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(padding)
         ) {
-            if (sheet) {
-                item { SheetHeader(AddOnComponents.componentName(component.name, component.id), onBack) }
-            }
-            item {
-                Text(
-                    AddOnComponents.arabicSkillCount(component.skills.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
+            ComponentHeader(component)
+            TabRow(selectedTabIndex = tab) {
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    text = { Text("نظرة عامة") }
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    text = { Text("الملفات · ${component.files.size}") }
                 )
             }
 
-            if (component.connectors.isNotEmpty()) {
-                item { SectionTitle("الكونكتورز") }
-                items(component.connectors, key = { "connector:" + it.name }) { connector ->
-                    ConnectorRow(connector.name, connector.host, connector.configured)
-                }
-                if (onConnectors != null) {
-                    item {
-                        TextButton(onClick = onConnectors) {
-                            Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-
-            item {
-                Text(
-                    "اختار مهارة",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+            if (tab == 0) {
+                Overview(
+                    component = component,
+                    selectedSkillId = selectedSkillId,
+                    showAllSkills = showAllSkills,
+                    expandedSkill = expandedSkill,
+                    onToggleAll = { showAllSkills = !showAllSkills },
+                    onToggleSkill = { id -> expandedSkill = if (expandedSkill == id) null else id },
+                    onSelectSkill = { skill -> onSelectSkill(component, skill) },
+                    onOpenFile = { path ->
+                        openFile = path
+                        tab = 1
+                    },
+                    onConnectors = onConnectors,
+                    onAllSkills = onAllSkills
                 )
-            }
-
-            if (component.skills.isEmpty()) {
-                item {
-                    Text(
-                        "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             } else {
-                items(shown, key = { it.id }) { skill ->
-                    SkillChoiceRow(
-                        skill = skill,
-                        selected = skill.id == picked,
-                        onSelect = { picked = skill.id }
-                    )
-                }
-                if (toggle != null || onAllSkills != null) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            if (toggle != null) {
-                                TextButton(onClick = { showAllSkills = !showAllSkills }) {
-                                    Text(toggle, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            if (onAllSkills != null) {
-                                TextButton(onClick = onAllSkills) {
-                                    Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                FilesHeader(
-                    count = component.files.size,
-                    open = filesOpen,
-                    onClick = { filesOpen = !filesOpen }
+                FilesTab(
+                    component = component,
+                    openFile = openFile,
+                    codeView = codeView,
+                    onOpenFile = { path -> openFile = if (openFile == path) null else path },
+                    onToggleCode = { codeView = !codeView },
+                    readFile = readFile
                 )
-            }
-            if (filesOpen) {
-                if (component.files.isEmpty()) {
-                    item {
-                        Text(
-                            "مفيش ملفات متخزنة للإضافة دي على الجهاز، فمفيش حاجة تتعرض.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    items(component.files, key = { "file:" + it.path }) { file ->
-                        FileRow(
-                            file = file,
-                            open = openFile == file.path,
-                            onClick = { openFile = if (openFile == file.path) null else file.path }
-                        )
-                        if (openFile == file.path) {
-                            FilePreview(
-                                path = file.path,
-                                codeView = codeView,
-                                onToggleCode = { codeView = !codeView },
-                                body = readFile(file.path)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // The map's sheet ends at the button and the line under it. What the map does not draw
-            // is folded rather than deleted: the source, the release, the docs and the status are
-            // the only place those facts are visible, and a person who wants them asks for them.
-            item { AboutHeader(open = aboutOpen, onClick = { aboutOpen = !aboutOpen }) }
-            if (aboutOpen) {
-                if (component.description.isNotBlank()) {
-                    item {
-                        Text(
-                            component.description,
-                            style = MaterialTheme.typography.bodyMedium
-                                .forText(component.description),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
-                item {
-                    MetaRow(
-                        "الإصدار",
-                        listOfNotNull(
-                            component.version.ifBlank { null },
-                            component.commit.take(7).ifBlank { null }
-                        ).joinToString(" · ").ifBlank { "مش محدد" }
-                    )
-                }
-                item { MetaRow("التوثيق", if (component.verified) "موثّقة من المصدر" else "مش موثّقة") }
-                item { MetaRow("الحالة", component.status) }
             }
         }
     }
 }
 
-/**
- * One skill: the star, its name and what it does, and the round mark at the far side.
- *
- * The marked row is the one the button will use, so it is drawn as a card of its own with its
- * description in full. The file its instructions live in is a link, because that is the thing a
- * person opens when they want to know what the skill will actually tell the model.
- */
 @Composable
-private fun SkillChoiceRow(
-    skill: ComponentSkill,
-    selected: Boolean,
-    onSelect: () -> Unit
-) {
+private fun ComponentHeader(component: AddOnComponent) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                else MaterialTheme.colorScheme.surface,
-                RoundedCornerShape(14.dp)
-            )
-            .then(
-                if (selected) Modifier.border(
-                    1.dp,
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                    RoundedCornerShape(14.dp)
-                ) else Modifier
-            )
-            .clickable(onClick = onSelect)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SparkleStar(
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            side = 14.dp
-        )
-        Spacer(Modifier.width(10.dp))
+        Surface(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            shape = CircleShape,
+            modifier = Modifier.size(44.dp)
+        ) {
+            Icon(
+                Icons.Outlined.Extension,
+                contentDescription = null,
+                modifier = Modifier.padding(11.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
+            Text(component.name, style = MaterialTheme.typography.titleMedium)
             Text(
-                AddOnComponents.skillName(skill.name),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface,
+                component.source.ifBlank { "مصدر محلي" },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val sentence = AddOnComponents.skillDescription(skill.name, skill.description)
-            if (sentence.isNotBlank()) {
+        }
+        Text(
+            component.status,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun Overview(
+    component: AddOnComponent,
+    selectedSkillId: String?,
+    showAllSkills: Boolean,
+    expandedSkill: String?,
+    onToggleAll: () -> Unit,
+    onToggleSkill: (String) -> Unit,
+    onSelectSkill: (ComponentSkill) -> Unit,
+    onOpenFile: (String) -> Unit,
+    onConnectors: (() -> Unit)?,
+    onAllSkills: (() -> Unit)?
+) {
+    val shown = if (showAllSkills) component.skills else component.skills.take(COLLAPSED_SKILLS)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (component.description.isNotBlank()) {
+            item {
                 Text(
-                    sentence,
-                    style = MaterialTheme.typography.labelSmall.forText(sentence),
-                    color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (selected) 12 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+                    component.description,
+                    style = MaterialTheme.typography.bodyMedium.forText(component.description),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
-        SelectionDot(selected = selected)
-    }
-}
 
-/** The map's sheet header: the add-on's name at the reading edge, the way back beside it. */
-@Composable
-private fun SheetHeader(name: String, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            name,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-            Icon(
-                Icons.Outlined.ChevronLeft,
-                contentDescription = "رجوع",
-                modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.onSurface
+        if (component.connectors.isNotEmpty()) {
+            item { SectionTitle("الكونكتورز") }
+            items(component.connectors, key = { "connector:" + it.name }) { connector ->
+                ConnectorRow(connector.name, connector.host, connector.configured)
+            }
+            if (onConnectors != null) {
+                item {
+                    TextButton(onClick = onConnectors) {
+                        Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        item { SectionTitle("المهارات") }
+
+        if (component.skills.isEmpty()) {
+            item {
+                Text(
+                    "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            items(shown, key = { it.id }) { skill ->
+                SkillAccordion(
+                    skill = skill,
+                    expanded = expandedSkill == skill.id,
+                    selected = skill.id == selectedSkillId,
+                    onToggle = { onToggleSkill(skill.id) },
+                    onSelect = { onSelectSkill(skill) },
+                    onOpenFile = { onOpenFile(skill.entryPath) }
+                )
+            }
+            val toggle = AddOnComponents.skillToggleLabel(shown.size, component.skills.size)
+            if (toggle != null || onAllSkills != null) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (toggle != null) {
+                            TextButton(onClick = onToggleAll) {
+                                Text(toggle, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (onAllSkills != null) {
+                            TextButton(onClick = onAllSkills) {
+                                Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionTitle("عن الإضافة") }
+        item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
+        item {
+            MetaRow(
+                "الإصدار",
+                listOfNotNull(
+                    component.version.ifBlank { null },
+                    component.commit.take(7).ifBlank { null }
+                ).joinToString(" · ").ifBlank { "مش محدد" }
             )
         }
-    }
-}
-
-/** The row that opens the receipt for the install: what was really written to the phone. */
-/**
- * «عن الإضافة», folded. Same shape as the files header, so one gesture opens either section and a
- * person learns it once.
- */
-@Composable
-private fun AboutHeader(open: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            "عن الإضافة",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            if (open) "︿" else "﹀",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        item { MetaRow("التوثيق", if (component.verified) "موثّقة من المصدر" else "مش موثّقة") }
+        item { MetaRow("الحالة", component.status) }
     }
 }
 
 @Composable
-private fun FilesHeader(count: Int, open: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            Icons.AutoMirrored.Outlined.InsertDriveFile,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "ملفات الإضافة",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            AddOnComponents.fileCountLabel(count),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            if (open) "︿" else "﹀",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+private fun FilesTab(
+    component: AddOnComponent,
+    openFile: String?,
+    codeView: Boolean,
+    onOpenFile: (String) -> Unit,
+    onToggleCode: () -> Unit,
+    readFile: (String) -> String?
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                buildString {
+                    append("الإصدار ")
+                    append(component.version.ifBlank { "غير مذكور" })
+                    if (component.commit.isNotBlank()) append(" · ").append(component.commit.take(7))
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                AddOnComponents.fileCountLabel(component.files.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (component.files.isEmpty()) {
+            Text(
+                "مفيش ملفات متخزنة للإضافة دي على الجهاز، فمفيش حاجة تتعرض.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items(component.files, key = { "file:" + it.path }) { file ->
+                FileRow(
+                    file = file,
+                    open = openFile == file.path,
+                    onClick = { onOpenFile(file.path) }
+                )
+                if (openFile == file.path) {
+                    FilePreview(
+                        path = file.path,
+                        codeView = codeView,
+                        onToggleCode = onToggleCode,
+                        body = readFile(file.path)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -502,14 +405,14 @@ private fun FileRow(file: ComponentFile, open: Boolean, onClick: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(
                 file.path,
-                style = MaterialTheme.typography.bodySmall.ltr(),
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (file.size.isNotBlank()) {
                 Text(
-                    isolate(file.size),
+                    file.size,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -531,7 +434,7 @@ private fun FilePreview(path: String, codeView: Boolean, onToggleCode: () -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "/" + path,
-                    style = MaterialTheme.typography.labelSmall.ltr(),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -561,6 +464,105 @@ private fun FilePreview(path: String, codeView: Boolean, onToggleCode: () -> Uni
                         .heightIn(max = 260.dp)
                         .verticalScroll(rememberScrollState())
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkillAccordion(
+    skill: ComponentSkill,
+    expanded: Boolean,
+    selected: Boolean,
+    onToggle: () -> Unit,
+    onSelect: () -> Unit,
+    onOpenFile: () -> Unit
+) {
+    Surface(
+        color = if (expanded) MaterialTheme.colorScheme.surfaceVariant
+        else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            // Only the header toggles: the opened part holds a button of its own, and a tap on it
+            // must not be swallowed by the row that opened it.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+            ) {
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    skill.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) {
+                    Icon(
+                        Icons.Outlined.Check,
+                        contentDescription = "مختارة للمحادثة",
+                        modifier = Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    if (expanded) "︿" else "﹀",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (skill.description.isNotBlank()) {
+                Text(
+                    skill.description,
+                    style = MaterialTheme.typography.labelSmall.forText(skill.description),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) 12 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+            if (expanded) {
+                if (skill.entryPath.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        Text(
+                            "الملف",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            skill.entryPath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenFile),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onSelect, modifier = Modifier.height(32.dp)) {
+                        Text("استخدمها في المحادثة", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
     }
@@ -658,5 +660,5 @@ private fun MissingComponent(onBack: () -> Unit, onManage: () -> Unit, modifier:
     }
 }
 
-/** How many skills the page shows before "show all", the same five Claude shows. */
+/** How many skills the overview shows before "show all", the same five Claude shows. */
 private const val COLLAPSED_SKILLS = 5

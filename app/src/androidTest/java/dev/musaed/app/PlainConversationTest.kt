@@ -53,7 +53,7 @@ class PlainConversationTest : AppUiTest() {
         Graph.audit.clear()
         val before = Graph.chat.messages.value.size
 
-        waitForText("اختار مهارة")
+        waitForText("إيه اللي في دماغك")
         typeIntoField(
             0,
             "النهاردة السبت 12 ديسمبر 2026. اكتب بس تاريخ يوم الأحد اللي بعده بالصيغة yyyy-mm-dd."

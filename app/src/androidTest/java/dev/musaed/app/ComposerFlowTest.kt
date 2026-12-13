@@ -116,7 +116,7 @@ class ComposerFlowTest : AppUiTest() {
 
     @Test
     fun aSkillNameThatDoesNotExistIsSaidPlainlyAndNothingIsSent() {
-        waitForText("اختار مهارة")
+        waitForText("إيه اللي في دماغك")
 
         typeIntoField(0, "/ghost اكتب حاجة")
         tapDesc("إرسال")
@@ -131,7 +131,7 @@ class ComposerFlowTest : AppUiTest() {
 
     @Test
     fun aTypedTokenThatNamesTwoSkillsAsksWhichOneInsteadOfTakingTheFirst() {
-        waitForText("اختار مهارة")
+        waitForText("إيه اللي في دماغك")
 
         typeIntoField(0, "/تسوية-الحسابات اكتب")
         tapDesc("إرسال")

@@ -98,7 +98,7 @@ class LiveLargeFileTest : AppUiTest() {
         val name = statementOnDevice()
 
         step("ask the chat to describe it")
-        waitForText("اختار مهارة")
+        waitForText("إيه اللي في دماغك")
         typeIntoField(0, "اعمل profile للملف $name المرفق، وبعدين اقرا الصفوف من 2401.")
         tapDesc("إرسال")
 

@@ -1,13 +1,5 @@
 package dev.musaed.app.ui.chat
 
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -227,11 +219,6 @@ fun SkillSheet(
 /**
  * The approval card, drawn inside the conversation at the point of the call. The turn is
  * suspended while it is on screen: allow once, allow this tool from now on, or deny.
- *
- * The card speaks the same language as a step row: one sentence about what is about to happen and
- * which files it touches, then what will be sent, then the decision. The tool's wire name and its
- * server are support details, not something a person has to read to say yes, so they sit behind
- * «التفاصيل التقنية» along with the raw request.
  */
 @Composable
 fun ToolApprovalCard(
@@ -240,86 +227,49 @@ fun ToolApprovalCard(
     onAlways: () -> Unit,
     onDeny: () -> Unit
 ) {
-    var technical by remember(approval.id) { mutableStateOf(false) }
-    val headline = remember(approval.server, approval.tool, approval.argumentsJson) {
-        dev.musaed.app.data.TurnSteps.approval(
-            approval.server,
-            approval.tool,
-            approval.argumentsJson
-        )
-    }
-    val preview = remember(approval.argumentsJson) {
-        dev.musaed.app.data.ApprovalPreview.preview(approval.argumentsJson)
-    }
-
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                RoundedCornerShape(18.dp)
-            )
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Outlined.Build,
                     contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "محتاج موافقتك",
+                    text = "مساعد عايز يشغّل أداة",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = headline,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            if (approval.changeNote.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = approval.changeNote,
-                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-
-            if (!preview.isEmpty) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "اللي هيتبعت فعلًا",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "${approval.server} · ${approval.tool}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            if (approval.changeNote.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                // The values, in a sentence, and not the tool's own field names: a person giving
-                // consent reads what will be sent, and the keys are wire material. They are one tap
-                // away in «التفاصيل التقنية», with the raw request they belong to.
                 Text(
-                    text = preview.fields.joinToString(" · ") { it.value },
+                    text = approval.changeNote,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-
             // Code execution is the one call where a summary is not enough: the card shows the
             // script itself, so the yes is given to the code that will actually run.
             if (approval.code.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = "الكود اللي هيتشغّل",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(Modifier.height(4.dp))
                 Surface(
@@ -331,7 +281,6 @@ fun ToolApprovalCard(
                         text = approval.code,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .heightIn(max = 220.dp)
                             .verticalScroll(rememberScrollState())
@@ -339,99 +288,78 @@ fun ToolApprovalCard(
                     )
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
-            TextButton(
-                onClick = { technical = !technical },
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Text(
-                    text = if (technical) "اخفاء التفاصيل التقنية" else "التفاصيل التقنية",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                )
+            val preview = remember(approval.argumentsJson) {
+                dev.musaed.app.data.ApprovalPreview.preview(approval.argumentsJson)
             }
-            if (technical) {
-                Spacer(Modifier.height(2.dp))
+            if (!preview.isEmpty) {
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "${approval.server} · ${approval.tool}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
+                    text = "اللي هيتبعت فعلًا",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(Modifier.height(4.dp))
+                preview.fields.forEach { field ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                        Text(
+                            text = field.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                            modifier = Modifier.widthIn(max = 120.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = field.value,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                if (preview.hidden > 0) {
+                    Text(
+                        text = "وفيه ${preview.hidden} حقل كمان تحت في الطلب الخام.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = "الطلب الخام",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                 )
-                Spacer(Modifier.height(4.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = approval.argumentsJson.take(800),
-                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .heightIn(max = 180.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
-                    )
-                }
             }
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "هتتنفذ على جهازك. مفيش حاجة بتتحفظ غير لما توافق.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-            )
-
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onAllowOnce,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("السماح مرة", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = approval.argumentsJson.take(800),
+                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp)
+                )
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth()) {
-                // The refusal leads the row: the reading edge is where the eye lands first, and on
-                // a card whose job is to make someone think, the safe answer is the easy one to
-                // reach. The standing permission is the more dangerous of the two, so it is second.
-                OutlinedButton(
-                    onClick = onDeny,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                ) {
-                    Text("رفض", style = MaterialTheme.typography.bodyMedium)
-                }
+            Text(
+                text = "هتتنفذ على جهازك وتبعت الطلب لـ ${approval.server}. متحفظش حاجة غير لما توافق.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onAllowOnce) { Text("السماح مرة") }
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onAlways,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                ) {
-                    Text("السماح دايماً", style = MaterialTheme.typography.bodyMedium)
-                }
+                OutlinedButton(onClick = onAlways) { Text("السماح دايماً") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDeny) { Text("رفض") }
             }
         }
     }

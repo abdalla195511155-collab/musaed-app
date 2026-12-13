@@ -25,32 +25,6 @@ class TurnStepsTest {
     }
 
     @Test
-    fun `the approval card says what will happen without the tool's wire name`() {
-        // A tool the app knows is spoken about in words, with the files it will touch.
-        assertEquals(
-            "مطابقة الكشف مع دفتر الأستاذ · statement.pdf + gl.xlsx",
-            TurnSteps.approval(
-                "musaed",
-                "reconcile_files",
-                """{"bank_file":"statement.pdf","ledger_file":"gl.xlsx"}"""
-            )
-        )
-        // A tool the app knows is spoken about by name, and write_file is one of them: it says what
-        // it does rather than falling through to the generic sentence.
-        assertEquals(
-            "كتابة الملف",
-            TurnSteps.approval("musaed", "write_file", """{"path":"notes.md"}""")
-        )
-        // Anything else says that it will work on the files in the card, and never prints the
-        // tool's own name or the server it came from.
-        val unknown = TurnSteps.approval("srv", "frobnicate", """{"path":"notes.md"}""")
-        assertEquals("أداة هتشتغل على notes.md", unknown)
-        val nameless = TurnSteps.approval("srv", "sync", "{}")
-        assertEquals("أداة هتشتغل على الملفات اللي تحت", nameless)
-        assertTrue(!nameless.contains("sync") && !nameless.contains("srv"))
-    }
-
-    @Test
     fun `a connector's tool is named as the tool it is`() {
         assertEquals("تشغيل search على srv", TurnSteps.label("srv__search", "{}"))
         assertEquals("search", TurnSteps.label("search", "{}"))

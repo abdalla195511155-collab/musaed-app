@@ -17,7 +17,6 @@ class ScreenshotTourTest : AppUiTest() {
         seedKey(label = "OpenAI أساسي")
         Graph.projects.create("مشروع العرض", "كل الردود بالعربي")
         Graph.artifacts.save("مثال.py", ArtifactKind.CODE, "print('hi')\n", language = "python")
-            ?: throw AssertionError("Expected the مثال.py test fixture to be saved")
         Graph.addOns.install(
             AddOn(
                 id = "tour-addon",
@@ -99,6 +98,6 @@ class ScreenshotTourTest : AppUiTest() {
 
     private companion object {
         /** The chat's empty state: only the chat screen has it, so it says where the app is. */
-        const val CHAT_PLACEHOLDER = "اختار مهارة"
+        const val CHAT_PLACEHOLDER = "إيه اللي في دماغك"
     }
 }

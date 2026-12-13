@@ -44,31 +44,6 @@ object ArtifactOpen {
         }
     }
 
-    /**
-     * The apps on this phone that say they can open this file.
-     *
-     * Android 11 returns only the packages the manifest declares an interest in, which is why the
-     * manifest carries a VIEW query for the types the app produces: without it this list would be
-     * empty on a phone that has a perfectly good reader.
-     */
-    fun viewers(context: Context, artifact: Artifact): List<Viewer> {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            type = artifact.mime.ifBlank { "application/octet-stream" }
-        }
-        val manager = context.packageManager
-        val found = runCatching { manager.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
-        return found.mapNotNull { info ->
-            val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
-            if (packageName == context.packageName) return@mapNotNull null
-            val label = runCatching { info.loadLabel(manager).toString() }.getOrDefault(packageName)
-            Viewer(packageName, label.ifBlank { packageName })
-        }.distinctBy { it.packageName }
-    }
-
-    /** The same view intent, aimed at one app: the sheet's rows each open the one they name. */
-    fun openWith(context: Context, artifact: Artifact, file: File, packageName: String): Intent =
-        viewIntent(context, artifact, file).setPackage(packageName)
-
     /** The system chooser for this file. The grant travels with it, on this one uri only. */
     fun chooser(context: Context, artifact: Artifact, file: File): Intent =
         Intent.createChooser(viewIntent(context, artifact, file), "افتح ${artifact.name}").apply {

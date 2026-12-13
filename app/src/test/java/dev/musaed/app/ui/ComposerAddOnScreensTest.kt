@@ -12,8 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -94,7 +92,7 @@ class ComposerAddOnScreensTest {
     }
 
     @Test
-    fun thePlusSheetOffersTheDesignsThreeRows() {
+    fun thePlusSheetOffersAddOnsAndFiles() {
         var route = ""
         compose.setContent {
             MusaedTheme(darkTheme = false) {
@@ -109,19 +107,17 @@ class ComposerAddOnScreensTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("إضافة").assertExists()
+        compose.onNodeWithText("إضافة للمحادثة").assertExists()
 
         // Files still goes straight to the picker: one attach path, not two.
-        compose.onNodeWithText("إرفاق ملف أو صورة").performClick()
+        compose.onNodeWithText("إرفاق أو إضافة ملفات").performClick()
         assertEquals("files", route)
 
-        // The tinted row is the one that goes somewhere: it opens the add-on list.
-        compose.onNodeWithText("المهارات والإضافات").performClick()
+        // Add-ons now opens in place, and management is the row at the bottom of that list.
+        compose.onNodeWithText("الإضافات").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
         assertEquals("addons", route)
-
-        // The map lists memory and the app has none, so the row says so and cannot be tapped.
-        compose.onNodeWithText("الذاكرة").assertExists()
-        compose.onNode(hasClickAction() and hasText("الذاكرة")).assertDoesNotExist()
     }
 
     @Test
@@ -134,33 +130,20 @@ class ComposerAddOnScreensTest {
                     components = listOf(first, second),
                     onBack = {},
                     onOpenComponent = { opened = it },
-                    onManage = { manage = true },
-                    selectedId = "c1"
+                    onManage = { manage = true }
                 )
             }
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("الإضافات").assertExists()
-        // The map's two sections: what is on the phone, and what could be.
-        compose.onNodeWithText("مثبتة").assertExists()
+        compose.onNodeWithText("الإضافات المتثبتة").assertExists()
         compose.onNodeWithText("إضافة المالية").assertExists()
         compose.onNodeWithText("إضافة ثانية").assertExists()
-        compose.onNodeWithText("متاحة").assertExists()
-        // No published catalogue yet, so the section says so rather than inventing rows.
-        compose.onNodeWithText("مفيش إضافات معلنة", substring = true).assertExists()
-        // The kinds of component are not a section of this list any more: the map has no
-        // «أنواع المكوّنات», and its rows are a mark, a name, one line and a chevron. The assertion
-        // is that the section is gone, not that the strings quietly stopped matching.
-        compose.onNodeWithText("أنواع المكوّنات").assertDoesNotExist()
-        compose.onNodeWithText("الوكلاء").assertDoesNotExist()
-        compose.onNodeWithText("الأدوات").assertDoesNotExist()
-        compose.onNodeWithText("إضافة أو إدارة الإضافات").assertExists()
 
         compose.onNodeWithText("إضافة المالية").performClick()
         assertEquals("c1", opened?.id)
 
-        compose.onNodeWithText("إدارة").performClick()
+        compose.onNodeWithText("إدارة الإضافات", substring = true).performClick()
         assertTrue(manage)
     }
 

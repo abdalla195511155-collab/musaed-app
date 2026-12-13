@@ -14,11 +14,8 @@ class ArtifactsTest : AppUiTest() {
         skipOnboarding()
         seedKey()
         Graph.artifacts.save("script.py", ArtifactKind.CODE, "print('hello')\n", language = "python")
-            ?: throw AssertionError("Expected output fixture 1 to be saved before launching the artifacts screen")
         Graph.artifacts.save("تقرير.md", ArtifactKind.DOCUMENT, "# تقرير\nنص التقرير\n")
-            ?: throw AssertionError("Expected output fixture 2 to be saved before launching the artifacts screen")
         Graph.artifacts.save("صورة.txt", ArtifactKind.IMAGE, "fake image bytes")
-            ?: throw AssertionError("Expected output fixture 3 to be saved before launching the artifacts screen")
     }
 
     @Test

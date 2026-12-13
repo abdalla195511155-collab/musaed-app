@@ -54,7 +54,7 @@ class FilesViewModelTest {
             kind = ArtifactKind.DOCUMENT,
             mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             bytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
-        ) ?: throw AssertionError("Expected the sample XLSX to be saved before opening the Files screen")
+        )
         ingestor.ingest("note.txt") { ByteArrayInputStream("hello".toByteArray()) }
 
         val model = viewModel()
@@ -73,7 +73,7 @@ class FilesViewModelTest {
             kind = ArtifactKind.DOCUMENT,
             mime = "text/csv",
             bytes = "a,b\n1,2\n".toByteArray()
-        ) ?: throw AssertionError("Expected matched.csv to be saved before deleting it from Files")
+        )
         val model = viewModel()
         assertTrue(model.outputs.value.any { it.id == artifact.id })
 

@@ -21,7 +21,7 @@ import org.junit.Test
 
 /**
  * The add-ons path on the device, from the list the composer's "+" leads to: one component, its
- * skills, a picked skill as a removable chip in the composer, the skill in play for the conversation,
+ * skills, a picked skill as a `/token` in the composer, the skill in play for the conversation,
  * and clearing it. Each step is photographed, so the CI run leaves pictures of these screens.
  *
  * It starts on the list's own route rather than tapping through the bottom sheet: a
@@ -135,7 +135,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         // happen on its own: without it the button is composed but not where the touch lands.
         if (manualClock) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
-        tapExact("استخدم المهارة")
+        tapExact("استخدمها في المحادثة")
     }
 
     /**
@@ -148,7 +148,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         if (ok) return
         compose.onRoot().printToLog("ComposerAddOnsFlow")
         val where = when {
-            hasText("اختار مهارة") -> "the chat"
+            hasText("إيه اللي في دماغك") -> "the chat"
             hasText("مطابقة الأرصدة مع كشف البنك") || hasText("تسوية من ميزان المراجعة") ||
                 hasText("Reconcile accounts against the subledger") -> "the add-on's skill list"
             hasText("أدوات المحاسبة") || hasText("أدوات المراجعة") || hasText("finance") ->
@@ -160,7 +160,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
             "the picked skill never reached the composer. The app is on $where." +
                 " selectedSkill=" + Graph.chat.selectedSkill.value?.id +
                 " composer=" + composer +
-                " conversationLine=" + hasText("مفيش مهارة مختارة") +
+                " conversationLine=" + hasText("المهارة في المحادثة") +
                 " wanted=" + expected
         )
     }
@@ -169,8 +169,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
     fun theAddOnsPathFromTheComposerToASkillInPlay() {
         // 1. The list the "+" leads to: the installed add-ons and their status.
         waitForText("أدوات المحاسبة")
-        // The row says the add-on's own one line under its name, the way the map draws it.
-        assertTrue(hasText("حزمة مهارات مالية"))
+        assertTrue(hasText("مفعّل · مهارتين"))
         shoot("22-installed-add-ons")
 
         // 2. That add-on's skills, each with a one-line description.
@@ -180,21 +179,19 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         assertTrue(hasText("تحليل الفروق"))
         shoot("23-add-on-skills")
 
-        // Picking one returns to the chat with a removable chip, not an inserted slash command.
+        // 4. Picking one returns to the chat with its token in the composer.
         pickSkill("تسوية الحسابات")
-        awaitSkillLine("تسوية الحسابات")
-        waitForDesc("شيل المهارة")
-        assertEquals("Picking a skill does not insert text", "", composerText())
-        assertEquals("addon:owner/finance-tools:تسوية الحسابات", Graph.chat.selectedSkill.value?.id)
+        awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
+        assertEquals("/تسوية-الحسابات ", composerText())
         assertEquals("تسوية الحسابات", Graph.chat.selectedSkill.value?.name)
-        shoot("24-skill-chip-in-composer")
+        shoot("24-skill-token-in-composer")
 
         // The skill in play is the one he picked, not the other add-on's skill of the same name.
         val prompt = Graph.chat.buildSystemPrompt()
         assertTrue(prompt.contains("١. افتح كشف البنك"))
         assertFalse(prompt.contains("١. ابدأ من ميزان المراجعة"))
 
-        // Clearing the chip removes the skill from the conversation.
+        // 4. Clearing it takes the skill and the token away together.
         tapDesc("شيل المهارة")
         compose.waitUntil(15_000) { Graph.chat.selectedSkill.value == null }
         compose.waitUntil(15_000) { composerText().isBlank() }
@@ -210,9 +207,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
         waitForText("تسوية من ميزان المراجعة")
         pickSkill("تسوية الحسابات")
 
-        awaitSkillLine("تسوية الحسابات")
-        waitForDesc("شيل المهارة")
-        assertEquals("Picking a skill does not insert text", "", composerText())
+        awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
         assertEquals(
             "addon:owner/audit-tools:تسوية الحسابات",
             Graph.chat.selectedSkill.value?.id
@@ -225,25 +220,18 @@ class ComposerAddOnsFlowTest : AppUiTest() {
 
     @Test
     fun anImportedPluginsSkillsAreListedAndReachTheModel() {
-        // The list names the plugin the way the map does, and the skill row is Arabic too: the
-        // declared name is still what the conversation stores, it is only not what is printed.
-        waitForText("التمويل")
+        waitForText("finance")
         assertTrue(hasText("مفعّل · مهارة واحدة"))
         shoot("26-plugin-in-the-list")
 
-        tap("التمويل")
-        waitForText("مطابقة كشف البنك")
-        assertTrue(hasText("طابق الكشف مع دفتر اليومية"))
+        tap("finance")
+        waitForText("reconciliation")
+        assertTrue(hasText("Reconcile accounts against the subledger"))
         shoot("27-plugin-skills")
 
-        pickSkill("مطابقة كشف البنك")
-        awaitSkillLine("مطابقة كشف البنك")
-        waitForDesc("شيل المهارة")
-        assertEquals("Picking a skill does not insert text", "", composerText())
-        assertEquals(
-            "plugin:anthropics/knowledge-work-plugins/finance:finance/skills/reconciliation/SKILL.md",
-            Graph.chat.selectedSkill.value?.id
-        )
+        pickSkill("reconciliation")
+        awaitSkillLine("المهارة في الرسالة: reconciliation")
+        assertEquals("/reconciliation ", composerText())
 
         // The body comes from the installed copy on disk, not from GitHub.
         assertTrue(

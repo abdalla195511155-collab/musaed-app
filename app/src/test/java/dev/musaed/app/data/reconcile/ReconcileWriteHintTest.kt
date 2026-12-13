@@ -3,7 +3,6 @@ package dev.musaed.app.data.reconcile
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.CURRENT_TOOL_SENTENCE
 import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
-import dev.musaed.app.data.FALLBACK_SENTENCE
 import dev.musaed.app.data.LEGACY_BLOCKS_SENTENCE
 import dev.musaed.app.data.repairSystemPrompt
 import org.junit.Assert.assertFalse
@@ -56,7 +55,7 @@ class ReconcileWriteHintTest {
         )
         assertTrue(
             "and that the model reports the name the tool gave",
-            DEFAULT_SYSTEM_PROMPT.contains("only when a successful")
+            DEFAULT_SYSTEM_PROMPT.contains("report that name")
         )
     }
 
@@ -69,22 +68,14 @@ class ReconcileWriteHintTest {
         assertFalse(repaired.contains("write_file with format xlsx turns those blocks"))
         assertTrue(repaired.contains(CURRENT_TOOL_SENTENCE))
         assertTrue("the user's own words stay", repaired.startsWith("You are Musaed. Be concise."))
-        assertTrue("and stay in order", repaired.contains("Be brief."))
-        // The sentences the app needs are added after the user's own words, never in place of them.
-        assertTrue(repaired.indexOf("Be brief.") < repaired.indexOf(FALLBACK_SENTENCE))
+        assertTrue(repaired.endsWith("Be brief."))
     }
 
     @Test
-    fun `a prompt that predates these tools gains the sentences and keeps its own words`() {
+    fun `a prompt that never carried the sentence is left alone`() {
         val stored = "You are Musaed. Answer in Arabic."
 
-        val repaired = repairSystemPrompt(stored)
-
-        assertTrue(repaired.startsWith(stored))
-        assertTrue("write_rows is named", repaired.contains("write_rows"))
-        assertTrue("and so is the rule for a failed call", repaired.contains(FALLBACK_SENTENCE))
-        // Repair is idempotent: a second pass adds nothing.
-        assertTrue(repairSystemPrompt(repaired) == repaired)
+        assertTrue(repairSystemPrompt(stored) == stored)
     }
 
     @Test

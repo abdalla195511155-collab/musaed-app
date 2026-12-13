@@ -25,28 +25,15 @@ class PromptToolChoiceTest {
         )
     }
 
-    /**
-     * run_python is named for two jobs now, not one.
-     *
-     * It used to be "for looking at a file ... and for nothing else", and the first task with no
-     * purpose-built tool - a workbook whose cells have to be formulas - was then refused the only
-     * tool that could have written it. The ceiling is stated instead of the ban: the structured
-     * writer first, code for what it cannot draw. So the test asserts both halves, and the failure
-     * mode that is still the reason to prefer the writer.
-     */
     @Test
-    fun run_python_is_named_for_exploration_and_for_the_workbook_only_it_can_draw() {
+    fun run_python_is_scoped_to_exploration() {
         assertTrue(
-            "run_python has to be described as the way to look at a file whose shape is unknown",
-            DEFAULT_SYSTEM_PROMPT.contains("look at a file")
+            "run_python has to be described as looking at a file, not building the file",
+            DEFAULT_SYSTEM_PROMPT.contains("run_python is for looking at a file")
         )
         assertTrue(
-            "and as the way to build a workbook the structured writer cannot draw",
-            DEFAULT_SYSTEM_PROMPT.contains("openpyxl")
-        )
-        assertTrue(
-            "and it has to say what goes wrong when a figure is written as text",
-            DEFAULT_SYSTEM_PROMPT.contains("stored as text cannot be summed")
+            "and it has to say what goes wrong when it is used to build one",
+            DEFAULT_SYSTEM_PROMPT.contains("figures as text")
         )
     }
 }

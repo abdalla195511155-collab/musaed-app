@@ -45,7 +45,7 @@ object ReconcileTool {
             "dropped rather than counted twice. Every file must already be in the app's files " +
             "(attached in this conversation). " +
             "Writes the reconciliation workbook itself, with its four sheets - the summary, the " +
-            "full ledger with match status, every statement row with its running balance, and the day by day " +
+            "matched pairs, every statement row with its running balance, and the day by day " +
             "match - and returns the counts, the opening and closing balances for each side, the " +
             "difference and both unmatched lists with the reason each row did not match. Matching " +
             "is done here, in code: do not match rows yourself, and do not claim a pair this tool " +
@@ -119,24 +119,15 @@ object ReconcileTool {
             callId = callId
         )
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
-        // The chat's table is a projection of the reconciliation this run already built: the
-        // first rows and their totals, as JSON, so the screen draws the tool's numbers and not
-        // the model's retelling of them.
-        val preview = outcome.reconciliation?.let { ReconcilePreview.of(it).encode() }.orEmpty()
-        // Do not include a success sentence or a receipt if the store could not save the file.
-        val truthful = if (written.isError) {
-            figures.replace(ReconcileReport.BLOCKS_HINT, "").trimEnd()
-        } else {
-            ReconcileReport.withoutWriteInstruction(figures).trimEnd()
-        }
+        // The workbook exists from here on, so the model is told to report it, not to build it.
+        val truthful = ReconcileReport.withoutWriteInstruction(figures).trimEnd()
         return McpToolResult(
             truthful + "\n\n" + written.text +
                 if (written.isError) "" else
                     "\nIt holds the four sheets already; there is nothing to pass to write_file.",
             written.isError,
             // The chat draws the file card from this id, so it never has to read the prose.
-            artifactId = written.artifactId,
-            preview = preview
+            artifactId = written.artifactId
         )
     }
 

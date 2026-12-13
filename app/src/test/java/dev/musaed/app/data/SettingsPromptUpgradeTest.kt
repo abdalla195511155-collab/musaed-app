@@ -63,25 +63,12 @@ class SettingsPromptUpgradeTest {
         assertTrue("the user's own words stay", settings.startsWith("You are Musaed. Be concise."))
     }
 
-    /**
-     * A custom prompt keeps its own words, and gains the sentences the tools need.
-     *
-     * It used to be kept exactly, and that is no longer the contract: a prompt written before
-     * write_rows existed cannot mention it, and the person who wrote it is not going to be asked
-     * to edit their own prompt for a tool they have never seen. The app appends its own sentences
-     * once, after the user's words, which stay first and stay whole.
-     */
     @Test
-    fun `a custom prompt keeps its own words and gains the sentences the tools need`() {
+    fun `a custom prompt with no old instruction is kept exactly`() {
         val custom = "ردود قصيرة بالعربي"
         val saved = """{"systemPrompt":${quote(custom)}}"""
 
-        val prompt = storeWith(saved).settings.value.systemPrompt
-
-        assertTrue("the user's own words come first and stay whole", prompt.startsWith(custom))
-        assertTrue("and the write-rows sentence is added after them", prompt.contains(WRITE_ROWS_SENTENCE))
-        assertTrue("and so is the rule for a failed call", prompt.contains(FALLBACK_SENTENCE))
-        assertEquals("appending is idempotent", prompt, repairSystemPrompt(prompt))
+        assertEquals(custom, storeWith(saved).settings.value.systemPrompt)
     }
 
     @Test
