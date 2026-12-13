@@ -1,0 +1,361 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+new file mode 100644
+index 0000000..9b897d5
+--- /dev/null
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -0,0 +1,355 @@
++package dev.musaed.app
++
++import android.graphics.BitmapFactory
++import android.util.Base64
++import android.util.Log
++import androidx.test.platform.app.InstrumentationRegistry
++import androidx.test.uiautomator.By
++import androidx.test.uiautomator.UiDevice
++import androidx.test.uiautomator.Until
++import dev.musaed.app.data.ChatMessage
++import dev.musaed.app.data.ChatStatus
++import dev.musaed.app.data.extensions.ComponentKind
++import dev.musaed.app.data.extensions.ComponentRuntime
++import dev.musaed.app.data.extensions.ExtensionSource
++import dev.musaed.app.data.extensions.Hashing
++import dev.musaed.app.data.extensions.InstallPlan
++import dev.musaed.app.data.extensions.PlannedFile
++import dev.musaed.app.data.extensions.PluginSkill
++import dev.musaed.app.ui.chat.ComposerHint
++import java.io.File
++import java.util.concurrent.TimeUnit
++import kotlinx.serialization.json.JsonPrimitive
++import okhttp3.mockwebserver.MockResponse
++import okhttp3.mockwebserver.MockWebServer
++import org.junit.After
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * The eight screens of the design map, in the map's order, one picture each.
++ *
++ * This exists because the flow test is not a camera. It walks the path a person takes, and the
++ * pictures it leaves behind are whatever the screen happened to be showing when a step finished:
++ * two of them were of the wrong moment, one was of an empty chat, and the ones that never came
++ * back were silent about it. A screen worth photographing is a state, not a line of code, so each
++ * of the eight waits for its own state to be on screen before the shutter, and no step waits a
++ * fixed number of seconds and hopes.
++ *
++ * Three of the eight need something the flow cannot give:
++ *
++ *  - the fifth is the composer holding a skill and a file that have not been sent. The flow
++ *    attaches and sends in one motion, so this walk attaches, photographs, and only then attaches
++ *    the second file and sends. One file, because that is what the map's own frame shows.
++ *  - the sixth is the step row while the work runs. The scripted answer is delayed on the wire so
++ *    the window is a real one, not a race the camera usually loses.
++ *  - the eighth is the open-with sheet itself, open, not the card that opens it.
++ *
++ * A screen that will not settle fails the test with its number in the message, and its diagnostic
++ * picture goes to exports/failed/, never into exports/ where the eight live: the last thing this
++ * run should produce is a picture that looks like evidence of a screen it never reached. The
++ * report written beside the pictures says, for all eight, which of captured / failed / not
++ * reached it is, and why.
++ */
++class DesignCaptureTest : AppUiTest() {
++
++    private val provider = MockWebServer()
++    private val device: UiDevice
++        get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
++
++    /** Screen number to one line about the file, for the report. */
++    private val captured = LinkedHashMap<Int, String>()
++
++    /** Screen number to why it is not there. */
++    private val missed = LinkedHashMap<Int, String>()
++
++    /**
++     * Sheets are windows of their own, and waiting for Espresso's idle with one open never returns
++     * on the emulator. The clock is the test's, as in the add-ons flow.
++     */
++    override val manualClock: Boolean get() = true
++
++    override fun onBeforeLaunch() {
++        skipOnboarding()
++        provider.start()
++        seedKey(baseUrl = provider.url("/").toString())
++        // One installed component with one skill: the list, the skills it declares, and the pick
++        // are then the only things on those screens, which is what the map draws.
++        val body = "Match the two attached files with reconcile_files. Report only the file receipt."
++        val entry = "finance/skills/reconciliation/SKILL.md"
++        Graph.extensions.install(
++            InstallPlan(
++                source = ExtensionSource("anthropics", "knowledge-work-plugins", "main", "finance"),
++                commit = "test-fixture",
++                kind = ComponentKind.PLUGIN,
++                runtime = ComponentRuntime.PROMPT,
++                name = "finance",
++                description = "Synthetic Finance test component",
++                version = "test",
++                componentId = "anthropics/knowledge-work-plugins/finance",
++                files = listOf(PlannedFile(entry, body.toByteArray().size.toLong(), Hashing.sha256(body), body, "skill")),
++                skills = listOf(PluginSkill("reconciliation", "Match bank and ledger", "finance/skills/reconciliation", entry))
++            )
++        )
++    }
++
++    @After
++    fun stopProvider() {
++        provider.shutdown()
++    }
++
++    private fun sse(delta: String) = MockResponse()
++        .setHeader("Content-Type", "text/event-stream")
++        .setBody("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n")
++
++    @Test
++    fun walkTheEightScreens() {
++        val args = """{"bank_file":"sep.pdf","ledger_file":"gl.xlsx","date_window_days":3}"""
++        val callId = "design-capture-receipt"
++        provider.enqueue(
++            sse("""{"tool_calls":[{"index":0,"id":"$callId","function":{"name":"musaed__reconcile_files","arguments":${JsonPrimitive(args)}}}]}""")
++        )
++        // Held back so the step row is on screen for longer than it takes to photograph it. The
++        // delay is on the test's own wire, not in the app: nothing about the app changes.
++        provider.enqueue(sse("""{"content":${JsonPrimitive(ANSWER)}}""").setBodyDelay(5, TimeUnit.SECONDS))
++
++        // 1 - the empty chat and the button that starts everything else.
++        screen(1, "empty-chat") {
++            awaitTrue(30_000) { hasText(ComposerHint.EMPTY) && hasDesc(ADD_BUTTON) }
++            shot(1, "empty-chat")
++        }
++
++        // 2 - what the add button opens: the map's three rows.
++        screen(2, "add-menu") {
++            withManualClock { tapDescExact(ADD_BUTTON) }
++            awaitTrue(20_000) { hasText("إرفاق ملف أو صورة") && hasText("المهارات والإضافات") }
++            assertPainted(2, shot(2, "add-menu"))
++        }
++
++        // 3 - the add-ons the tinted row leads to.
++        screen(3, "addons-list") {
++            withManualClock { tapExact("المهارات والإضافات") }
++            awaitTrue(30_000) { hasText("مثبتة") && hasText(ADD_ON) }
++            assertPainted(3, shot(3, "addons-list"))
++        }
++
++        // 4 - the page of the add-on that was picked, with the skills it declares.
++        screen(4, "skill-list") {
++            withManualClock { tapExact(ADD_ON) }
++            awaitTrue(30_000) { hasText(SKILL) && hasText("استخدم المهارة") }
++            assertPainted(4, shot(4, "skill-list"))
++        }
++
++        // 5 - the skill and one file in the composer, not yet sent.
++        screen(5, "skill-and-file") {
++            withManualClock { tapExact(SKILL) }
++            withManualClock { tapExact("استخدم المهارة") }
++            awaitTrue(30_000) { Graph.chat.selectedSkill.value?.name == SKILL && hasDesc("شيل المهارة") }
++            attachFromDevice("gl.xlsx", 1)
++            // The line under the composer counts what is really in it, so it is also the proof
++            // that the skill and the file are both there and that nothing has been sent.
++            awaitTrue(20_000) { hasText(ComposerHint.line(1, 1)) }
++            typeIntoField(0, PROMPT)
++            awaitTrue(10_000) { hasText(PROMPT) }
++            shot(5, "skill-and-file")
++        }
++
++        // 6 - the step row while the work runs.
++        screen(6, "steps-while-working") {
++            attachFromDevice("sep.pdf", 2)
++            awaitTrue(20_000) { hasText(ComposerHint.line(1, 2)) }
++            tapDescExact("إرسال")
++            awaitTrue(30_000) { Graph.chat.approval.value?.tool == "reconcile_files" }
++            val allow = device.wait(Until.findObject(By.text("السماح مرة")), 20_000)
++                ?: throw AssertionError("the approval button was never reachable, so the turn could not start")
++            allow.click()
++            awaitTrue(60_000) { Graph.chat.progress.value.steps.any { it.title.isNotBlank() } }
++            val title = Graph.chat.progress.value.steps.first { it.title.isNotBlank() }.title
++            awaitTrue(20_000) { hasText(title) }
++            shot(6, "steps-while-working")
++        }
++
++        // 7 - the answer, its table and the file it wrote.
++        screen(7, "answer-table-and-file") {
++            awaitTrue(90_000) {
++                Graph.chat.status.value is ChatStatus.Idle &&
++                    Graph.chat.messages.value.any { it.role == ChatMessage.Role.ASSISTANT && it.content.contains(ANSWER_OPENS) }
++            }
++            awaitTrue(20_000) { hasText("الإجمالي") }
++            scrollToExactText(FILE_NAME)
++            awaitTrue(20_000) { hasText("فتح باستخدام") }
++            if (!hasText("الإجمالي")) {
++                // Not a failure: the answer is long and the card sits under it. The report says so,
++                // because a picture that was meant to hold both and holds one is a fact about it.
++                Log.i(TAG, "screen 7: the table is above the fold once the card is in view")
++            }
++            shot(7, "answer-table-and-file")
++        }
++
++        // 8 - the sheet the card opens, open.
++        screen(8, "open-with-sheet") {
++            withManualClock { tapExact("فتح باستخدام") }
++            awaitTrue(30_000) { hasText("فتح باستخدام تطبيق آخر") }
++            assertPainted(8, shot(8, "open-with-sheet"))
++        }
++    }
++
++    /**
++     * One screen: run its steps, and if it does not get there, say which screen and why.
++     *
++     * The rethrow is the point. A walk that carries on after a screen it never reached produces a
++     * folder that looks complete and a green run, which is worse than a red one.
++     */
++    private fun screen(number: Int, slug: String, block: () -> Unit) {
++        try {
++            block()
++        } catch (failure: Throwable) {
++            val why = (failure.message ?: failure::class.java.simpleName).take(400)
++            missed[number] = why
++            runCatching { diagnostic(number, slug) }
++            Log.e(TAG, "screen $number (${TITLES[number]}) was not captured: $why")
++            throw AssertionError("screen $number (${TITLES[number]}) could not be captured: $why", failure)
++        }
++    }
++
++    /**
++     * The shutter. Everything it needs has already been waited for, so there is nothing to sleep
++     * for here: settle the frame, take the picture, and refuse to call a zero-byte file a capture.
++     */
++    private fun shot(number: Int, slug: String): File {
++        if (manualClock) compose.mainClock.advanceTimeBy(400)
++        settle()
++        val dir = File(app.filesDir, "exports").apply { mkdirs() }
++        val file = File(dir, "screen-$number-$slug.png")
++        assertTrue("screen $number: the device refused the screenshot", device.takeScreenshot(file))
++        assertTrue("screen $number: ${file.name} was written with no bytes in it", file.length() > 10_000)
++        captured[number] = "${file.name} ${file.length()} bytes"
++        Log.i(TAG, "CAPTURED $number -> ${file.name} ${file.length()} bytes")
++        return file
++    }
++
++    /**
++     * A sheet whose rows are in the tree can still be a blank rectangle on screen, and a picture of
++     * one is worse than no picture: it looks like a screen that renders. The semantics tree cannot
++     * tell the difference, so this reads the pixels instead. The bottom third of a bottom sheet is
++     * sheet in every one of the four sheet screens, and a body with rows in it is never one colour.
++     */
++    private fun assertPainted(number: Int, file: File) {
++        val distinct = distinctColours(file)
++        Log.i(TAG, "screen $number: $distinct distinct colours in the lower third")
++        assertTrue(
++            "screen $number: the sheet is up and its rows are in the tree, but the lower third of the " +
++                "picture holds $distinct distinct colour(s), which is what an empty sheet looks like",
++            distinct >= 40
++        )
++    }
++
++    private fun distinctColours(file: File): Int {
++        val bitmap = BitmapFactory.decodeFile(file.path) ?: return 0
++        val colours = HashSet<Int>()
++        var y = (bitmap.height * 2) / 3
++        while (y < bitmap.height) {
++            var x = 0
++            while (x < bitmap.width) {
++                colours.add(bitmap.getPixel(x, y))
++                x += 3
++            }
++            y += 3
++        }
++        return colours.size
++    }
++
++    /** A picture of where the app actually is, kept apart from the eight so it cannot be taken for one. */
++    private fun diagnostic(number: Int, slug: String) {
++        val dir = File(app.filesDir, "exports/failed").apply { mkdirs() }
++        val file = File(dir, "failed-screen-$number-$slug.png")
++        if (manualClock) compose.mainClock.advanceTimeBy(200)
++        val taken = device.takeScreenshot(file)
++        Log.i(TAG, "DIAGNOSTIC screen $number: ${file.name} taken=$taken on screen: ${screenText().take(300)}")
++    }
++
++    /**
++     * What the run leaves behind besides the pictures: which of the eight are real.
++     *
++     * Written on the way out whether the walk finished or not, and pushed into logcat in chunks
++     * as well, because Gradle can clear the app's own files after the last test class and the
++     * report is the one file that must survive that.
++     */
++    @After
++    fun writeReport() {
++        val exports = File(app.filesDir, "exports").apply { mkdirs() }
++        val lines = buildString {
++            appendLine("design capture report - the eight screens of the map, in the map's order")
++            for (number in 1..8) {
++                val done = captured[number]
++                val why = missed[number]
++                appendLine(
++                    when {
++                        done != null -> "$number ${TITLES[number]}: captured $done"
++                        why != null -> "$number ${TITLES[number]}: NOT captured - $why"
++                        else -> "$number ${TITLES[number]}: not reached - the walk stopped before it"
++                    }
++                )
++            }
++        }
++        val report = File(exports, REPORT)
++        runCatching { report.writeText(lines) }
++        lines.trimEnd().lineSequence().forEach { Log.i(TAG, "REPORT $it") }
++        runCatching {
++            exports.listFiles().orEmpty()
++                .filter { it.isFile && (it.name.startsWith("screen-") || it.name == REPORT) }
++                .forEach { file ->
++                    val buffer = ByteArray(3000)
++                    var part = 0
++                    file.inputStream().use { input ->
++                        while (true) {
++                            val count = input.read(buffer)
++                            if (count < 0) break
++                            Log.i(TAG, "PART ${file.name} $part ${Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP)}")
++                            part++
++                        }
++                    }
++                    Log.i(TAG, "DONE ${file.name} $part ${file.length()}")
++                }
++        }
++    }
++
++    private companion object {
++        const val TAG = "MusaedDesign"
++        const val REPORT = "design-capture-report.txt"
++
++        /** The composer's add button, by the name a screen reader gives it. */
++        const val ADD_BUTTON = "قائمة الإضافة"
++
++        const val ADD_ON = "finance"
++        const val SKILL = "reconciliation"
++        const val PROMPT = "طابق كشف البنك مع دفتر الأستاذ المرفق"
++        const val FILE_NAME = "reconciliation-gl.xlsx"
++
++        /** The first words of the scripted answer, used only to know that it has landed. */
++        const val ANSWER_OPENS = "التسوية خلصت"
++
++        /** The scripted answer: the app's own table renderer draws the rows under it. */
++        val ANSWER = """
++            التسوية خلصت. افتح ملف التسوية من البطاقة.
++
++            | البيان | العدد |
++            | --- | ---: |
++            | حركات مطابقة | 240 |
++            | في البنك فقط | 360 |
++            | الإجمالي | 600 |
++        """.trimIndent()
++
++        /** The map's own names for the eight, so the report reads in the map's words. */
++        val TITLES = mapOf(
++            1 to "الشاشة وزر الإضافة",
++            2 to "قائمة الإضافة",
++            3 to "اختيار الإضافة",
++            4 to "اختيار المهارة",
++            5 to "المهارة والمرفق",
++            6 to "الخطوات القصيرة",
++            7 to "الرد والجدول والملف",
++            8 to "فتح باستخدام"
++        )
++    }
++}
