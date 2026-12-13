@@ -1,0 +1,35 @@
+name: publish-captures
+'on':
+  push:
+    branches:
+      - palette-run
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: '49107332378'
+      TAG: design-capture-49107332378
+    steps:
+      - name: Wait for the walk to finish
+        run: gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status || true
+      - name: Download the stills artifact
+        run: |
+          set -euo pipefail
+          gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json status,conclusion -q '.status + " " + (.conclusion // "")'
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n recon-step-stills -D stills
+          find stills -type f | sort
+      - name: Publish every capture as a release asset
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Design captures $RUN_ID" --notes "Every file the capture walk wrote for run $RUN_ID: the eight screens it took, the report, and any refused frame under failed/." --target "$GITHUB_SHA"
+          mapfile -t FILES < <(find stills -type f \( -name '*.png' -o -name 'design-capture-report.txt' \) | sort)
+          printf 'uploading %s files\n' "${#FILES[@]}"
+          printf '%s\n' "${FILES[@]}"
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Print the asset URLs
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[] | .name + "  " + .url'
