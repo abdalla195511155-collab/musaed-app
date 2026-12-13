@@ -5,6 +5,7 @@ import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.FileStatus
+import dev.musaed.app.data.McpFailureKind
 import dev.musaed.app.data.McpTool
 import dev.musaed.app.data.McpToolResult
 import kotlinx.coroutines.Dispatchers
@@ -128,7 +129,21 @@ object PythonTool {
             // workbook: both are things the model can still fix in its next call, so the check
             // goes back with the result instead of into a log nobody reads.
             val check = workbookCheck(runner, outputs)
-            McpToolResult(text(outcome, mounted, written, check), !outcome.ok)
+            val said = text(outcome, mounted, written.saved, check)
+            // A script that wrote a file the app could not keep has produced nothing the user can
+            // open, and that is the whole point of the call. It is reported as a failure with the
+            // reason, never as a run that went well with a file missing from Files.
+            if (written.unsaved.isNotEmpty()) {
+                return McpToolResult(
+                    said + " The script ran, but these outputs are not in Files: " +
+                        written.unsaved.joinToString("; ") +
+                        ". Do not tell the user a file is there when it is not.",
+                    true,
+                    failure = McpFailureKind.SAVE_FAILED,
+                    failureDetail = written.unsaved.joinToString("; ")
+                )
+            }
+            McpToolResult(said, !outcome.ok)
         } finally {
             // The copy is a copy: the file store keeps the originals, and the artifacts keep what
             // the script wrote, so nothing of value lives in the run folder.
@@ -253,14 +268,25 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
     }
 
     /** Everything the script left in `outputs/`, saved as real artifacts so the user can open them. */
-    private fun collect(outputs: File, artifacts: ArtifactStore, conversationId: String?): List<String> {
-        val found = outputs.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: return emptyList()
+    private fun collect(outputs: File, artifacts: ArtifactStore, conversationId: String?): Collected {
+        val found = outputs.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: return Collected()
         val saved = mutableListOf<String>()
+        val unsaved = mutableListOf<String>()
         var budget = MAX_OUTPUT_BYTES
-        for (file in found.take(MAX_OUTPUT_FILES)) {
-            if (file.length() > budget) continue
-            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
-            budget -= bytes.size
+        for (file in found) {
+            if (saved.size >= MAX_OUTPUT_FILES) {
+                unsaved += "${file.name} (over the $MAX_OUTPUT_FILES-file limit for one run)"
+                continue
+            }
+            if (file.length() > budget) {
+                unsaved += "${file.name} (larger than what one run may hand back)"
+                continue
+            }
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            if (bytes == null) {
+                unsaved += "${file.name} (could not be read back)"
+                continue
+            }
             val artifact = runCatching {
                 artifacts.saveBytes(
                     name = file.name,
@@ -269,11 +295,28 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
                     bytes = bytes,
                     conversationId = conversationId
                 )
-            }.getOrNull() ?: continue
+            }.getOrNull()
+            if (artifact == null) {
+                unsaved += "${file.name} (could not be saved on this phone)"
+                continue
+            }
+            budget -= bytes.size
             saved += "${file.name} (${bytes.size} bytes)"
         }
-        return saved
+        return Collected(saved, unsaved)
     }
+
+    /**
+     * What the run left in Files, and what it left behind.
+     *
+     * The second list is the point. A file written into the sandbox that never reached the store
+     * used to disappear here with a `continue`: the call came back green, the answer said the
+     * script ran, and the user looked in Files for a file that was never there.
+     */
+    internal data class Collected(
+        val saved: List<String> = emptyList(),
+        val unsaved: List<String> = emptyList()
+    )
 
     private fun kindOf(name: String): ArtifactKind = when (extension(name)) {
         "png", "jpg", "jpeg", "webp", "gif" -> ArtifactKind.IMAGE

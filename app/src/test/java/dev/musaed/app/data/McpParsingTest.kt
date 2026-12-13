@@ -52,6 +52,13 @@ class McpParsingTest {
     }
 
     @Test(expected = McpException::class)
+    fun `a call reply with no result object is malformed, not an empty success`() {
+        // Neither a result nor an error: this used to come back as McpToolResult("", false), which
+        // the panel drew as a finished step with nothing on it.
+        McpJson.parseToolResult("""{"jsonrpc":"2.0","id":3}""")
+    }
+
+    @Test(expected = McpException::class)
     fun `jsonrpc error raises`() {
         McpJson.parseToolResult("""{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"no such tool"}}""")
     }

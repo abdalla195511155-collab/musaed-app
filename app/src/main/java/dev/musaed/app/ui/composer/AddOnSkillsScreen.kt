@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.composer.AddOnComponent
+import dev.musaed.app.data.composer.AddOnComponents
 import dev.musaed.app.data.composer.ComponentSkill
 import dev.musaed.app.ui.forText
 
@@ -150,15 +151,16 @@ private fun SkillRow(skill: ComponentSkill, selected: Boolean, onClick: () -> Un
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    skill.name,
+                    AddOnComponents.skillName(skill.name),
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (skill.description.isNotBlank()) {
+                val sentence = AddOnComponents.skillDescription(skill.name, skill.description)
+                if (sentence.isNotBlank()) {
                     Text(
-                        skill.description,
-                        style = MaterialTheme.typography.labelSmall.forText(skill.description),
+                        sentence,
+                        style = MaterialTheme.typography.labelSmall.forText(sentence),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis

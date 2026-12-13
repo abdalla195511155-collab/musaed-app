@@ -175,6 +175,46 @@ object AddOnComponents {
         else -> "$count ملف"
     }
 
+    /**
+     * The components this app can name in Arabic.
+     *
+     * A plugin declares a wire name - `finance` - because that is what its manifest says and what
+     * an install record stores. The map names the same component «التمويل», and a person reading
+     * the sheet is not reading a manifest. Only the names below are translated: a component the
+     * table does not know keeps the name it declared, so nothing imported by hand is relabelled
+     * into something it is not.
+     */
+    private val KNOWN_COMPONENTS = mapOf("finance" to "التمويل")
+
+    /**
+     * The skills this app can name in Arabic, with the one line that says what each does.
+     *
+     * Same rule as KNOWN_COMPONENTS: the declared name is the key, and a skill whose name is
+     * Arabic already, or a name this table does not hold, passes through untouched.
+     */
+    private val KNOWN_SKILLS = mapOf(
+        "reconciliation" to ("مطابقة كشف البنك" to "طابق الكشف مع دفتر اليومية"),
+        "journal-entry" to ("تسجيل القيود اليومية" to "حوّل العمليات إلى قيود مرتبة"),
+        "journal-entries" to ("تسجيل القيود اليومية" to "حوّل العمليات إلى قيود مرتبة"),
+        "variance-analysis" to ("تحليل الفروقات" to "اشرح سبب أي فرق في الأرصدة"),
+        "expense-report" to ("تقرير المصروفات" to "ملخص شهري جاهز للمشاركة")
+    )
+
+    /** What to call a component: the app's own Arabic name, or the one it declares. */
+    fun componentName(name: String, id: String = ""): String {
+        val key = name.trim().lowercase()
+        KNOWN_COMPONENTS[key]?.let { return it }
+        val tail = id.trim().lowercase().substringAfterLast('/').substringAfterLast(':')
+        return KNOWN_COMPONENTS[tail] ?: name
+    }
+
+    /** What to call a skill: the app's own Arabic name, or the one it declares. */
+    fun skillName(name: String): String = KNOWN_SKILLS[name.trim().lowercase()]?.first ?: name
+
+    /** The one line under a skill: the app's own Arabic sentence, or the one it declares. */
+    fun skillDescription(name: String, description: String): String =
+        KNOWN_SKILLS[name.trim().lowercase()]?.second ?: description
+
     /** 1 مهارة واحدة، 2 مهارتين، 3-10 مهارات، 11 وأكتر مهارة. */
     fun arabicSkillCount(count: Int): String = when {
         count <= 0 -> "مفيش مهارات"

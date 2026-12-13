@@ -100,25 +100,37 @@ class ChatArtifactCardTest {
     }
 
     @Test
-    fun `a step row keeps one line closed and the answer when opened`() {
-        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "قراءة الكشف", 1L).first
+    fun `an opened step is a label per fact, never the answer's text`() {
+        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "قراءة الكشف", 1_000L).first
         val step = steps.first()
-        val long = "السطر الأول\n" + "بيانات ".repeat(400)
-        val done = dev.musaed.app.data.TurnSteps.finish(steps, step.id, true, long, 2L).first()
+        val answer = "statement: 600 rows rebuilt\nmatched 94 of 96\n2 exceptions\n" + "بيانات ".repeat(400)
+        val done = dev.musaed.app.data.TurnSteps.finish(steps, step.id, true, answer, 2_200L).first()
 
         assertTrue("the closed row is one line: ${done.detail}", !done.detail.contains("\n"))
-        assertTrue("and short enough for the panel", done.detail.length <= dev.musaed.app.data.TurnSteps.DETAIL_CHARS)
-        assertTrue("the opened row has more than the line", done.more.length > done.detail.length)
+        assertTrue("the opened row has facts", done.facts.isNotEmpty())
+        assertTrue("none of them is the answer's own prose", done.facts.none { it.contains("بيانات") })
+        assertTrue("the counts it states are kept", done.facts.any { it.contains("94") && it.contains("96") })
+        assertTrue("and the duration is one of them", done.facts.any { it.contains("1.2") })
         assertTrue(
-            "but never the whole two hundred thousand characters",
-            done.more.length <= dev.musaed.app.data.TurnSteps.OPENED_CHARS
+            "no more than a few labels",
+            done.facts.size <= dev.musaed.app.data.TurnSteps.OPENED_LINES
         )
     }
 
     @Test
-    fun `a short answer has nothing to open`() {
-        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "خطوة", 1L).first
-        val done = dev.musaed.app.data.TurnSteps.finish(steps, steps.first().id, true, "تم", 2L).first()
-        assertEquals("", done.more)
+    fun `a step that says nothing in numbers opens to nothing`() {
+        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "خطوة", 0L).first
+        val done = dev.musaed.app.data.TurnSteps.finish(steps, steps.first().id, true, "تم", 0L).first()
+        assertEquals(emptyList<String>(), done.facts)
+    }
+
+    @Test
+    fun `a step is named in words in both places, never by its wire name`() {
+        val label = dev.musaed.app.data.TurnSteps.label(
+            "musaed__reconcile_files",
+            """{"bank_file":"sep.pdf","ledger_file":"gl.xlsx"}"""
+        )
+        assertTrue("the wire name is not shown: $label", !label.contains("musaed__"))
+        assertTrue("the label says what the step was: $label", label.contains("مطابقة"))
     }
 }

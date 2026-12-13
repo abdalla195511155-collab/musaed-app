@@ -68,7 +68,7 @@ class ChatSendTest : AppUiTest() {
         startProvider()
         seedMockKeys(1)
 
-        waitForText("إيه اللي في دماغك")
+        waitForText("اختار مهارة")
         typeIntoField(0, "قول أهلاً")
         tapDesc("إرسال")
         waitForText("أهلاً بيك", 30_000)
@@ -81,7 +81,7 @@ class ChatSendTest : AppUiTest() {
         startProvider()
         seedMockKeys(2)
 
-        waitForText("إيه اللي في دماغك")
+        waitForText("اختار مهارة")
         typeIntoField(0, "جرّب")
         tapDesc("إرسال")
         waitForText("نسخة تانية", 40_000)
@@ -93,7 +93,7 @@ class ChatSendTest : AppUiTest() {
         startProvider()
         seedMockKeys(2)
 
-        waitForText("إيه اللي في دماغك")
+        waitForText("اختار مهارة")
         typeIntoField(0, "سؤال")
         tapDesc("إرسال")
         waitForText("أهلاً بيك", 30_000)

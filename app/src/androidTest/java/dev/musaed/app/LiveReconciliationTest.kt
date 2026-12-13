@@ -34,7 +34,7 @@ import org.junit.Test
  * green: the workflow maps a repository secret to the `musaedApiKey` runner argument.
  *
  * The skill is invoked by typing its `/reconciliation` token, which is the app's own documented
- * way to call a skill from the keyboard: the composer shows "المهارة في الرسالة: reconciliation"
+ * way to call a skill from the keyboard: the composer carries the skill as a chip above the input
  * and the send path loads that plugin's SKILL.md from the installed copy. The picker screens are
  * covered by ComposerAddOnsFlowTest and ComposerScreensTest.
  */
@@ -191,15 +191,16 @@ class LiveReconciliationTest : AppUiTest() {
         step("installed via $via: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
         step("installed: ${Graph.extensions.records.value.joinToString(",") { it.name }}")
 
-        // 3. Back to the chat with the workbook attached from Downloads, and the skill named.
+        // 3. Back to the chat with the workbook attached, and the skill named.
         // The import screen is a full screen with its own back arrow, not the drawer: leave it the
         // same way settings is left, or the drawer tap has no hamburger to find. A single back
         // press here has now failed twice on a screen that stayed put, so the leg is a loop that
         // checks the composer is actually there and says what was on screen when it was not.
         goToNewChat()
-        // Three real files: the general ledger workbook and both statements. Each is picked from
-        // the device's Downloads through the system picker, one at a time, because the picker's
-        // multi-select needs a long press and this path is the same one a person takes.
+        // Three real files: the general ledger workbook and both statements. Each is handed to the
+        // composer the way a picked document arrives, without driving DocumentsUI: that screen's
+        // layout differs by Android version and its first run shows an access prompt, and neither
+        // is what this test is about.
         step("attach the three files")
         val artifactsBefore = artifactCount()
         attachFromDownloads("gl.xlsx", 1)
@@ -221,7 +222,9 @@ class LiveReconciliationTest : AppUiTest() {
         assertTrue("the app's own reader could not read the staged statement: $readerProbe", readerProbe.contains("pages=63") && readerProbe.contains("usable=true"))
 
         typeIntoField(0, "/reconciliation طابق دفتر الأستاذ مع كشف حساب سبتمبر والكشفين المرفقين")
-        waitForText("المهارة في الرسالة: reconciliation", 20_000)
+        // The picked skill is a chip above the input now, and its × is what proves the chip is
+        // there: the typed token alone would match the text field itself.
+        awaitTrue(20_000) { hasDesc("شيل المهارة") }
         // The comparison against Claude's run is per turn, and the emulator keeps files between
         // runs, so the tool log starts empty: every call counted from here belongs to this turn.
         Graph.audit.clear()
@@ -502,7 +505,7 @@ class LiveReconciliationTest : AppUiTest() {
      * one, then opens the drawer and asks for a new chat, and the composer is what decides.
      */
     private fun goToNewChat() {
-        val hint = "إيه اللي في دماغك"
+        val hint = "اختار مهارة"
         for (attempt in 1..3) {
             if (hasText(hint)) return
             step("new chat: attempt $attempt")
@@ -582,48 +585,17 @@ class LiveReconciliationTest : AppUiTest() {
     private fun artifactNames(): String =
         File(app.filesDir, "artifacts").listFiles()?.filter { it.isFile }?.joinToString(",") { it.name }.orEmpty()
 
-    /** One attachment, picked from Downloads, waiting until the composer shows the chip. */
+    /** One attachment from the device's Downloads, waiting until the composer shows the chip. */
     private fun attachFromDownloads(name: String, expected: Int) {
         step("attach: $name")
-        // Exact: a chip already in the composer carries "شيل المرفق", which contains "مرفق", and
-        // substring matching tapped that instead of the attach button.
-        tapDescExact("مرفق")
-        pickFromDownloads(name)
-        awaitTrue(45_000) { attachedCount() >= expected }
+        // The fixture goes straight into the composer, without driving DocumentsUI: its layout
+        // differs by Android version and its first run shows an access prompt, and neither is what
+        // this test is about.
+        attachFromDevice(name, expected)
     }
 
     private fun attachedCount(): Int =
         compose.onAllNodesWithContentDescription("شيل المرفق", substring = true).fetchSemanticsNodes().size
-
-    private fun pickFromDownloads(name: String) {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        // The picker's rows are one line and this emulator's screen is 320 px wide, so a long file
-        // name is truncated with an ellipsis: "statement-september-2026.pdf" never appears in full
-        // and matching the whole name is why the second attachment was never offered. Match a
-        // prefix that still tells the two statements apart.
-        val probe = name.take(14)
-        // Say plainly whether the picker even opened: the attach tap going to the wrong node used
-        // to show up only as a 20 s wait for a file in a window that never appeared.
-        val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 15_000)
-        step("picker: open = $opened")
-        step("picker: waiting for $probe")
-        // The picker opens on Recents; the pushed file is there, and in Downloads.
-        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
-            // Not in Recents: open the roots drawer and choose Downloads itself. The old fallback
-            // clicked "Show roots" and then waited for a file that was still one tap away.
-            device.findObject(By.descContains("Show roots"))?.click()
-            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
-            device.findObject(By.text("Downloads"))?.click()
-            device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
-        }
-        val file = device.findObject(By.textStartsWith(probe))
-        assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
-        file.click()
-        // The picker is another app: wait until the app is in front again before touching
-        // Compose again, or the next query lands while a different window has focus.
-        val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
-        step("picker: closed, app in front = $back")
-    }
 
     private fun exportArtifacts() {
         val source = File(app.filesDir, "artifacts")

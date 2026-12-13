@@ -9,7 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -154,7 +156,8 @@ class ComposerScreensShotTest {
         ApplicationProvider.getApplicationContext<Application>()
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
-            MusaedTheme(darkTheme = false) {
+            // The app opens dark now, so a shot of a screen has to be taken on that ground.
+            MusaedTheme(darkTheme = true) {
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                     content()
                 }
@@ -186,6 +189,48 @@ class ComposerScreensShotTest {
                 color = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 ComposerAddMenuContent(onAttachFiles = {}, onAddOns = {})
+            }
+        }
+    }
+
+    @Test
+    fun approvalCard() = render("approval-card") {
+        // The card where a person decides whether something may write to their files: a sentence
+        // about what will happen, the files, then the three choices.
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center) {
+            dev.musaed.app.ui.chat.ToolApprovalCard(
+                approval = dev.musaed.app.data.ToolApproval(
+                    id = "call-1",
+                    server = "musaed",
+                    tool = "reconcile_files",
+                    argumentsJson = """{"bank_file":"كشف البنك يناير 2026.xlsx","ledger_file":"دفتر الأستاذ.xlsx"}""",
+                    changeNote = "هيقرا الملفين ويكتب ملف الفروقات."
+                ),
+                onAllowOnce = {},
+                onAlways = {},
+                onDeny = {}
+            )
+        }
+    }
+
+    @Test
+    fun addOnsSheet() = render("composer-addons-sheet") {
+        // The sheet's body in a sheet-shaped surface: a real ModalBottomSheet opens its own window,
+        // which a decor-view capture cannot see.
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                dev.musaed.app.ui.composer.AddOnComponentsContent(
+                    components = listOf(finance, other),
+                    selectedId = finance.id,
+                    onOpenComponent = {},
+                    onManage = {},
+                    modifier = Modifier.fillMaxWidth(),
+                    sheet = true,
+                    onBack = {}
+                )
             }
         }
     }

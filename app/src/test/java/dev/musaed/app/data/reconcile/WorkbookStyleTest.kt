@@ -100,17 +100,33 @@ class WorkbookStyleTest {
         assertTrue("the adjusted bank balance uses the two transit rows", summary.contains("<f>B9+B11-B12</f>"))
         assertTrue(
             "the debit total sums the ledger sheet's own column",
-            summary.contains("<f>SUM(&apos;دفتر الأستاذ&apos;!H2:H241)</f>")
+            summary.contains("<f>SUM(&apos;دفتر الأستاذ&apos;!H2:H315)</f>")
         )
         assertTrue(
             "the credit total sums the ledger sheet's other column",
-            summary.contains("<f>-SUM(&apos;دفتر الأستاذ&apos;!I2:I241)</f>")
+            summary.contains("<f>-SUM(&apos;دفتر الأستاذ&apos;!I2:I315)</f>")
         )
         assertTrue(
             "the residual comes off the daily sheet's running total",
             summary.contains("!I62</f>")
         )
         assertTrue("the final difference is the two adjusted balances", summary.contains("<f>ROUND(B13-B24,2)</f>"))
+    }
+
+    @Test
+    fun `ledger sheet includes matched and unmatched postings and agrees with the attached GL`() {
+        val xml = parts(report())
+        val ledger = xml.getValue("xl/worksheets/sheet2.xml")
+        fun sumColumn(col: String): java.math.BigDecimal = Regex(
+            "<c r=\"" + col + "([0-9]+)\"(?![^>]*\\bt=)[^>]*><v>(-?[0-9.]+)</v></c>"
+        ).findAll(ledger).filter { it.groupValues[1].toInt() > 1 }.fold(java.math.BigDecimal.ZERO) { sum, cell ->
+            sum + cell.groupValues[2].toBigDecimal()
+        }.setScale(2)
+        assertEquals("314 postings plus header", 315, Regex("<row r=").findAll(ledger).count())
+        // Independent Decimal totals from the generated GL (posting rows, not the opening row).
+        assertEquals("324971.29".toBigDecimal(), sumColumn("H"))
+        assertEquals("378576.49".toBigDecimal(), sumColumn("I"))
+        assertTrue(xml.getValue("xl/sharedStrings.xml").contains("غير مطابق"))
     }
 
     /** The workbook the app itself would write for the fixture: same report, same writer. */

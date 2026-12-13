@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.musaed.app.data.ToolApproval
@@ -39,6 +40,12 @@ class ApprovalCardTest {
             }
         }
 
+        // What a person decides on is a sentence, not a wire name: neither the tool's id nor the
+        // server it came from is anywhere on the card's face.
+        compose.onNodeWithText("أداة هتشتغل على notes.md").assertIsDisplayed()
+        compose.onNodeWithText("write_file").assertDoesNotExist()
+        compose.onNodeWithText("سيرفر الاختبار", substring = true).assertDoesNotExist()
+
         compose.onNodeWithText("السماح مرة").performClick()
         assertEquals("once", decision)
 
@@ -47,5 +54,9 @@ class ApprovalCardTest {
 
         compose.onNodeWithText("رفض").performClick()
         assertEquals("deny", decision)
+
+        // The id and the server are still there for support, one tap away.
+        compose.onNodeWithText("التفاصيل التقنية").performClick()
+        compose.onNodeWithText("سيرفر الاختبار · write_file").assertIsDisplayed()
     }
 }

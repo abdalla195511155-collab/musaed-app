@@ -71,7 +71,7 @@ class ComposerScreensTest {
     )
 
     @Test
-    fun theAddMenuListsFourEntriesInOrderAndOnlyTheRealOnesAnswer() {
+    fun theAddMenuListsTheDesignsThreeRowsInOrder() {
         var last = ""
         compose.setContent {
             MusaedTheme(darkTheme = false) {
@@ -83,26 +83,23 @@ class ComposerScreensTest {
             }
         }
 
-        val attachY = compose.onNodeWithText("إرفاق أو إضافة ملفات").fetchSemanticsNode().positionInRoot.y
-        val designY = compose.onNodeWithText("نظام التصميم").fetchSemanticsNode().positionInRoot.y
-        val addOnsY = compose.onNodeWithText("الإضافات").fetchSemanticsNode().positionInRoot.y
+        val attachY = compose.onNodeWithText("إرفاق ملف أو صورة").fetchSemanticsNode().positionInRoot.y
+        val addOnsY = compose.onNodeWithText("المهارات والإضافات").fetchSemanticsNode().positionInRoot.y
         val memoryY = compose.onNodeWithText("الذاكرة").fetchSemanticsNode().positionInRoot.y
-        assertTrue("files, then design system, then add-ons, then memory",
-            attachY < designY && designY < addOnsY && addOnsY < memoryY)
+        assertTrue("files, then the tinted row, then memory",
+            attachY < addOnsY && addOnsY < memoryY)
+        assertTrue("the tinted row says what it leads to", shows("اختار مهارة جاهزة وابدأ بيها"))
 
-        // Nothing behind these two yet, so they are labelled and cannot be tapped.
-        compose.onNode(hasText("نظام التصميم") and hasClickAction()).assertDoesNotExist()
-        compose.onNode(hasText("الذاكرة") and hasClickAction()).assertDoesNotExist()
-        assertTrue(shows("لسه مش متاح"))
-
-        compose.onNode(hasText("إرفاق أو إضافة ملفات") and hasClickAction()).performClick()
+        compose.onNode(hasText("إرفاق ملف أو صورة") and hasClickAction()).performClick()
         assertEquals("attach", last)
 
-        // Add-ons opens in place now; managing and adding is the row at the bottom of it.
-        compose.onNode(hasText("الإضافات") and hasClickAction()).performClick()
-        compose.waitForIdle()
-        compose.onNode(hasText("إدارة الإضافات وإضافة جديدة") and hasClickAction()).performClick()
+        // The tinted row is the one that goes somewhere: the add-on list.
+        compose.onNode(hasText("المهارات والإضافات") and hasClickAction()).performClick()
         assertEquals("addons", last)
+
+        // The app has no memory, so the row says that and answers nothing.
+        assertTrue(shows("لسه مش موجودة في النسخة دي"))
+        compose.onNode(hasText("الذاكرة") and hasClickAction()).assertDoesNotExist()
     }
 
     @Test
@@ -120,16 +117,23 @@ class ComposerScreensTest {
             }
         }
 
+        compose.onNodeWithText("مثبتة").assertIsDisplayed()
         compose.onNodeWithText("أدوات المحاسبة").assertIsDisplayed()
-        compose.onNodeWithText("مفعّل · مهارتين").assertIsDisplayed()
-        compose.onNodeWithText("finance").assertIsDisplayed()
-        compose.onNodeWithText("مفعّل · مهارة واحدة").assertIsDisplayed()
-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").assertIsDisplayed()
+        // One line under each name: what the add-on says it is, and nothing else.
+        compose.onNodeWithText("حزمة مهارات مالية").assertIsDisplayed()
+        compose.onNodeWithText("التمويل").assertIsDisplayed()
+        compose.onNodeWithText("Financial workflows").assertIsDisplayed()
+        // The map's second section. The app has no catalogue, so it says so instead of listing
+        // entries that do not exist, and the kinds of component are not a section of their own.
+        compose.onNodeWithText("متاحة").assertIsDisplayed()
+        compose.onNodeWithText("مفيش إضافات معلنة", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("أنواع المكوّنات").assertDoesNotExist()
+        compose.onNodeWithText("إضافة أو إدارة الإضافات").assertIsDisplayed()
 
         compose.onNodeWithText("أدوات المحاسبة").performClick()
         assertEquals("addon:owner/finance-tools", opened)
 
-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
+        compose.onNodeWithText("إدارة").performClick()
         assertTrue(managed)
     }
 
@@ -147,8 +151,8 @@ class ComposerScreensTest {
             }
         }
 
-        compose.onNodeWithText("مفيش إضافات متثبتة").assertIsDisplayed()
-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
+        compose.onNodeWithText("مفيش إضافة متثبتة", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("إدارة").performClick()
         assertTrue(managed)
     }
 
@@ -193,9 +197,10 @@ class ComposerScreensTest {
             }
         }
 
-        compose.onNodeWithText("reconciliation").assertIsDisplayed()
-        compose.onNodeWithText("Reconcile accounts by comparing GL balances to subledgers")
-            .assertIsDisplayed()
+        // A skill the app knows is named and described in the map's own words, not by the Latin
+        // name and sentence its SKILL.md carries.
+        compose.onNodeWithText("مطابقة كشف البنك").assertIsDisplayed()
+        compose.onNodeWithText("طابق الكشف مع دفتر اليومية").assertIsDisplayed()
         // The one in play is marked, so the list agrees with the composer.
         compose.onNodeWithContentDescription("مختارة للمحادثة").assertIsDisplayed()
     }
