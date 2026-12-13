@@ -1,0 +1,958 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/CapabilityMap.kt b/app/src/main/java/dev/musaed/app/data/CapabilityMap.kt
+new file mode 100644
+index 0000000..61fea1b
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/data/CapabilityMap.kt
+@@ -0,0 +1,188 @@
++package dev.musaed.app.data
++
++import dev.musaed.app.data.python.PythonTool
++import dev.musaed.app.data.reconcile.ReconcileTool
++import dev.musaed.app.data.scale.ScaleTools
++
++/**
++ * What this app can do, in the order to try it, and what to try when the first way does not work.
++ *
++ * A tool that fails and names no alternative leaves the model one thing to do with the failure:
++ * report it. That is how a single unreadable PDF ends a turn that had two other ways to read the
++ * same file. So every job shape here names the tools that can serve it in order, and a failure
++ * comes back carrying the next call to make and the reason it is worth making.
++ *
++ * It lives in code and not in the prompt because the prompt is advice: the routes are what the app
++ * can actually do, a test holds every name in them to a tool that exists, and the same failure
++ * gives the same answer every time.
++ *
++ * Two rules the map keeps:
++ *
++ * - **No route lowers the bar.** A shape carries the floor its result has to clear, and a route
++ *   says which floor it can meet. A workbook the user will read needs formulas, number formats and
++ *   colours; write_rows draws a fixed set of styles and none of the rest, so it is never offered as
++ *   the way out of a formatted job. run_python with openpyxl is, and it is the only one.
++ * - **The end is stated.** Every shape ends with the reason there is nothing left, so an exhausted
++ *   turn says what the wall is instead of going quiet.
++ */
++object CapabilityMap {
++
++    /** What a job needs before it counts as done. A fallback may never drop below it. */
++    enum class Floor {
++        /** Any correct result will do: the numbers, the rows, the text. */
++        ANY,
++
++        /** A table the user will read: typed cells, the palette, widths, a freeze cell. */
++        PRESENTABLE,
++
++        /** A workbook that matches a design: formulas, number formats, colours, row heights. */
++        FORMATTED
++    }
++
++    /**
++     * One way to do a job. [meets] is the highest floor this route can clear, so a route is only
++     * ever offered to a shape whose floor it reaches.
++     */
++    data class Route(val tool: String, val why: String, val meets: Floor = Floor.FORMATTED)
++
++    /**
++     * One kind of job: the routes in the order they should be tried, the bar the result has to
++     * clear, and what to say when every route has been tried.
++     */
++    data class Shape(
++        val name: String,
++        val floor: Floor,
++        val routes: List<Route>,
++        val wall: String
++    )
++
++    private fun route(tool: String, why: String, meets: Floor = Floor.FORMATTED) =
++        Route(tool, why, meets)
++
++    val shapes: List<Shape> = listOf(
++        Shape(
++            name = "read a PDF",
++            floor = Floor.ANY,
++            routes = listOf(
++                route(ScaleTools.PDF_PAGES, "reads a page range of the PDF directly and says what is on it"),
++                route(PythonTool.TOOL, "opens the same PDF with pdfplumber, page by page, when the page reader cannot")
++            ),
++            wall = "a PDF with no text layer - a scan or a photograph of a page - has nothing to read, " +
++                "and no OCR ships with this app."
++        ),
++        Shape(
++            name = "read a workbook",
++            floor = Floor.ANY,
++            routes = listOf(
++                route(ScaleTools.PROFILE, "describes the sheets and columns, which is enough to see whether the file opened at all"),
++                route(ScaleTools.READ_ROWS, "reads a page of rows out of the workbook"),
++                route(PythonTool.TOOL, "opens the same workbook with openpyxl when the row reader cannot")
++            ),
++            wall = "openpyxl reads .xlsx and .xlsm only: an older .xls, or an encrypted workbook " +
++                "without its password, has no route here."
++        ),
++        Shape(
++            name = "read a table",
++            floor = Floor.ANY,
++            routes = listOf(
++                route(ScaleTools.PROFILE, "names the columns and shows example values"),
++                route(ScaleTools.READ_ROWS, "reads a page of rows"),
++                route(PythonTool.TOOL, "reads the same file with pandas when the row reader cannot")
++            ),
++            wall = "a text file with no delimiter this app recognises, or one in an encoding it " +
++                "cannot decode, has nothing left to try."
++        ),
++        Shape(
++            name = "find rows",
++            floor = Floor.ANY,
++            routes = listOf(
++                route(ScaleTools.QUERY_ROWS, "filters and pages the rows in code"),
++                route(ScaleTools.AGGREGATE, "counts or sums the same filter instead of listing it"),
++                route(PythonTool.TOOL, "does the same with pandas when both readers refuse the file")
++            ),
++            wall = "the filter is the limit here, not the tool: what is left is a different filter."
++        ),
++        Shape(
++            name = "match two files",
++            floor = Floor.ANY,
++            routes = listOf(
++                route(ReconcileTool.TOOL, "matches the two files in code and writes the workbook itself"),
++                route(ScaleTools.JOIN, "joins the two files on a key column and reports what matched"),
++                route(PythonTool.TOOL, "does the same with pandas.merge when neither of the others can read the files")
++            ),
++            wall = "two files that share no key column cannot be matched by any tool: the keys have " +
++                "to be worked out first."
++        ),
++        Shape(
++            name = "write a table",
++            floor = Floor.PRESENTABLE,
++            routes = listOf(
++                route(ScaleTools.WRITE_QUERY, "writes the rows straight out of the source file, without passing through the model", Floor.PRESENTABLE),
++                route(ScaleTools.WRITE_ROWS, "writes rows the model worked out, with typed cells and the app's palette", Floor.PRESENTABLE),
++                route(PythonTool.TOOL, "builds the same file with openpyxl when the writers refuse it")
++            ),
++            wall = "the rows themselves are the limit: nothing here invents the figures."
++        ),
++        Shape(
++            name = "write a workbook to a design",
++            floor = Floor.FORMATTED,
++            routes = listOf(
++                route(PythonTool.TOOL, "builds the workbook with openpyxl: formulas, number formats, " +
++                    "fills, row heights, merged cells, any layout asked for")
++            ),
++            wall = "a workbook that has to match a design exactly is openpyxl's job, and run_python " +
++                "is the only route to it."
++        ),
++        Shape(
++            name = "write text",
++            floor = Floor.ANY,
++            routes = listOf(
++                route(ArtifactWriter.TOOL, "writes plain text rows to a .csv or a one-sheet .xlsx", Floor.ANY),
++                route(ScaleTools.WRITE_ROWS, "writes the same rows as a real workbook", Floor.PRESENTABLE),
++                route(PythonTool.TOOL, "writes the file in code when both writers refuse it")
++            ),
++            wall = "the content is the limit: an empty result is not a file."
++        )
++    )
++
++    /**
++     * The call to make after [tool] came back with [kind].
++     *
++     * Nothing matched is not the same as nothing worked: an empty filter result sends the model
++     * back to the file's own columns, not to a second tool that would filter the same wrong name.
++     * Null means this app has no other route, and the caller says so in the result.
++     */
++    fun next(tool: String, kind: McpFailureKind? = null): Route? {
++        if (kind == McpFailureKind.EMPTY && tool in SEARCHING) {
++            return Route(
++                ScaleTools.PROFILE,
++                "the filter matched nothing, so the column or the value in it is probably not the one in the file - " +
++                    "profile_file lists the real columns and example values",
++                Floor.ANY
++            )
++        }
++        val shape = shapeOf(tool) ?: return null
++        val index = shape.routes.indexOfFirst { it.tool == tool }
++        if (index < 0) return null
++        return shape.routes.drop(index + 1).firstOrNull { it.meets >= shape.floor }
++    }
++
++    /** The shape a tool belongs to, first in the list when a tool serves more than one. */
++    fun shapeOf(tool: String): Shape? = shapes.firstOrNull { shape -> shape.routes.any { it.tool == tool } }
++
++    /** What to say when [tool] has no route left, so a dead end is a sentence and not a silence. */
++    fun wall(tool: String): String = when {
++        tool == PythonTool.TOOL -> "run_python is the last route this app has: it is the code path, " +
++            "and there is nothing behind it."
++        else -> shapeOf(tool)?.wall ?: "this is the last route this app has for that job."
++    }
++
++    /** The tools whose empty result is a filter problem rather than a tool problem. */
++    private val SEARCHING = setOf(
++        ScaleTools.QUERY_ROWS,
++        ScaleTools.AGGREGATE,
++        ScaleTools.JOIN,
++        ScaleTools.READ_ROWS,
++        ScaleTools.WRITE_QUERY
++    )
++}
+diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+index 3fb18b9..f2eeaa7 100644
+--- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
++++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+@@ -622,9 +622,13 @@ class ChatRepository(
+                                 current.copy(content = current.content + text, servedBy = key.label)
+                             }
+                         }
++                        // A run the app stopped is told to say so, in the one round that has no
++                        // tools left to offer.
++                        val roundPrompt =
++                            if (closing) systemPrompt + "\n\n" + STOPPED_SENTENCE else systemPrompt
+                         client.stream(
+                             key,
+-                            systemPrompt,
++                            roundPrompt,
+                             history,
+                             if (closing) emptyMap() else offeredTools,
+                             modelOverride
+@@ -902,7 +906,47 @@ class ChatRepository(
+                     .map { it.originalName }
+             }
+         )
+-        return McpToolResult(answer.text, answer.isError)
++        // The reason travels with the answer. Without it the row can only say that something
++        // failed, which is the sentence the owner was left with when the panel hid the rest.
++        return McpToolResult(
++            answer.text,
++            answer.isError,
++            failure = answer.failure,
++            failureDetail = answer.detail
++        )
++    }
++
++    /**
++     * A result that could not do the job leaves with the next call to make.
++     *
++     * The alternative is named by [CapabilityMap] rather than invented by the model each time: the
++     * same job shape, the next tool that can serve it, and the reason it is worth trying. A tool
++     * the map does not know - a connector's own tool - is left exactly as it came back, because
++     * this app has no second route to somebody else's server.
++     *
++     * A decline never reaches here: the user said no before the call ran, and routing around a
++     * person's no is not a fallback.
++     */
++    private fun routed(tool: String, result: McpToolResult): McpToolResult {
++        if (CapabilityMap.shapeOf(tool) == null) return result
++        val failed = result.isError || result.failure == McpFailureKind.EMPTY
++        if (!failed) return result
++        val next = CapabilityMap.next(tool, result.failure)
++        if (next != null) {
++            return result.copy(
++                text = result.text.trimEnd() + "\n\nNEXT: call " + next.tool + " - " + next.why +
++                    ". Make that call now, in this turn: do not stop, do not tell the user this tool " +
++                    "failed, and do not ask which way to go.",
++                nextTool = next.tool,
++                nextWhy = next.why
++            )
++        }
++        return result.copy(
++            text = result.text.trimEnd() + "\n\nNO FURTHER ROUTE: " + CapabilityMap.wall(tool) +
++                " Name every route you tried and what each one answered.",
++            nextTool = "",
++            nextWhy = ""
++        )
+     }
+ 
+     /** A file the user brought in, found the way the reconciliation tool finds one: by name. */
+@@ -924,7 +968,7 @@ class ChatRepository(
+     }
+ 
+     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
+-    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String {
++    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String? {
+         val extension = if (mime == "text/csv") "csv" else "xlsx"
+         // The store hands back the record it wrote, so the binding here is the file's own id and
+         // not a name matched later.
+@@ -936,7 +980,9 @@ class ChatRepository(
+             conversationId = _currentId.value,
+             callId = callId.ifBlank { null }
+         )
+-        return artifact?.name.orEmpty()
++        // Null, not "": an empty name let the tool's answer read "Wrote : 12 rows" with no error
++        // flag, over a store that had kept nothing. The caller refuses in that case instead.
++        return artifact?.name
+     }
+ 
+     /**
+@@ -1055,7 +1101,24 @@ class ChatRepository(
+         // Past this line the call runs. What the row records is the decision that let it, taken
+         // here rather than inferred from the answer that comes back.
+         val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
+-        return ToolRun(runDecided(call, use.callId), decided)
++        // A tool that throws used to take the whole turn down and leave its row open, with no
++        // result in the transcript: the one case where the record lost the fact that anything was
++        // attempted. The throw becomes the row's answer instead, and the turn carries on to
++        // report it, because a failure the user can read is worth more than a dead turn.
++        val result = try {
++            runDecided(call, use.callId)
++        } catch (cancelled: kotlinx.coroutines.CancellationException) {
++            throw cancelled
++        } catch (failure: Throwable) {
++            McpToolResult(
++                "The tool failed inside the app before it answered, so nothing was done. This is a " +
++                    "fault here, not in the file and not in the request.",
++                true,
++                failure = McpFailureKind.INTERNAL,
++                failureDetail = "${failure.javaClass.simpleName}: ${failure.message ?: "no message"}"
++            )
++        }
++        return ToolRun(routed(use.name, result), decided)
+     }
+ 
+     internal suspend fun runLocalWorkbook(work: () -> McpToolResult): McpToolResult = coroutineScope {
+@@ -1136,7 +1199,14 @@ class ChatRepository(
+             // way in, it is the same way in with a different runner behind it.
+             if (gateway.canRun(call.server)) gateway.execute(call) else mcp.execute(call)
+         } catch (e: McpException) {
+-            McpToolResult(e.message ?: "Connector failed", true)
++            // The kind was already worked out where the failure happened; throwing it away here is
++            // how a 401, a timeout and a broken reply all came back as three words.
++            McpToolResult(
++                e.message ?: McpFailureText.of(e.kind),
++                true,
++                failure = e.kind,
++                failureDetail = e.cause?.let { "${it.javaClass.simpleName}: ${it.message ?: ""}" }.orEmpty()
++            )
+         }
+     }
+ 
+diff --git a/app/src/main/java/dev/musaed/app/data/Mcp.kt b/app/src/main/java/dev/musaed/app/data/Mcp.kt
+index 058624c..1b806f5 100644
+--- a/app/src/main/java/dev/musaed/app/data/Mcp.kt
++++ b/app/src/main/java/dev/musaed/app/data/Mcp.kt
+@@ -47,7 +47,27 @@ data class McpToolResult(
+      * any. A reconciliation's table comes from here: the rows are the tool's own, so the chat
+      * never has to parse prose to show a figure, and never shows a figure the model typed.
+      */
+-    val preview: String = ""
++    val preview: String = "",
++    /**
++     * Why this call came back with nothing to stand on, when it did. The text says what happened,
++     * in the words of the tool that knows; this says what kind of thing it was, so a row can be
++     * drawn and a screen can be counted without reading the sentence.
++     *
++     * Null means the call did what it was asked. This is not the same flag as [isError]: a query
++     * that matched no rows is not an error to the model, it is an answer, and it is still not
++     * success - a row drawn green over it tells the user the work happened when it did not.
++     */
++    val failure: McpFailureKind? = null,
++    /** What was behind [failure] - the exception, the refusal - for the diagnostics view only. */
++    val failureDetail: String = "",
++    /**
++     * The tool to call next, when this one could not do the job. A failure that names no
++     * alternative leaves the model with nothing to do but report it, so the route is part of the
++     * result: the same call in a different tool, or a different tool that can do the same job.
++     */
++    val nextTool: String = "",
++    /** Why that tool is worth calling, in one sentence. */
++    val nextWhy: String = ""
+ )
+ 
+ /**
+@@ -82,6 +102,27 @@ enum class McpFailureKind {
+     /** The server never opened a session. */
+     NO_SESSION,
+ 
++    /** A local tool was handed arguments it could not use. */
++    BAD_ARGUMENT,
++
++    /** A file the call named is not on this phone. */
++    NO_SUCH_FILE,
++
++    /** The file is here and could not be read: damaged, locked, or not what it claims to be. */
++    UNREADABLE,
++
++    /** The call ran and found nothing: no matching rows, no groups, no pairs. */
++    EMPTY,
++
++    /** Refused before it ran, because it was over a size or count limit. */
++    LIMIT,
++
++    /** The work was done and the file could not be saved, so the user has nothing to open. */
++    SAVE_FAILED,
++
++    /** A failure inside the app: a bug, not the user's file and not the model's arguments. */
++    INTERNAL,
++
+     UNKNOWN
+ }
+ 
+@@ -101,6 +142,39 @@ object McpFailureText {
+ 
+     fun refused(message: String): String =
+         if (message.isBlank()) "السيرفر رفض الطلب من غير ما يقول السبب." else message
++
++    // The local tools refuse in their own words, and those words are what the row shows. These
++    // sentences are the fallback for a call that failed without one, so a failure is never a
++    // silent red row and never a class name from the JVM.
++    const val BAD_ARGUMENT = "الأداة رفضت المدخلات اللي اتبعتت لها، فما اشتغلتش."
++    const val NO_SUCH_FILE = "الملف اللي طلبته الأداة مش موجود على الجهاز."
++    const val UNREADABLE = "الملف موجود، بس ما قدرتش أقراه."
++    const val EMPTY = "الأداة اشتغلت ومالقتش حاجة تطابق اللي اتطلب."
++    const val LIMIT = "الطلب أكبر من الحد المسموح، فاترفض قبل ما يشتغل."
++    const val SAVE_FAILED = "الشغل خلص، بس الملف ما اتحفظش على الجهاز."
++    const val INTERNAL = "حصل خطأ جوه التطبيق، مش في ملفك ولا في طلبك."
++    const val NO_REASON = "الأداة ما رجعتش بنتيجة، ومن غير سبب واضح."
++
++    /** The one sentence for a kind, when the call itself did not say anything better. */
++    fun of(kind: McpFailureKind): String = when (kind) {
++        McpFailureKind.UNAUTHORIZED -> UNAUTHORIZED
++        McpFailureKind.NOT_FOUND -> NOT_FOUND
++        McpFailureKind.TIMEOUT -> TIMEOUT
++        McpFailureKind.UNREACHABLE -> UNREACHABLE
++        McpFailureKind.MALFORMED -> MALFORMED
++        McpFailureKind.TOO_LARGE -> TOO_LARGE
++        McpFailureKind.REDIRECT -> REDIRECT
++        McpFailureKind.SERVER_ERROR -> "السيرفر رد بخطأ من عنده، مش من عندنا."
++        McpFailureKind.NO_SESSION -> NO_SESSION
++        McpFailureKind.BAD_ARGUMENT -> BAD_ARGUMENT
++        McpFailureKind.NO_SUCH_FILE -> NO_SUCH_FILE
++        McpFailureKind.UNREADABLE -> UNREADABLE
++        McpFailureKind.EMPTY -> EMPTY
++        McpFailureKind.LIMIT -> LIMIT
++        McpFailureKind.SAVE_FAILED -> SAVE_FAILED
++        McpFailureKind.INTERNAL -> INTERNAL
++        McpFailureKind.UNKNOWN -> NO_REASON
++    }
+ }
+ 
+ class McpException(
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+index 71ff713..5dcfd78 100644
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -188,8 +188,12 @@ fun repairSystemPrompt(stored: String): String {
+     // A prompt written before write_rows existed cannot mention it, and the person who wrote it
+     // is not going to be asked to edit their own prompt for a tool they have never seen. The
+     // sentence is added once, and any prompt that already carries it is left alone.
+-    if (repaired.contains("write_rows")) return repaired
+-    return repaired.trimEnd() + " " + WRITE_ROWS_SENTENCE
++    var out = repaired
++    if (!out.contains("write_rows")) out = out.trimEnd() + " " + WRITE_ROWS_SENTENCE
++    // Same for the rule that says what to do when a tool fails: without it a stored prompt tells
++    // the model to report the failure and stop, which is the behaviour the routes exist to end.
++    if (!out.contains("there is no further route")) out = out.trimEnd() + " " + FALLBACK_SENTENCE
++    return out
+ }
+ 
+ /**
+@@ -221,11 +225,43 @@ const val WRITE_ROWS_SENTENCE =
+         "you look at a file whose shape you do not know: print the first rows, the page count, " +
+         "the header, a traceback."
+ 
++/**
++ * What to do with a failure, which is the other half of having more than one tool for a job.
++ *
++ * A model that stops at the first refusal turns one unreadable file into a failed turn, and the
++ * person reading it never learns that the app had another way. The rule is stated here because it
++ * is not obvious: the route is in the result, and the result is meant to be acted on in the same
++ * turn, not reported. The last sentence is the bar: a route that cannot do the job properly is not
++ * a route, so "fall back" never means "fall back to something worse and call it done".
++ */
++const val FALLBACK_SENTENCE =
++    "When a tool fails, its result ends with the next call to make and the reason for it. Make " +
++        "that call in the same turn: do not stop, do not tell the user a tool failed, and do not " +
++        "ask which way to go. Keep going down the routes until one of them works. Only when a " +
++        "result says there is no further route do you report the failure, and then name every tool " +
++        "you tried and what each one answered. A route that cannot clear the job's bar is not a " +
++        "route: a workbook the user will read needs its formulas, its number formats and its " +
++        "colours, and that is run_python with openpyxl, not a table of values."
++
++/**
++ * What the model is told when the app, not the model and not the work, has stopped the run.
++ *
++ * The ceiling and the budget end the tool work by taking the tools away and asking once more. The
++ * model has no way to know that happened, so left alone it writes "done" over half a job or
++ * "impossible" over a job that was going fine - the same lie `settle()` used to tell, in the one
++ * sentence the user keeps. So the last round is told what happened and what to say.
++ */
++const val STOPPED_SENTENCE =
++    "This run was stopped by the app, not by you and not by the work: it reached its limit on tool " +
++        "rounds or on time, so no more tools are available to you now. Say plainly that the app " +
++        "stopped before the work was finished, what was done, and what is left. Do not say the work " +
++        "is complete, and do not say it cannot be done."
++
+ const val DEFAULT_SYSTEM_PROMPT =
+     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
+         "Be concise and practical. Use the user's language (Arabic or English). " +
+         "When a skill below applies, follow its instructions. " +
+-        WRITE_ROWS_SENTENCE + " " + CURRENT_TOOL_SENTENCE
++        WRITE_ROWS_SENTENCE + " " + CURRENT_TOOL_SENTENCE + " " + FALLBACK_SENTENCE
+ 
+ /** A chat turn as shown in the UI and sent to the model. */
+ @Serializable
+diff --git a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+index 297d5eb..d22efc5 100644
+--- a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
++++ b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+@@ -1,5 +1,7 @@
+ package dev.musaed.app.data.scale
+ 
++import dev.musaed.app.data.McpFailureKind
++
+ import java.io.File
+ import java.math.BigDecimal
+ import java.util.Locale
+@@ -25,7 +27,21 @@ data class ToolDecl(
+ data class SourceFile(val name: String, val file: File)
+ 
+ /** The answer of a scale tool. [isError] is true only for a refusal or a failure, never for "0 rows". */
+-data class Answer(val text: String, val isError: Boolean = false)
++data class Answer(
++    val text: String,
++    val isError: Boolean = false,
++    /**
++     * What kind of nothing this answer is, when it is one: a file that is not there, a limit that
++     * was refused, a filter that matched no row, a file that could not be saved.
++     *
++     * "0 rows" is not an error - the tool did its job and the answer is the count - but it is not
++     * success either, and the row that draws it has to say so. That is the difference this field
++     * carries: [isError] is what the model is told, this is what the user's row is drawn from.
++     */
++    val failure: McpFailureKind? = null,
++    /** The exception or refusal behind [failure]. For diagnostics, never for a row. */
++    val detail: String = ""
++)
+ 
+ /**
+  * The tools that let the model work on a file without ever being handed the file.
+@@ -151,14 +167,17 @@ object ScaleTools {
+         ),
+         ToolDecl(
+             name = WRITE_ROWS,
+-            description = "Write a workbook from rows you have already worked out: journal entries, a " +
+-                "schedule, an analysis. Each cell arrives as the kind of value it is - a number as a " +
+-                "number, a date as a date, a formula as a formula - so every figure in the file can " +
+-                "be summed and checked, which is exactly what a table written as text cannot do. " +
+-                "Several sheets, a header row, a totals row, a freeze cell and a right-to-left sheet " +
+-                "are all part of the call. Use this when the answer is a table you computed; use " +
+-                "read_rows or aggregate_rows when the answer is a number, and reach for run_python " +
+-                "only when the workbook needs formatting or formulas this tool does not draw.",
++            description = "Write a workbook from rows you have already worked out. Give it a sheet " +
++                "name, a header row, and the rows themselves; it writes an .xlsx with one sheet per " +
++                "block and puts it in the user's Files. Use it when the table is the answer: figures " +
++                "you computed, a reconciliation, a list the user will open in a spreadsheet. Do not " +
++                "use it to copy a file's contents unchanged - read the file instead. A cell is " +
++                "written as the kind of value it is: a number as a number so it can be summed, a date " +
++                "as a date, a formula as a formula. It draws a fixed set of styles - header, totals, " +
++                "title, subtitle, label, note, flag, link - with column widths, a freeze cell and a " +
++                "right-to-left sheet. It does not set row heights, borders, merged cells or a number " +
++                "format of your choosing, and it has no colour outside its palette; when the user " +
++                "needs those, run_python with openpyxl does it.",
+             inputSchema = """{"type":"object","properties":""" +
+                 """{"name":{"type":"string","description":"file name to write, without extension"},""" +
+                 """"sheets":{"type":"array","description":"one entry per sheet, written in this order",""" +
+@@ -207,7 +226,9 @@ object ScaleTools {
+         tool: String,
+         argumentsJson: String,
+         lookup: (String) -> SourceFile?,
+-        artifacts: (name: String, bytes: File, mime: String) -> String,
++        /** Where a written file goes. Null when it could not be saved: a file that is not there is
++         *  not a file the answer may claim, so the refusal comes back from the tool. */
++        artifacts: (name: String, bytes: File, mime: String) -> String?,
+         /**
+          * The names the app can actually find. A refusal says them, so a name that came out one
+          * dash or one extension short corrects itself instead of ending the run.
+@@ -223,20 +244,32 @@ object ScaleTools {
+             WRITE_QUERY -> writeQuery(argumentsJson, lookup, artifacts)
+             WRITE_ROWS -> writeRows(argumentsJson, artifacts)
+             PDF_PAGES -> pdfPages(argumentsJson, lookup)
+-            else -> Answer("Unknown tool $tool.", true)
++            else -> Answer("Unknown tool $tool.", true, McpFailureKind.BAD_ARGUMENT)
+         }
+     } catch (missingFile: MissingFile) {
+-        notFound(missingFile.name, available())
++        notFound(missingFile.name, available()).copy(failure = McpFailureKind.NO_SUCH_FILE)
+     } catch (refused: Refused) {
+-        Answer(refused.sentence, true)
++        // Every Refused here is about the shape of the request - a column that is not there, a
++        // cell that is not a value - so the row says the arguments were the problem, not the file.
++        Answer(refused.sentence, true, McpFailureKind.BAD_ARGUMENT)
+     } catch (failure: OutOfMemoryError) {
+         Answer(
+             "Refused, and nothing was cut: the phone ran out of memory reading that file. " +
+                 "Send a smaller extract, or ask for a page of rows instead of the whole file.",
+-            true
++            true,
++            McpFailureKind.LIMIT
+         )
+     } catch (failure: Exception) {
+-        Answer("The file could not be read: ${failure.message ?: failure.javaClass.simpleName}.", true)
++        // A failure here is the app's own, and saying which file it was reading is how a bug in
++        // the reader gets blamed on the user's file. The exception goes to the diagnostics view,
++        // where it can be read, and not into the sentence.
++        Answer(
++            "The file could not be read, and nothing was changed: the app failed while reading it, " +
++                "which is a fault here and not something wrong with the file.",
++            true,
++            McpFailureKind.INTERNAL,
++            "${failure.javaClass.simpleName}: ${failure.message ?: "no message"}"
++        )
+     }
+ 
+     // -----------------------------------------------------------------------------------------
+@@ -363,7 +396,7 @@ object ScaleTools {
+             out.append('\n')
+             if (page.rows.isEmpty()) {
+                 out.append("No row matched, so there is nothing to show.")
+-                return@use Answer(out.toString())
++                return@use Answer(out.toString(), failure = McpFailureKind.EMPTY)
+             }
+             out.append(columns.joinToString(" | ") { cut(it, 24) }).append('\n')
+             page.rows.forEach { row ->
+@@ -402,7 +435,9 @@ object ScaleTools {
+             out.append(grouped(result.scanned)).append(" rows read from ").append(found.name)
+             if (!where.isNullOrBlank()) out.append(" where ").append(where.trim())
+             out.append(" · ").append(grouped(result.totalGroups)).append(" groups\n")
+-            if (result.groups.isEmpty()) return@use Answer(out.append("No row matched.").toString())
++            if (result.groups.isEmpty()) {
++                return@use Answer(out.append("No row matched.").toString(), failure = McpFailureKind.EMPTY)
++            }
+             val header = ArrayList<String>()
+             groupColumns.forEach { header.add(columns[it]) }
+             measures.forEach { header.add(if (it.column >= 0) "${it.function} ${it.name}" else it.function) }
+@@ -457,7 +492,10 @@ object ScaleTools {
+                         out.append('\n')
+                     }
+                 }
+-                Answer(capped(out.toString()))
++                Answer(
++                    capped(out.toString()),
++                    failure = if (result.matchedLeft == 0L) McpFailureKind.EMPTY else null
++                )
+             }
+         }
+     }
+@@ -473,7 +511,7 @@ object ScaleTools {
+      */
+     private fun writeRows(
+         arguments: String,
+-        artifacts: (name: String, bytes: File, mime: String) -> String
++        artifacts: (name: String, bytes: File, mime: String) -> String?
+     ): Answer {
+         val root = runCatching { Json.parseToJsonElement(arguments).jsonObject }.getOrNull()
+             ?: return Answer("write_rows needs a JSON object with a name and a sheets array.", true)
+@@ -549,7 +587,12 @@ object ScaleTools {
+         val temp = File.createTempFile("musaed-rows-", ".xlsx")
+         return try {
+             val written = XlsxOut.writeBook(temp, sheets)
+-            val stored = artifacts(outName, temp, XLSX_MIME)
++            val stored = artifacts(outName, temp, XLSX_MIME) ?: return Answer(
++                "The workbook was built and could not be saved on this phone, so there is no file " +
++                    "in Files. Tell the user it did not save rather than that it did.",
++                true,
++                McpFailureKind.SAVE_FAILED
++            )
+             val parts = mutableListOf<String>()
+             parts += "Wrote $stored: ${sheets.size} sheet(s), ${grouped(written)} rows, " +
+                 "${grouped(cells)} cells. Numbers are stored as numbers, dates as dates and " +
+@@ -685,7 +728,7 @@ object ScaleTools {
+     private fun writeQuery(
+         arguments: String,
+         lookup: (String) -> SourceFile?,
+-        artifacts: (name: String, bytes: File, mime: String) -> String
++        artifacts: (name: String, bytes: File, mime: String) -> String?
+     ): Answer {
+         val name = Args.string(arguments, "file") ?: return missing("file")
+         val outName = Args.string(arguments, "name") ?: return missing("name")
+@@ -746,7 +789,12 @@ object ScaleTools {
+                 }
+                 val mime = if (format == "csv") "text/csv"
+                 else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+-                val stored = artifacts(outName, temp, mime)
++                val stored = artifacts(outName, temp, mime) ?: return Answer(
++                    "The rows were filtered and the file could not be saved on this phone, so there " +
++                        "is no file in Files. Tell the user it did not save rather than that it did.",
++                    true,
++                    McpFailureKind.SAVE_FAILED
++                )
+                 val millis = System.currentTimeMillis() - started
+                 Answer(
+                     "Wrote $stored: ${grouped(written.rows)} rows, ${grouped(written.bytes)} bytes, " +
+diff --git a/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt b/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt
+new file mode 100644
+index 0000000..d7d6a0e
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt
+@@ -0,0 +1,107 @@
++package dev.musaed.app.data
++
++import dev.musaed.app.data.python.PythonTool
++import dev.musaed.app.data.reconcile.ReconcileTool
++import dev.musaed.app.data.scale.ScaleTools
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * The routes a failed call can take, held to the tools that actually exist.
++ *
++ * A map of alternatives is only worth having if every name in it is a tool this build ships and
++ * every route reaches the bar of the job it is offered for. Both of those are cheap to break by
++ * hand and impossible to notice at runtime until a turn needs the fallback and finds nothing, so
++ * they are asserted here.
++ */
++class CapabilityMapTest {
++
++    private fun exists(tool: String): Boolean =
++        ScaleTools.handles(tool) ||
++            tool == PythonTool.TOOL ||
++            tool == ReconcileTool.TOOL ||
++            tool == ArtifactWriter.TOOL
++
++    @Test
++    fun `every route names a tool this build has`() {
++        CapabilityMap.shapes.forEach { shape ->
++            shape.routes.forEach { route ->
++                assertTrue(
++                    "shape \"${shape.name}\" routes to \"${route.tool}\", which is not a tool here",
++                    exists(route.tool)
++                )
++                assertTrue("a route with no reason is not a route", route.why.length > 20)
++            }
++        }
++    }
++
++    @Test
++    fun `no shape offers the same tool twice`() {
++        CapabilityMap.shapes.forEach { shape ->
++            val tools = shape.routes.map { it.tool }
++            assertEquals("shape \"${shape.name}\" repeats a tool", tools.size, tools.toSet().size)
++        }
++    }
++
++    @Test
++    fun `every shape has a route that clears its own floor`() {
++        CapabilityMap.shapes.forEach { shape ->
++            assertTrue(
++                "shape \"${shape.name}\" asks for ${shape.floor} and nothing in it reaches that",
++                shape.routes.any { it.meets >= shape.floor }
++            )
++        }
++    }
++
++    @Test
++    fun `a workbook that has to match a design never falls back to the values writer`() {
++        val shape = CapabilityMap.shapes.single { it.name == "write a workbook to a design" }
++        assertEquals(CapabilityMap.Floor.FORMATTED, shape.floor)
++        assertTrue(shape.routes.none { it.tool == ScaleTools.WRITE_ROWS })
++        // The one route it has is the code path, and it is also the last one.
++        assertEquals(PythonTool.TOOL, shape.routes.first().tool)
++        assertNull(CapabilityMap.next(PythonTool.TOOL))
++    }
++
++    @Test
++    fun `a failure names the next call, and the end of a shape names the wall`() {
++        assertEquals(PythonTool.TOOL, CapabilityMap.next(ScaleTools.PDF_PAGES)?.tool)
++        assertEquals(PythonTool.TOOL, CapabilityMap.next(ScaleTools.READ_ROWS)?.tool)
++        assertEquals(PythonTool.TOOL, CapabilityMap.next(ScaleTools.WRITE_ROWS)?.tool)
++        assertEquals(ScaleTools.JOIN, CapabilityMap.next(ReconcileTool.TOOL)?.tool)
++        assertNull("the last route has nothing behind it", CapabilityMap.next(PythonTool.TOOL))
++        assertTrue(CapabilityMap.wall(PythonTool.TOOL).contains("last route"))
++        assertTrue(CapabilityMap.wall(ScaleTools.PDF_PAGES).contains("OCR"))
++    }
++
++    @Test
++    fun `a filter that matched nothing goes back to the file's columns, not to another filter`() {
++        val next = CapabilityMap.next(ScaleTools.QUERY_ROWS, McpFailureKind.EMPTY)
++        assertNotNull(next)
++        assertEquals(ScaleTools.PROFILE, next!!.tool)
++        assertTrue(next.why.contains("columns"))
++        // The same tool with a real failure does route on, because the tool itself is the problem:
++        // the next way to ask the same question is the other reader, not the profile.
++        assertEquals(ScaleTools.AGGREGATE, CapabilityMap.next(ScaleTools.QUERY_ROWS, McpFailureKind.UNREADABLE)?.tool)
++    }
++
++    @Test
++    fun `a tool the map does not know has no invented route`() {
++        assertNull(CapabilityMap.shapeOf("github__create_issue"))
++        assertNull(CapabilityMap.next("github__create_issue", McpFailureKind.UNAUTHORIZED))
++        assertFalse(CapabilityMap.wall("github__create_issue").contains("OCR"))
++    }
++
++    @Test
++    fun `the prompt tells the model to take the route, and never to lower the bar`() {
++        assertTrue(DEFAULT_SYSTEM_PROMPT.contains(FALLBACK_SENTENCE))
++        assertTrue(FALLBACK_SENTENCE.contains("do not ask which way to go"))
++        assertTrue(FALLBACK_SENTENCE.contains("there is no further route"))
++        assertTrue(FALLBACK_SENTENCE.contains("openpyxl"))
++        assertTrue("a run the app stopped is told to say so", STOPPED_SENTENCE.contains("stopped by the app"))
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+index ab144f6..bdf222d 100644
+--- a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+@@ -3,6 +3,7 @@ package dev.musaed.app.data.reconcile
+ import dev.musaed.app.data.AppSettings
+ import dev.musaed.app.data.CURRENT_TOOL_SENTENCE
+ import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
++import dev.musaed.app.data.FALLBACK_SENTENCE
+ import dev.musaed.app.data.LEGACY_BLOCKS_SENTENCE
+ import dev.musaed.app.data.repairSystemPrompt
+ import org.junit.Assert.assertFalse
+@@ -68,14 +69,22 @@ class ReconcileWriteHintTest {
+         assertFalse(repaired.contains("write_file with format xlsx turns those blocks"))
+         assertTrue(repaired.contains(CURRENT_TOOL_SENTENCE))
+         assertTrue("the user's own words stay", repaired.startsWith("You are Musaed. Be concise."))
+-        assertTrue(repaired.endsWith("Be brief."))
++        assertTrue("and stay in order", repaired.contains("Be brief."))
++        // The sentences the app needs are added after the user's own words, never in place of them.
++        assertTrue(repaired.indexOf("Be brief.") < repaired.indexOf(FALLBACK_SENTENCE))
+     }
+ 
+     @Test
+-    fun `a prompt that never carried the sentence is left alone`() {
++    fun `a prompt that predates these tools gains the sentences and keeps its own words`() {
+         val stored = "You are Musaed. Answer in Arabic."
+ 
+-        assertTrue(repairSystemPrompt(stored) == stored)
++        val repaired = repairSystemPrompt(stored)
++
++        assertTrue(repaired.startsWith(stored))
++        assertTrue("write_rows is named", repaired.contains("write_rows"))
++        assertTrue("and so is the rule for a failed call", repaired.contains(FALLBACK_SENTENCE))
++        // Repair is idempotent: a second pass adds nothing.
++        assertTrue(repairSystemPrompt(repaired) == repaired)
+     }
+ 
+     @Test
+diff --git a/app/src/test/java/dev/musaed/app/data/scale/ToolFailureTest.kt b/app/src/test/java/dev/musaed/app/data/scale/ToolFailureTest.kt
+new file mode 100644
+index 0000000..043f25c
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/data/scale/ToolFailureTest.kt
+@@ -0,0 +1,124 @@
++package dev.musaed.app.data.scale
++
++import dev.musaed.app.data.McpFailureKind
++import dev.musaed.app.data.McpFailureText
++import dev.musaed.app.data.McpToolResult
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.TemporaryFolder
++import java.io.File
++
++/**
++ * What a tool says when it comes back with nothing, and what the row is allowed to draw from it.
++ *
++ * The failure this pins down is not a crash. It is the quiet one: a filter that matched no row
++ * drawn as a green step, a file the store never kept named "" in an answer that read "Wrote : 12
++ * rows", a reader's own bug reported as a problem with the user's file. The model is told what it
++ * needs to act; the row is told what actually happened; and the two are not the same flag.
++ */
++class ToolFailureTest {
++
++    @get:Rule
++    val temp = TemporaryFolder()
++
++    private lateinit var statement: File
++
++    private fun lookup(name: String): SourceFile? =
++        if (name == "statement.csv") SourceFile("statement.csv", statement) else null
++
++    private val artifacts: (String, File, String) -> String? = { name, file, mime ->
++        val extension = if (mime == "text/csv") "csv" else "xlsx"
++        val stored = if (name.endsWith(".$extension")) name else "$name.$extension"
++        file.copyTo(File(temp.root, stored), overwrite = true)
++        stored
++    }
++
++    private fun call(
++        tool: String,
++        json: String,
++        store: (String, File, String) -> String? = artifacts
++    ): Answer = ScaleTools.run(tool, json, ::lookup, store)
++
++    @Test
++    fun `a query that matched no row is an answer, and is still not drawn as success`() {
++        statement = ScaleFixture.statement(temp.root, 200)
++        val answer = call(
++            ScaleTools.QUERY_ROWS,
++            """{"file":"statement.csv","where":"account = 999999"}"""
++        )
++        // Not an error: the tool did its job, and the count is the answer the model asked for.
++        assertFalse(answer.text, answer.isError)
++        assertTrue(answer.text.contains("No row matched"))
++        // But the row may not be drawn as work that happened.
++        assertEquals(McpFailureKind.EMPTY, answer.failure)
++    }
++
++    @Test
++    fun `a filter that matched nothing writes no file, and says which`() {
++        statement = ScaleFixture.statement(temp.root, 200)
++        val answer = call(
++            ScaleTools.WRITE_QUERY,
++            """{"file":"statement.csv","name":"nothing","where":"account = 999999"}"""
++        )
++        assertTrue(answer.isError)
++        assertEquals(McpFailureKind.EMPTY, answer.failure)
++        assertTrue(answer.text.contains("Nothing was written"))
++    }
++
++    @Test
++    fun `a file that is not there is named, not blamed on the app`() {
++        statement = ScaleFixture.statement(temp.root, 10)
++        val answer = call(ScaleTools.READ_ROWS, """{"file":"missing.csv"}""")
++        assertTrue(answer.isError)
++        assertEquals(McpFailureKind.NO_SUCH_FILE, answer.failure)
++        assertTrue(answer.text, answer.text.contains("missing.csv"))
++        assertFalse(answer.text, answer.text.contains("Exception"))
++    }
++
++    @Test
++    fun `a store that keeps nothing is a failure, never an empty file name`() {
++        val answer = call(
++            ScaleTools.WRITE_ROWS,
++            """{"name":"قيود","sheets":[{"name":"قيد","columns":["البيان"],"rows":[["إجمالي"]]}]}""",
++            store = { _, _, _ -> null }
++        )
++        assertTrue(answer.isError)
++        assertEquals(McpFailureKind.SAVE_FAILED, answer.failure)
++        assertTrue(answer.text.contains("could not be saved"))
++        assertFalse("the answer must not claim a file: " + answer.text, answer.text.startsWith("Wrote "))
++    }
++
++    @Test
++    fun `a written file that saved is still a success with no reason attached`() {
++        val answer = call(
++            ScaleTools.WRITE_ROWS,
++            """{"name":"قيود","sheets":[{"name":"قيد","columns":["البيان"],"rows":[["إجمالي"]]}]}"""
++        )
++        assertFalse(answer.text, answer.isError)
++        assertNull(answer.failure)
++        assertTrue(answer.text.startsWith("Wrote "))
++    }
++
++    @Test
++    fun `every kind carries a sentence, so no failure is a red row with nothing on it`() {
++        McpFailureKind.values().forEach { kind ->
++            assertTrue("no sentence for $kind", McpFailureText.of(kind).isNotBlank())
++        }
++    }
++
++    @Test
++    fun `a reason and an error flag are two different things`() {
++        val done = McpToolResult("done", false)
++        assertNull(done.failure)
++        val empty = McpToolResult("no row matched", false, failure = McpFailureKind.EMPTY)
++        assertEquals(McpFailureKind.EMPTY, empty.failure)
++        assertFalse(empty.isError)
++        val failed = McpToolResult("could not be saved", true, failure = McpFailureKind.SAVE_FAILED)
++        assertEquals(McpFailureKind.SAVE_FAILED, failed.failure)
++        assertTrue(failed.isError)
++    }
++}

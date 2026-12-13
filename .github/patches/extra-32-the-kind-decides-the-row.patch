@@ -1,0 +1,110 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/Mcp.kt b/app/src/main/java/dev/musaed/app/data/Mcp.kt
+index 1b806f5..fce3a77 100644
+--- a/app/src/main/java/dev/musaed/app/data/Mcp.kt
++++ b/app/src/main/java/dev/musaed/app/data/Mcp.kt
+@@ -501,8 +501,15 @@ object McpJson {
+         payload["error"]?.let {
+             throw McpException(errorMessage(it.toString()), McpFailureKind.SERVER_ERROR)
+         }
++        // A call reply that carries neither a result object nor an error is not a result: it is a
++        // reply this client cannot read. It used to come back as an empty, non-error result, which
++        // the panel closed as a finished step - a tick over nothing, the same silent success the
++        // tools were fixed for.
+         val result = payload["result"]?.jsonObject
+-            ?: return McpToolResult("", false)
++            ?: throw McpException(
++                "السيرفر رد على الأداة برد مفيهوش نتيجة ولا خطأ، فمفيش حاجة أتأكدت إنها اشتغلت.",
++                McpFailureKind.MALFORMED
++            )
+         val isError = result["isError"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+         val content = result["content"] as? JsonArray
+         val text = content?.mapNotNull { item ->
+diff --git a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+index f6ea5ab..2dc291c 100644
+--- a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
++++ b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+@@ -138,8 +138,14 @@ object TurnSteps {
+             if (step.id != id) step
+             else step.copy(
+                 status = when {
+-                    !ok -> StepStatus.FAILED
++                    // The kind comes before the flag, and that order is the whole rule. A tool
++                    // that names its nothing - no row matched, no group, no pair - has not
++                    // failed, whatever it says about erroring: isError is what the model is told
++                    // so it changes the filter, and this is what the row is drawn from. Testing
++                    // !ok first made the EMPTY branch unreachable for every call that also sets
++                    // isError, which is exactly the write that matched nothing.
+                     failure == McpFailureKind.EMPTY -> StepStatus.EMPTY
++                    !ok -> StepStatus.FAILED
+                     else -> StepStatus.DONE
+                 },
+                 failure = failure,
+diff --git a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+index beeaf53..b329d1d 100644
+--- a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
++++ b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+@@ -786,9 +786,9 @@ object ScaleTools {
+                 )
+                 if (written.rows == 0L) {
+                     // A filter that matched nothing is the empty result, not a failure of the
+-                    // tool: the row says "no results" instead of red, and the model is still told
+-                    // the count. Without the kind this one answer was the only empty path that
+-                    // looked like a plain refusal.
++                    // tool. isError stays true because the model has to change the filter; the
++                    // kind is what the row is drawn from, and TurnSteps.finish reads the kind
++                    // before the flag, so the row says "لا نتائج" and not "فشلت".
+                     return Answer(
+                         "Nothing was written: no row of ${found.name} matched " +
+                             (where?.takeIf { it.isNotBlank() }?.let { "`$it`" } ?: "the filter") + ".",
+diff --git a/app/src/test/java/dev/musaed/app/data/McpParsingTest.kt b/app/src/test/java/dev/musaed/app/data/McpParsingTest.kt
+index bc6e179..b4634a3 100644
+--- a/app/src/test/java/dev/musaed/app/data/McpParsingTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/McpParsingTest.kt
+@@ -51,6 +51,13 @@ class McpParsingTest {
+         assertTrue(McpJson.parseToolResult(body).isError)
+     }
+ 
++    @Test(expected = McpException::class)
++    fun `a call reply with no result object is malformed, not an empty success`() {
++        // Neither a result nor an error: this used to come back as McpToolResult("", false), which
++        // the panel drew as a finished step with nothing on it.
++        McpJson.parseToolResult("""{"jsonrpc":"2.0","id":3}""")
++    }
++
+     @Test(expected = McpException::class)
+     fun `jsonrpc error raises`() {
+         McpJson.parseToolResult("""{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"no such tool"}}""")
+diff --git a/app/src/test/java/dev/musaed/app/data/StepTruthTest.kt b/app/src/test/java/dev/musaed/app/data/StepTruthTest.kt
+index e741c03..33a50ba 100644
+--- a/app/src/test/java/dev/musaed/app/data/StepTruthTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/StepTruthTest.kt
+@@ -78,6 +78,29 @@ class StepTruthTest {
+         assertEquals("لم تتأكد", TurnSteps.valueOf(plan))
+     }
+ 
++    @Test
++    fun `a call that names its nothing draws as nothing, whatever it says about erroring`() {
++        val open = TurnSteps.begin(emptyList(), "اكتب الملف", now).first
++        val id = open.single().id
++
++        // isError true, because the model has to change the filter. The row is drawn from the
++        // kind, and the kind says nothing matched.
++        val closed = TurnSteps.finish(
++            open,
++            id,
++            ok = false,
++            resultText = "Nothing was written: no row of statement.csv matched `account = 999999`.",
++            now = now + 5,
++            failure = McpFailureKind.EMPTY
++        )
++
++        assertEquals(StepStatus.EMPTY, closed.single().status)
++        assertEquals("لا نتائج", TurnSteps.valueOf(closed.single()))
++        assertEquals(McpFailureKind.EMPTY, closed.single().failure)
++        // And it is stored as EMPTY, so a reopened chat draws the same thing and not red.
++        assertEquals("EMPTY", TurnSteps.settle(closed).single().status)
++    }
++
+     @Test
+     fun `the settled line counts the three outcomes apart`() {
+         val progress = TurnProgress(
