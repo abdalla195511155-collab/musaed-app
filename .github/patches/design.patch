@@ -1,5 +1,224 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt b/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt
+index f473b94..791ee67 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ChatSendTest.kt
+@@ -68,7 +68,7 @@ class ChatSendTest : AppUiTest() {
+         startProvider()
+         seedMockKeys(1)
+ 
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+         typeIntoField(0, "قول أهلاً")
+         tapDesc("إرسال")
+         waitForText("أهلاً بيك", 30_000)
+@@ -81,7 +81,7 @@ class ChatSendTest : AppUiTest() {
+         startProvider()
+         seedMockKeys(2)
+ 
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+         typeIntoField(0, "جرّب")
+         tapDesc("إرسال")
+         waitForText("نسخة تانية", 40_000)
+@@ -93,7 +93,7 @@ class ChatSendTest : AppUiTest() {
+         startProvider()
+         seedMockKeys(2)
+ 
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+         typeIntoField(0, "سؤال")
+         tapDesc("إرسال")
+         waitForText("أهلاً بيك", 30_000)
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+index 1b85bfa..b196a2d 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+@@ -135,7 +135,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         // happen on its own: without it the button is composed but not where the touch lands.
+         if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+         compose.waitForIdle()
+-        tapExact("استخدمها في المحادثة")
++        tapExact("تستخدم المهارة")
+     }
+ 
+     /**
+@@ -148,7 +148,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         if (ok) return
+         compose.onRoot().printToLog("ComposerAddOnsFlow")
+         val where = when {
+-            hasText("إيه اللي في دماغك") -> "the chat"
++            hasText("اختار مهارة") -> "the chat"
+             hasText("مطابقة الأرصدة مع كشف البنك") || hasText("تسوية من ميزان المراجعة") ||
+                 hasText("Reconcile accounts against the subledger") -> "the add-on's skill list"
+             hasText("أدوات المحاسبة") || hasText("أدوات المراجعة") || hasText("finance") ->
+@@ -160,7 +160,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+             "the picked skill never reached the composer. The app is on $where." +
+                 " selectedSkill=" + Graph.chat.selectedSkill.value?.id +
+                 " composer=" + composer +
+-                " conversationLine=" + hasText("المهارة في المحادثة") +
++                " conversationLine=" + hasText("مفيش مهارة مختارة") +
+                 " wanted=" + expected
+         )
+     }
+@@ -181,7 +181,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+ 
+         // Picking one returns to the chat with a removable chip, not an inserted slash command.
+         pickSkill("تسوية الحسابات")
+-        awaitSkillLine("المهارة في المحادثة: تسوية الحسابات · أدوات المحاسبة")
++        awaitSkillLine("تسوية الحسابات")
+         waitForDesc("شيل المهارة")
+         assertEquals("Picking a skill does not insert text", "", composerText())
+         assertEquals("addon:owner/finance-tools:تسوية الحسابات", Graph.chat.selectedSkill.value?.id)
+@@ -209,7 +209,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         waitForText("تسوية من ميزان المراجعة")
+         pickSkill("تسوية الحسابات")
+ 
+-        awaitSkillLine("المهارة في المحادثة: تسوية الحسابات · أدوات المراجعة")
++        awaitSkillLine("تسوية الحسابات")
+         waitForDesc("شيل المهارة")
+         assertEquals("Picking a skill does not insert text", "", composerText())
+         assertEquals(
+@@ -234,7 +234,7 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         shoot("27-plugin-skills")
+ 
+         pickSkill("reconciliation")
+-        awaitSkillLine("المهارة في المحادثة: reconciliation · finance")
++        awaitSkillLine("reconciliation")
+         waitForDesc("شيل المهارة")
+         assertEquals("Picking a skill does not insert text", "", composerText())
+         assertEquals(
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt
+index 90ba799..2dc0e11 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt
+@@ -116,7 +116,7 @@ class ComposerFlowTest : AppUiTest() {
+ 
+     @Test
+     fun aSkillNameThatDoesNotExistIsSaidPlainlyAndNothingIsSent() {
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+ 
+         typeIntoField(0, "/ghost اكتب حاجة")
+         tapDesc("إرسال")
+@@ -131,7 +131,7 @@ class ComposerFlowTest : AppUiTest() {
+ 
+     @Test
+     fun aTypedTokenThatNamesTwoSkillsAsksWhichOneInsteadOfTakingTheFirst() {
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+ 
+         typeIntoField(0, "/تسوية-الحسابات اكتب")
+         tapDesc("إرسال")
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+index ce0d450..197985e 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+@@ -71,38 +71,35 @@ class ComposerScreensTest {
+     )
+ 
+     @Test
+-    fun theAddMenuListsFourEntriesInOrderAndOnlyTheRealOnesAnswer() {
++    fun theAddMenuListsTheDesignsThreeRowsInOrder() {
+         var last = ""
+         compose.setContent {
+             MusaedTheme(darkTheme = false) {
+                 ComposerAddMenuSheet(
+                     onDismiss = { last = "dismiss" },
+                     onAttachFiles = { last = "attach" },
+-                    onAddOns = { last = "addons" }
++                    onAddOns = { last = "addons" },
++                    onChat = { last = "chat" }
+                 )
+             }
+         }
+ 
+         val attachY = compose.onNodeWithText("إرفاق ملف أو صورة").fetchSemanticsNode().positionInRoot.y
+-        val designY = compose.onNodeWithText("نظام التصميم").fetchSemanticsNode().positionInRoot.y
+-        val addOnsY = compose.onNodeWithText("المهارات والإضافات").fetchSemanticsNode().positionInRoot.y
+-        val memoryY = compose.onNodeWithText("الذاكرة").fetchSemanticsNode().positionInRoot.y
+-        assertTrue("files, then design system, then add-ons, then memory",
+-            attachY < designY && designY < addOnsY && addOnsY < memoryY)
+-
+-        // Nothing behind these two yet, so they are labelled and cannot be tapped.
+-        compose.onNode(hasText("نظام التصميم") and hasClickAction()).assertDoesNotExist()
+-        compose.onNode(hasText("الذاكرة") and hasClickAction()).assertDoesNotExist()
+-        assertTrue(shows("لسه مش متاح"))
++        val addOnsY = compose.onNodeWithText("المحادثات والارتباطات").fetchSemanticsNode().positionInRoot.y
++        val chatY = compose.onNodeWithText("الدردشة").fetchSemanticsNode().positionInRoot.y
++        assertTrue("files, then the tinted row, then a plain chat",
++            attachY < addOnsY && addOnsY < chatY)
++        assertTrue("the tinted row says what it leads to", shows("اختار مهارة أو إضافة وابدأ بيها"))
+ 
+         compose.onNode(hasText("إرفاق ملف أو صورة") and hasClickAction()).performClick()
+         assertEquals("attach", last)
+ 
+-        // Add-ons opens in place now; managing and adding is the row at the bottom of it.
+-        compose.onNode(hasText("المهارات والإضافات") and hasClickAction()).performClick()
+-        compose.waitForIdle()
+-        compose.onNode(hasText("إدارة الإضافات وإضافة جديدة") and hasClickAction()).performClick()
++        // The tinted row is the one that goes somewhere: the add-on list.
++        compose.onNode(hasText("المحادثات والارتباطات") and hasClickAction()).performClick()
+         assertEquals("addons", last)
++
++        compose.onNode(hasText("الدردشة") and hasClickAction()).performClick()
++        assertEquals("chat", last)
+     }
+ 
+     @Test
+@@ -124,12 +121,16 @@ class ComposerScreensTest {
+         compose.onNodeWithText("مفعّل · مهارتين").assertIsDisplayed()
+         compose.onNodeWithText("finance").assertIsDisplayed()
+         compose.onNodeWithText("مفعّل · مهارة واحدة").assertIsDisplayed()
+-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").assertIsDisplayed()
++        // The three kinds and the way to a connection, under the list.
++        compose.onNodeWithText("المهارات").assertIsDisplayed()
++        compose.onNodeWithText("الوكلاء").assertIsDisplayed()
++        compose.onNodeWithText("الأدوات").assertIsDisplayed()
++        compose.onNodeWithText("إضافة اتصال من الإعدادات").assertIsDisplayed()
+ 
+         compose.onNodeWithText("أدوات المحاسبة").performClick()
+         assertEquals("addon:owner/finance-tools", opened)
+ 
+-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
++        compose.onNodeWithText("إدارة").performClick()
+         assertTrue(managed)
+     }
+ 
+@@ -147,8 +148,8 @@ class ComposerScreensTest {
+             }
+         }
+ 
+-        compose.onNodeWithText("مفيش إضافات متثبتة").assertIsDisplayed()
+-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
++        compose.onNodeWithText("مفيش إضافة متثبتة", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("إدارة").performClick()
+         assertTrue(managed)
+     }
+ 
+diff --git a/app/src/androidTest/java/dev/musaed/app/DarkModeTest.kt b/app/src/androidTest/java/dev/musaed/app/DarkModeTest.kt
+index fc389f4..ad6bc4b 100644
+--- a/app/src/androidTest/java/dev/musaed/app/DarkModeTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DarkModeTest.kt
+@@ -35,7 +35,7 @@ class DarkModeTest : AppUiTest() {
+ 
+     @Test
+     fun darkModeRendersADarkScreen() {
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+         val luminance = averageLuminance()
+         assertTrue("average luminance was $luminance, expected a dark screen", luminance < 0.5)
+     }
+@@ -46,7 +46,7 @@ class DarkModeTest : AppUiTest() {
+         scenario.close()
+         scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
+         compose.waitForIdle()
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+ 
+         val luminance = averageLuminance()
+         assertTrue("average luminance was $luminance, expected a light screen", luminance > 0.5)
 diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
-index 949bb0c..5282631 100644
+index 949bb0c..5fccc31 100644
 --- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
 @@ -1,10 +1,9 @@
@@ -22,6 +241,36 @@ index 949bb0c..5282631 100644
  import dev.musaed.app.data.extensions.PlannedFile
  import dev.musaed.app.data.extensions.PluginSkill
  import kotlinx.serialization.json.JsonPrimitive
+@@ -176,24 +176,24 @@ class FinanceChatFlowTest : AppUiTest() {
+ 
+         captureEvidence("00-finance-before-first-tap")
+         tapDescExact("قائمة الإضافة")
+-        waitForText("إضافة للمحادثة")
+-        tapExact("المهارات والإضافات")
++        waitForText("المحادثات والارتباطات")
++        tapExact("المحادثات والارتباطات")
+         tap("finance")
+         waitForText("reconciliation")
+         capture("01-finance-skill-picker")
+         tapExact("reconciliation")
+         assertTrue("The skill applied before explicit confirmation", Graph.chat.selectedSkill.value == null)
+-        tapExact("استخدم المهارة")
++        tapExact("تستخدم المهارة")
+         awaitTrue(20_000) { Graph.chat.selectedSkill.value?.name == "reconciliation" }
+         waitForDesc("شيل المهارة")
+         capture("01b-selected-skill-chip")
+         tapDescExact("شيل المهارة")
+         assertTrue("Removing the skill chip did not clear the skill", Graph.chat.selectedSkill.value == null)
+         tapDescExact("قائمة الإضافة")
+-        tapExact("المهارات والإضافات")
++        tapExact("المحادثات والارتباطات")
+         tap("finance")
+         tapExact("reconciliation")
+-        tapExact("استخدم المهارة")
++        tapExact("تستخدم المهارة")
+         attach("gl.xlsx", 1)
+         attach("sep.pdf", 2)
+         typeIntoField(0, "طابق كشف البنك مع دفتر الأستاذ المرفق")
 @@ -246,7 +246,9 @@ class FinanceChatFlowTest : AppUiTest() {
          val callIndex = messages.indexOfFirst { message -> message.toolCalls.any { it.id == callId } }
          assertTrue("The call, receipt and final answer must all be in the transcript",
@@ -33,6 +282,127 @@ index 949bb0c..5282631 100644
          fun showMessage(messageIndex: Int) {
              // Conversation starts with a spacer. The exact index also works with the manual clock.
              conversation.performScrollToIndex(messageIndex + 1)
+diff --git a/app/src/androidTest/java/dev/musaed/app/LiveLargeFileTest.kt b/app/src/androidTest/java/dev/musaed/app/LiveLargeFileTest.kt
+index 6a1f15d..8502d63 100644
+--- a/app/src/androidTest/java/dev/musaed/app/LiveLargeFileTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/LiveLargeFileTest.kt
+@@ -98,7 +98,7 @@ class LiveLargeFileTest : AppUiTest() {
+         val name = statementOnDevice()
+ 
+         step("ask the chat to describe it")
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+         typeIntoField(0, "اعمل profile للملف $name المرفق، وبعدين اقرا الصفوف من 2401.")
+         tapDesc("إرسال")
+ 
+diff --git a/app/src/androidTest/java/dev/musaed/app/LiveReconciliationTest.kt b/app/src/androidTest/java/dev/musaed/app/LiveReconciliationTest.kt
+index 1aa0945..fa898eb 100644
+--- a/app/src/androidTest/java/dev/musaed/app/LiveReconciliationTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/LiveReconciliationTest.kt
+@@ -502,7 +502,7 @@ class LiveReconciliationTest : AppUiTest() {
+      * one, then opens the drawer and asks for a new chat, and the composer is what decides.
+      */
+     private fun goToNewChat() {
+-        val hint = "إيه اللي في دماغك"
++        val hint = "اختار مهارة"
+         for (attempt in 1..3) {
+             if (hasText(hint)) return
+             step("new chat: attempt $attempt")
+diff --git a/app/src/androidTest/java/dev/musaed/app/PlainConversationTest.kt b/app/src/androidTest/java/dev/musaed/app/PlainConversationTest.kt
+index 15443b6..069ab75 100644
+--- a/app/src/androidTest/java/dev/musaed/app/PlainConversationTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/PlainConversationTest.kt
+@@ -53,7 +53,7 @@ class PlainConversationTest : AppUiTest() {
+         Graph.audit.clear()
+         val before = Graph.chat.messages.value.size
+ 
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+         typeIntoField(
+             0,
+             "النهاردة السبت 12 ديسمبر 2026. اكتب بس تاريخ يوم الأحد اللي بعده بالصيغة yyyy-mm-dd."
+diff --git a/app/src/androidTest/java/dev/musaed/app/ProjectsTest.kt b/app/src/androidTest/java/dev/musaed/app/ProjectsTest.kt
+index 551d9cf..5d4b9ee 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ProjectsTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ProjectsTest.kt
+@@ -44,7 +44,7 @@ class ProjectsTest : AppUiTest() {
+ 
+         step("start a chat in it")
+         tap("محادثة جديدة في المشروع")
+-        waitForText("إيه اللي في دماغك")
++        waitForText("اختار مهارة")
+ 
+         step("back to the list")
+         // "محادثة جديدة في المشروع" pops the whole stack back to the chat, so the project list is
+@@ -54,7 +54,7 @@ class ProjectsTest : AppUiTest() {
+         // The chat screen carries the project's name on a chip, so waiting for the name alone can
+         // pass while the app is still on the chat; the delete icon then matched something else and
+         // no dialog ever appeared. Wait for the chat to be gone first.
+-        waitGone("إيه اللي في دماغك")
++        waitGone("اختار مهارة")
+         waitForText("مشروع الكتاب")
+         step("delete it")
+         // The row's delete icon is exactly "حذف", and a substring match also matches "احذف" and
+diff --git a/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt b/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
+index cd742f9..b6af5f9 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
+@@ -99,6 +99,6 @@ class ScreenshotTourTest : AppUiTest() {
+ 
+     private companion object {
+         /** The chat's empty state: only the chat screen has it, so it says where the app is. */
+-        const val CHAT_PLACEHOLDER = "إيه اللي في دماغك"
++        const val CHAT_PLACEHOLDER = "اختار مهارة"
+     }
+ }
+diff --git a/app/src/main/java/dev/musaed/app/MainActivity.kt b/app/src/main/java/dev/musaed/app/MainActivity.kt
+index 168f8fa..408646f 100644
+--- a/app/src/main/java/dev/musaed/app/MainActivity.kt
++++ b/app/src/main/java/dev/musaed/app/MainActivity.kt
+@@ -193,26 +193,17 @@ private fun RootScreen(startRoute: String? = null) {
+                 modifier = Modifier.padding(padding)
+             ) {
+                 composable("chat") {
+-                    val components by composerAddOnsViewModel.components.collectAsState()
+                     ChatHomeScreen(
+                         viewModel = chatViewModel,
+                         userName = "عبدالله",
+                         onOpenDrawer = { scope.launch { drawerState.open() } },
+                         onOpenSettings = { navController.navigate("settings") },
+-                        onOpenAddOns = { navController.navigate("composer-addons") },
+-                        components = components,
+-                        onPickSkill = { component, skill ->
+-                            composerAddOnsViewModel.select(component, skill)
+-                        },
+-                        onOpenComponent = { component ->
+-                            navController.navigate(
+-                                "composer-addons/" + android.net.Uri.encode(component.id)
+-                            )
+-                        }
++                        onOpenAddOns = { navController.navigate("composer-addons") }
+                     )
+                 }
+                 composable("composer-addons") {
+                     val components by composerAddOnsViewModel.components.collectAsState()
++                    val chosen by chatViewModel.selectedSkill.collectAsState()
+                     dev.musaed.app.ui.composer.AddOnComponentsScreen(
+                         components = components,
+                         onBack = { navController.popBackStack() },
+@@ -222,7 +213,13 @@ private fun RootScreen(startRoute: String? = null) {
+                             )
+                         },
+                         // Management and adding a new one live where they already live.
+-                        onManage = { navController.navigate("addons") }
++                        onManage = { navController.navigate("addons") },
++                        onConnectors = { navController.navigate("connectors") },
++                        onOpenSkills = { navController.navigate("skills") },
++                        // The tinted row is the add-on the conversation's skill came from.
++                        selectedId = components.firstOrNull { component ->
++                            chosen != null && component.skills.any { it.id == chosen?.id }
++                        }?.id
+                     )
+                 }
+                 composable("composer-addons/{componentId}") { entry ->
 diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 index 0fdf8fd..2e5c616 100644
 --- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
@@ -246,6 +616,61 @@ index 50b3ac8..4b8ef8a 100644
          )
      }
  
+diff --git a/app/src/main/java/dev/musaed/app/ui/SelectionDot.kt b/app/src/main/java/dev/musaed/app/ui/SelectionDot.kt
+new file mode 100644
+index 0000000..078766c
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/SelectionDot.kt
+@@ -0,0 +1,49 @@
++package dev.musaed.app.ui
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.Check
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.unit.dp
++
++/**
++ * The round mark at the end of a skill row: filled with a check when it is the one in use, an
++ * empty ring when it is not.
++ *
++ * One composable for the picker sheet and the add-on page, so the two cannot drift apart: the same
++ * skill looks the same in both places.
++ */
++@Composable
++internal fun SelectionDot(selected: Boolean, modifier: Modifier = Modifier) {
++    if (selected) {
++        Box(
++            contentAlignment = Alignment.Center,
++            modifier = modifier
++                .size(22.dp)
++                .background(MaterialTheme.colorScheme.primary, CircleShape)
++        ) {
++            Icon(
++                Icons.Outlined.Check,
++                contentDescription = "مختارة",
++                modifier = Modifier.size(13.dp),
++                tint = MaterialTheme.colorScheme.onPrimary
++            )
++        }
++    } else {
++        Box(
++            modifier = modifier
++                .size(22.dp)
++                .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
++                .background(Color.Transparent, CircleShape)
++        )
++    }
++}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactCardText.kt
 new file mode 100644
 index 0000000..a0d135e
@@ -316,7 +741,7 @@ index 0000000..a0d135e
 +        kind(name, mime) == "Spreadsheet"
 +}
 diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
-index 44a7f3c..28436c5 100644
+index 44a7f3c..f773151 100644
 --- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 +++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
 @@ -3,7 +3,6 @@ package dev.musaed.app.ui.chat
@@ -327,7 +752,7 @@ index 44a7f3c..28436c5 100644
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Box
-@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
+@@ -22,25 +21,29 @@ import androidx.compose.foundation.layout.widthIn
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
  import androidx.compose.foundation.lazy.rememberLazyListState
@@ -335,7 +760,13 @@ index 44a7f3c..28436c5 100644
  import androidx.compose.foundation.shape.CircleShape
  import androidx.compose.foundation.shape.RoundedCornerShape
  import androidx.compose.foundation.text.KeyboardOptions
-@@ -36,7 +34,12 @@ import androidx.compose.material.icons.outlined.AttachFile
+ import androidx.compose.ui.text.TextRange
+ import androidx.compose.ui.text.input.TextFieldValue
+ import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.filled.Menu
+ import androidx.compose.material.icons.outlined.Add
+ import androidx.compose.material.icons.outlined.ArrowUpward
+-import androidx.compose.material.icons.outlined.AttachFile
  import androidx.compose.material.icons.outlined.AutoAwesome
  import androidx.compose.material.icons.outlined.Build
  import androidx.compose.material.icons.outlined.Close
@@ -348,6 +779,12 @@ index 44a7f3c..28436c5 100644
  import androidx.compose.material.icons.outlined.OpenInNew
  import androidx.compose.material.icons.outlined.TaskAlt
  import androidx.compose.material.icons.outlined.FolderOpen
+ import androidx.compose.material.icons.outlined.Image
++import androidx.compose.material.icons.automirrored.outlined.ArrowBack
++import androidx.compose.material.icons.outlined.MoreVert
+ import androidx.compose.material.icons.outlined.Mic
+ import androidx.compose.material.icons.outlined.Stop
+ import androidx.compose.material3.Button
 @@ -70,6 +73,7 @@ import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.graphics.Color
@@ -356,7 +793,242 @@ index 44a7f3c..28436c5 100644
  import androidx.compose.ui.text.style.TextAlign
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
-@@ -450,6 +454,9 @@ private fun Greeting(
+@@ -82,7 +86,6 @@ import dev.musaed.app.data.ToolApproval
+ import dev.musaed.app.data.composer.AddOnComponent
+ import dev.musaed.app.data.composer.ComponentSkill
+ import dev.musaed.app.data.composer.SelectedSkill
+-import dev.musaed.app.data.composer.SkillSelection
+ import dev.musaed.app.ui.composer.ComposerAddMenuSheet
+ import kotlinx.coroutines.launch
+ 
+@@ -93,10 +96,7 @@ fun ChatHomeScreen(
+     userName: String,
+     onOpenDrawer: () -> Unit,
+     onOpenSettings: () -> Unit,
+-    onOpenAddOns: () -> Unit = {},
+-    components: List<AddOnComponent> = emptyList(),
+-    onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
+-    onOpenComponent: (AddOnComponent) -> Unit = {}
++    onOpenAddOns: () -> Unit = {}
+ ) {
+     val messages by viewModel.messages.collectAsState()
+     val status by viewModel.status.collectAsState()
+@@ -154,35 +154,19 @@ fun ChatHomeScreen(
+     Scaffold(
+         snackbarHost = { SnackbarHost(snackbar) },
+         topBar = {
+-            Row(
+-                modifier = Modifier
+-                    .fillMaxWidth()
+-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+-                verticalAlignment = Alignment.CenterVertically
+-            ) {
+-                IconButton(onClick = onOpenDrawer) {
+-                    Icon(Icons.Filled.Menu, contentDescription = "القائمة")
+-                }
+-                Spacer(Modifier.weight(1f))
+-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+-                    Text(
+-                        text = projectName ?: "مساعد",
+-                        style = MaterialTheme.typography.labelSmall,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
+-                    if (settings.spendTodayUsd > 0) {
+-                        Text(
+-                            text = "≈ \$${String.format("%.3f", settings.spendTodayUsd)} النهاردة",
+-                            style = MaterialTheme.typography.labelSmall,
+-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+-                        )
+-                    }
+-                }
+-                Spacer(Modifier.weight(1f))
+-                IconButton(onClick = viewModel::newChat) {
+-                    Icon(Icons.Outlined.Add, contentDescription = "محادثة جديدة")
+-                }
+-            }
++            ChatTopBar(
++                // The empty chat carries the wordmark; a conversation carries its own name, the
++                // same one the drawer lists it under, so the two never disagree.
++                title = if (messages.isEmpty()) null else (
++                    projectName
++                        ?: conversations.firstOrNull { it.id == currentId }?.title?.ifBlank { null }
++                        ?: "محادثة"
++                    ),
++                spendTodayUsd = settings.spendTodayUsd,
++                onBack = viewModel::newChat,
++                onNewChat = viewModel::newChat,
++                onOpenDrawer = onOpenDrawer
++            )
+         }
+     ) { padding ->
+         Column(
+@@ -196,11 +180,7 @@ fun ChatHomeScreen(
+                     modifier = Modifier.weight(1f)
+                 )
+             } else if (messages.isEmpty()) {
+-                Greeting(
+-                    userName = userName,
+-                    onSuggestion = { viewModel.onInputChange(it) },
+-                    modifier = Modifier.weight(1f)
+-                )
++                Greeting(modifier = Modifier.weight(1f))
+             } else {
+                 Conversation(
+                     messages = messages,
+@@ -337,16 +317,8 @@ fun ChatHomeScreen(
+                 showAddMenu = false
+                 onOpenAddOns()
+             },
+-            components = components,
+-            selectedSkillId = selectedSkill?.id,
+-            onPickSkill = { component, skill ->
+-                showAddMenu = false
+-                onPickSkill(component, skill)
+-            },
+-            onOpenComponent = { component ->
+-                showAddMenu = false
+-                onOpenComponent(component)
+-            }
++            // A plain chat: nothing attached and no skill, which is what the sheet was opened on.
++            onChat = { showAddMenu = false }
+         )
+     }
+ }
+@@ -401,12 +373,14 @@ private fun NoKeysOnboarding(onOpenSettings: () -> Unit, modifier: Modifier = Mo
+     }
+ }
+ 
++/**
++ * The empty chat: the star, the greeting by the phone's clock, and one line saying what to do.
++ *
++ * The three suggestion chips that used to sit here are gone with the design: the line under the
++ * greeting says the same thing in fewer words, and the composer is the next thing to touch.
++ */
+ @Composable
+-private fun Greeting(
+-    userName: String,
+-    onSuggestion: (String) -> Unit,
+-    modifier: Modifier = Modifier
+-) {
++private fun Greeting(modifier: Modifier = Modifier) {
+     Column(
+         modifier = modifier
+             .fillMaxWidth()
+@@ -414,42 +388,103 @@ private fun Greeting(
+         verticalArrangement = Arrangement.Center,
+         horizontalAlignment = Alignment.CenterHorizontally
+     ) {
++        SparkleStar(
++            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
++            side = 30.dp
++        )
++        Spacer(Modifier.height(14.dp))
+         Text(
+-            text = "أهلاً ${userName.ifBlank { "" }}",
++            text = GreetingText.forHour(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)),
+             style = MaterialTheme.typography.titleLarge,
+-            color = MaterialTheme.colorScheme.onBackground
++            color = MaterialTheme.colorScheme.onBackground,
++            textAlign = TextAlign.Center
+         )
+         Spacer(Modifier.height(6.dp))
+         Text(
+-            text = "إيه اللي في دماغك؟",
+-            style = MaterialTheme.typography.bodyLarge,
++            text = "اختار مهارة، ارفق ملف، وابدأ.",
++            style = MaterialTheme.typography.bodyMedium,
+             color = MaterialTheme.colorScheme.onSurfaceVariant,
+             textAlign = TextAlign.Center
+         )
+-        Spacer(Modifier.height(18.dp))
+-        listOf(
+-            "اكتب لي إيميل قصير ومحترم",
+-            "لخّص الملف ده لما أبعته",
+-            "راجع الكود ده وقولي المشاكل"
+-        ).forEach { suggestion ->
+-            Surface(
+-                color = MaterialTheme.colorScheme.surfaceVariant,
+-                shape = RoundedCornerShape(14.dp),
+-                modifier = Modifier
+-                    .padding(vertical = 3.dp)
+-                    .clickable { onSuggestion(suggestion) }
++    }
++}
++
++/**
++ * The bar over the chat.
++ *
++ * On the empty chat it is the wordmark with the new-chat and menu buttons beside it; on a
++ * conversation it is the way back, the conversation's own name, and the menu. The menu sits at the
++ * end of the row in both, which is the side a thumb reaches on a phone held in the right hand.
++ */
++@Composable
++private fun ChatTopBar(
++    title: String?,
++    spendTodayUsd: Double,
++    onBack: () -> Unit,
++    onNewChat: () -> Unit,
++    onOpenDrawer: () -> Unit
++) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 4.dp, vertical = 2.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        if (title == null) {
++            Row(
++                modifier = Modifier.padding(start = 12.dp),
++                verticalAlignment = Alignment.CenterVertically
+             ) {
+                 Text(
+-                    text = suggestion,
+-                    style = MaterialTheme.typography.bodyMedium,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
++                    text = "Musaed",
++                    style = MaterialTheme.typography.titleMedium,
++                    fontWeight = FontWeight.SemiBold,
++                    color = MaterialTheme.colorScheme.onSurface
++                )
++                Spacer(Modifier.width(6.dp))
++                SparkleStar(color = MaterialTheme.colorScheme.primary, side = 15.dp)
++            }
++            Spacer(Modifier.weight(1f))
++            IconButton(onClick = onNewChat) {
++                Icon(Icons.Outlined.Add, contentDescription = "محادثة جديدة")
++            }
++            IconButton(onClick = onOpenDrawer) {
++                Icon(Icons.Outlined.MoreVert, contentDescription = "القائمة")
++            }
++        } else {
++            IconButton(onClick = onBack) {
++                Icon(
++                    Icons.AutoMirrored.Outlined.ArrowBack,
++                    contentDescription = "رجوع"
++                )
++            }
++            Column(modifier = Modifier.weight(1f)) {
++                Text(
++                    text = title,
++                    style = MaterialTheme.typography.titleSmall,
++                    color = MaterialTheme.colorScheme.onSurface,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis
+                 )
++                if (spendTodayUsd > 0) {
++                    Text(
++                        text = "≈ \$${String.format("%.3f", spendTodayUsd)} النهاردة",
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
++                        maxLines = 1
++                    )
++                }
++            }
++            IconButton(onClick = onOpenDrawer) {
++                Icon(Icons.Outlined.MoreVert, contentDescription = "القائمة")
+             }
+         }
      }
  }
  
@@ -366,7 +1038,7 @@ index 44a7f3c..28436c5 100644
  @Composable
  private fun Conversation(
      messages: List<ChatMessage>,
-@@ -474,7 +481,7 @@ private fun Conversation(
+@@ -474,7 +509,7 @@ private fun Conversation(
      }
      LazyColumn(
          state = listState,
@@ -375,7 +1047,7 @@ index 44a7f3c..28436c5 100644
              .fillMaxWidth()
              .padding(horizontal = 14.dp),
          verticalArrangement = Arrangement.spacedBy(12.dp)
-@@ -532,24 +539,27 @@ private fun MessageRow(
+@@ -532,24 +567,27 @@ private fun MessageRow(
              modifier = Modifier.fillMaxWidth()
          ) {
              if (message.attachments.isNotEmpty()) {
@@ -407,7 +1079,7 @@ index 44a7f3c..28436c5 100644
                      }
                  }
              }
-@@ -663,6 +673,11 @@ private fun MessageRow(
+@@ -663,6 +701,11 @@ private fun MessageRow(
              if (message.content.isNotBlank()) {
                  MarkdownText(text = message.content, onSaveCode = onSaveCode)
              }
@@ -419,55 +1091,107 @@ index 44a7f3c..28436c5 100644
              // A file card appears here only when a call of this turn really wrote a file: the
              // binding is the store's own record, not the model's sentence about it.
              ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
-@@ -813,23 +828,32 @@ internal fun Composer(
-             }
- 
-             if (pending.isNotEmpty() || readingFiles) {
+@@ -803,82 +846,22 @@ internal fun Composer(
+             .padding(horizontal = 10.dp, vertical = 8.dp)
+     ) {
+         Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+-            Row(
+-                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+-                verticalAlignment = Alignment.CenterVertically
+-            ) {
+-                Chip(text = modelLabel, onClick = onModels)
+-                Spacer(Modifier.width(6.dp))
+-                Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
+-            }
+-
+-            if (pending.isNotEmpty() || readingFiles) {
 -                Row(
-+                // The files sit in the composer card as rows of their own, one under the other,
-+                // the way the design shows two of them: a horizontal scroller here laid a row of
-+                // chips out past the edge of the screen, which is not a place a person can reach.
-+                Column(
-                     modifier = Modifier
-                         .fillMaxWidth()
+-                    modifier = Modifier
+-                        .fillMaxWidth()
 -                        .horizontalScroll(rememberScrollState())
-                         .padding(horizontal = 8.dp, vertical = 4.dp)
-                 ) {
-                     if (readingFiles) {
+-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+-                ) {
+-                    if (readingFiles) {
 -                        CircularProgressIndicator(
 -                            modifier = Modifier.size(14.dp),
 -                            strokeWidth = 1.5.dp,
 -                            color = MaterialTheme.colorScheme.primary
 -                        )
 -                        Spacer(Modifier.width(8.dp))
-+                        Row(verticalAlignment = Alignment.CenterVertically) {
-+                            CircularProgressIndicator(
-+                                modifier = Modifier.size(14.dp),
-+                                strokeWidth = 1.5.dp,
-+                                color = MaterialTheme.colorScheme.primary
-+                            )
-+                            Spacer(Modifier.width(8.dp))
-+                        }
-                     }
-                     pending.forEach { attachment ->
+-                    }
+-                    pending.forEach { attachment ->
 -                        AttachmentChip(attachment = attachment, onRemove = { onRemoveAttachment(attachment.id) })
 -                        Spacer(Modifier.width(6.dp))
-+                        AttachmentChip(
-+                            attachment = attachment,
-+                            onRemove = { onRemoveAttachment(attachment.id) },
-+                            fullWidth = true,
-+                            modifier = Modifier.fillMaxWidth()
-+                        )
-+                        Spacer(Modifier.height(6.dp))
-                     }
-                 }
+-                    }
+-                }
+-            }
+-
+-            TextField(
+-                value = field,
+-                onValueChange = {
+-                    field = it
+-                    onValueChange(it.text)
+-                },
+-                modifier = Modifier
+-                    .fillMaxWidth()
+-                    .heightIn(min = 56.dp, max = 160.dp),
+-                placeholder = {
+-                    Text(
+-                        "اسأل أي حاجة…  اكتب / لاختيار سكيل",
+-                        style = MaterialTheme.typography.bodyMedium,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
+-                },
+-                textStyle = MaterialTheme.typography.bodyLarge,
+-                colors = TextFieldDefaults.colors(
+-                    focusedContainerColor = Color.Transparent,
+-                    unfocusedContainerColor = Color.Transparent,
+-                    focusedIndicatorColor = Color.Transparent,
+-                    unfocusedIndicatorColor = Color.Transparent
+-                ),
+-                maxLines = 6,
+-                keyboardOptions = KeyboardOptions.Default
+-            )
+-
+-            // What will actually be used, said in words: the token in the text, or the skill the
+-            // conversation is carrying. Never a badge for something that is not there.
+-            val line: Pair<String, Boolean>? = when {
+-                skillToken != null && skillToken.available ->
+-                    "المهارة في الرسالة: ${skillToken.name}" to true
+-
++            // The skill in play sits on a row of its own above the files, the way the design shows
++            // it: a thing attached to this message, taken off the same way a file is. With none
++            // chosen, the same row says how to choose one, so the state and the way to change it
++            // are one line. The row says the skill's name and nothing else: the add-on it came
++            // from was the thing he chose in the picker a moment ago.
++            val skillLine: Pair<String, Boolean>? = when {
++                skillToken != null && skillToken.available -> skillToken.name to true
+                 skillToken != null -> skillToken.note.ifBlank {
+                     "مفيش مهارة اسمها «/${skillToken.token}»"
+                 } to false
+-                selectedSkill != null && skillAvailable ->
+-                    "المهارة في المحادثة: ${SkillSelection.label(selectedSkill)}" to true
+ 
++                selectedSkill != null && skillAvailable -> selectedSkill.name to true
+                 selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
+                 else -> null
              }
-@@ -904,10 +928,17 @@ internal fun Composer(
-             }
-             line?.let { (text, ok) ->
+-            // No skill chosen yet: say how to choose one, in the same place the chosen one will
+-            // be named, so the state and the way to change it are the same row.
+-            if (line == null) {
++            if (skillLine == null) {
                  Row(
-+                    // The chosen skill is a chip, not a line of text: it is a thing attached to
-+                    // this message, and it comes off the same way a file does.
+                     modifier = Modifier
+                         .fillMaxWidth()
+@@ -901,31 +884,34 @@ internal fun Composer(
+                         overflow = TextOverflow.Ellipsis
+                     )
+                 }
+-            }
+-            line?.let { (text, ok) ->
++            } else {
++                val (text, ok) = skillLine
+                 Row(
                      modifier = Modifier
 -                        .fillMaxWidth()
                          .padding(start = 10.dp, end = 4.dp, top = 2.dp)
@@ -481,8 +1205,141 @@ index 44a7f3c..28436c5 100644
 +                        .padding(start = 10.dp, end = 4.dp),
                      verticalAlignment = Alignment.CenterVertically
                  ) {
+-                    Icon(
+-                        Icons.Outlined.AutoAwesome,
+-                        contentDescription = null,
+-                        modifier = Modifier.size(13.dp),
+-                        tint = if (ok) MaterialTheme.colorScheme.primary
+-                        else MaterialTheme.colorScheme.error
++                    SparkleStar(
++                        color = if (ok) MaterialTheme.colorScheme.primary
++                        else MaterialTheme.colorScheme.error,
++                        side = 12.dp
+                     )
+                     Spacer(Modifier.width(6.dp))
+                     Text(
+                         text = text,
+-                        style = MaterialTheme.typography.labelSmall,
++                        style = MaterialTheme.typography.labelMedium,
+                         color = if (ok) MaterialTheme.colorScheme.primary
+                         else MaterialTheme.colorScheme.error,
+                         maxLines = 1,
+                         overflow = TextOverflow.Ellipsis,
+-                        modifier = Modifier.weight(1f)
++                        modifier = Modifier.widthIn(max = 230.dp)
+                     )
+                     if (selectedSkill != null) {
+                         IconButton(onClick = onClearSkill, modifier = Modifier.size(26.dp)) {
+@@ -933,14 +919,86 @@ internal fun Composer(
+                                 Icons.Outlined.Close,
+                                 contentDescription = "شيل المهارة",
+                                 modifier = Modifier.size(13.dp),
+-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
++                                tint = if (ok) MaterialTheme.colorScheme.primary
++                                else MaterialTheme.colorScheme.onSurfaceVariant
++                            )
++                        }
++                    }
++                }
++            }
++
++            Row(
++                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
++                verticalAlignment = Alignment.CenterVertically
++            ) {
++                Chip(text = modelLabel, onClick = onModels)
++                Spacer(Modifier.width(6.dp))
++                Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
++            }
++
++            if (pending.isNotEmpty() || readingFiles) {
++                // The files sit in the composer card as rows of their own, one under the other,
++                // the way the design shows two of them: a horizontal scroller here laid a row of
++                // chips out past the edge of the screen, which is not a place a person can reach.
++                Column(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(horizontal = 8.dp, vertical = 4.dp)
++                ) {
++                    if (readingFiles) {
++                        Row(verticalAlignment = Alignment.CenterVertically) {
++                            CircularProgressIndicator(
++                                modifier = Modifier.size(14.dp),
++                                strokeWidth = 1.5.dp,
++                                color = MaterialTheme.colorScheme.primary
+                             )
++                            Spacer(Modifier.width(8.dp))
+                         }
+                     }
++                    pending.forEach { attachment ->
++                        AttachmentChip(
++                            attachment = attachment,
++                            onRemove = { onRemoveAttachment(attachment.id) },
++                            fullWidth = true,
++                            modifier = Modifier.fillMaxWidth()
++                        )
++                        Spacer(Modifier.height(6.dp))
++                    }
+                 }
+             }
+ 
++            TextField(
++                value = field,
++                onValueChange = {
++                    field = it
++                    onValueChange(it.text)
++                },
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .heightIn(min = 56.dp, max = 160.dp),
++                placeholder = {
++                    Text(
++                        "اسأل أي حاجة…  اكتب / لاختيار سكيل",
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                },
++                textStyle = MaterialTheme.typography.bodyLarge,
++                colors = TextFieldDefaults.colors(
++                    focusedContainerColor = Color.Transparent,
++                    unfocusedContainerColor = Color.Transparent,
++                    focusedIndicatorColor = Color.Transparent,
++                    unfocusedIndicatorColor = Color.Transparent
++                ),
++                maxLines = 6,
++                keyboardOptions = KeyboardOptions.Default
++            )
++
+             Row(verticalAlignment = Alignment.CenterVertically) {
++                // Three controls, as the design draws them: the "+" that adds a file, a skill or
++                // a chat; the microphone; and send. Attaching and picking a skill both live in
++                // that "+" (and on the skill row above), so the paperclip and the slash button
++                // that used to sit here were a second way to the same place.
+                 IconButton(onClick = onAddMenu) {
                      Icon(
-@@ -1003,61 +1034,80 @@ private fun AttachmentChip(
+                         Icons.Outlined.Add,
+@@ -948,20 +1006,6 @@ internal fun Composer(
+                         tint = MaterialTheme.colorScheme.onSurfaceVariant
+                     )
+                 }
+-                IconButton(onClick = onAttach) {
+-                    Icon(
+-                        Icons.Outlined.AttachFile,
+-                        contentDescription = "مرفق",
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
+-                }
+-                IconButton(onClick = onSkills) {
+-                    Text(
+-                        "/",
+-                        style = MaterialTheme.typography.titleLarge,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+-                    )
+-                }
+                 Spacer(Modifier.weight(1f))
+                 IconButton(onClick = onVoice) {
+                     Icon(
+@@ -1003,61 +1047,80 @@ private fun AttachmentChip(
       * In the composer the chip owns its row: the whole file name on one line, because a name cut
       * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
       */
@@ -604,7 +1461,7 @@ index 44a7f3c..28436c5 100644
              if (onSave != null) {
                  TextButton(onClick = onSave, modifier = Modifier.height(28.dp)) {
                      Text("حفظ", style = MaterialTheme.typography.labelSmall)
-@@ -1118,59 +1168,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
+@@ -1118,59 +1181,74 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
   */
  @Composable
  private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
@@ -704,7 +1561,7 @@ index 44a7f3c..28436c5 100644
                      Text(
                          text = "فتح باستخدام",
                          style = MaterialTheme.typography.labelSmall,
-@@ -1181,3 +1246,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
+@@ -1181,3 +1259,6 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
          }
      }
  }
@@ -876,6 +1733,1715 @@ index 0000000..4f7400c
 +
 +private val DATE_WIDTH = 52.dp
 +private val AMOUNT_WIDTH = 82.dp
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/Sparkle.kt b/app/src/main/java/dev/musaed/app/ui/chat/Sparkle.kt
+new file mode 100644
+index 0000000..33e5421
+--- /dev/null
++++ b/app/src/main/java/dev/musaed/app/ui/chat/Sparkle.kt
+@@ -0,0 +1,55 @@
++package dev.musaed.app.ui.chat
++
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.layout.size
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++
++/**
++ * The four-point star of the design: beside the wordmark, above the greeting, on a chosen skill.
++ *
++ * Drawn from four curves rather than typed as a character, because a glyph depends on whichever
++ * font the phone resolves for it, and this shape is part of the app's own look.
++ */
++@Composable
++internal fun SparkleStar(
++    color: Color,
++    side: Dp = 14.dp,
++    modifier: Modifier = Modifier
++) {
++    Canvas(modifier = modifier.size(side)) {
++        val w = size.width
++        val h = size.height
++        val cx = w / 2f
++        val cy = h / 2f
++        // How far the waist of the star is pulled in from the middle, as a share of its width.
++        val waist = w * 0.14f
++        val path = Path().apply {
++            moveTo(cx, 0f)
++            cubicTo(cx + waist, cy - waist, w - waist, cy - waist, w, cy)
++            cubicTo(w - waist, cy + waist, cx + waist, cy + waist, cx, h)
++            cubicTo(cx - waist, cy + waist, waist, cy + waist, 0f, cy)
++            cubicTo(waist, cy - waist, cx - waist, cy - waist, cx, 0f)
++            close()
++        }
++        drawPath(path, color)
++    }
++}
++
++/**
++ * What the empty chat says hello with, by the clock on the phone.
++ *
++ * Pure, so the wording is testable without a screen, and the hour is passed in rather than read
++ * inside, so a test is not at the mercy of when it runs.
++ */
++object GreetingText {
++
++    fun forHour(hour: Int): String {
++        val h = ((hour % 24) + 24) % 24
++        return if (h in 4..11) "صباح الخير" else "مساء الخير"
++    }
++}
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
+index 3b5bf6f..cd7830b 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnComponentsScreen.kt
+@@ -2,6 +2,7 @@ package dev.musaed.app.ui.composer
+ 
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -14,32 +15,50 @@ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+-import androidx.compose.material.icons.outlined.Add
++import androidx.compose.material.icons.outlined.AutoAwesome
++import androidx.compose.material.icons.outlined.ChevronLeft
+ import androidx.compose.material.icons.outlined.Extension
++import androidx.compose.material.icons.outlined.Link
++import androidx.compose.material.icons.outlined.Search
++import androidx.compose.material.icons.outlined.SupportAgent
+ import androidx.compose.material.icons.outlined.Verified
++import androidx.compose.material.icons.outlined.Widgets
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Scaffold
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.material3.TopAppBar
+ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.text.font.FontFamily
++import androidx.compose.ui.text.input.ImeAction
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import dev.musaed.app.data.composer.AddOnComponent
+ import dev.musaed.app.ui.forText
+ 
+ /**
+- * The installed add-ons, from the composer's "+" menu: one row per add-on with its name and a
+- * short status, then one row at the bottom that goes to managing and adding.
++ * The installed add-ons, in the design's order: the search field, one row per add-on (the one the
++ * conversation is already using is the tinted one), the three kinds of component underneath, and
++ * one row at the bottom for a connection, which is set up in the settings.
++ *
++ * A row is tinted only when something really is in use: the highlight is the conversation's own
++ * state, not a decoration on the first row of the list.
+  */
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+@@ -47,17 +66,35 @@ fun AddOnComponentsScreen(
+     components: List<AddOnComponent>,
+     onBack: () -> Unit,
+     onOpenComponent: (AddOnComponent) -> Unit,
+-    onManage: () -> Unit
++    onManage: () -> Unit,
++    onConnectors: () -> Unit = {},
++    onOpenSkills: () -> Unit = {},
++    /** The add-on the conversation's chosen skill belongs to, when there is one. */
++    selectedId: String? = null
+ ) {
++    var query by remember { mutableStateOf("") }
++    val needle = query.trim()
++    val matches = if (needle.isEmpty()) components else components.filter {
++        it.name.contains(needle, ignoreCase = true) ||
++            it.description.contains(needle, ignoreCase = true) ||
++            it.skills.any { skill -> skill.name.contains(needle, ignoreCase = true) }
++    }
++    val skillCount = components.sumOf { it.skills.size }
++
+     Scaffold(
+         topBar = {
+             TopAppBar(
+-                title = { Text("الإضافات المتثبتة") },
++                title = { Text("الإضافات") },
+                 navigationIcon = {
+                     IconButton(onClick = onBack) {
+                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
+                     }
+                 },
++                actions = {
++                    // Management is where a new add-on is installed from GitHub: the design keeps
++                    // it out of the list, so it sits in the bar rather than as another row.
++                    TextButton(onClick = onManage) { Text("إدارة") }
++                },
+                 colors = TopAppBarDefaults.topAppBarColors(
+                     containerColor = MaterialTheme.colorScheme.surface
+                 )
+@@ -69,60 +106,102 @@ fun AddOnComponentsScreen(
+                 .fillMaxSize()
+                 .padding(padding)
+         ) {
+-            Text(
+-                "اختار إضافة تشوف مهاراتها، وبعدها تختار مهارة للمحادثة.",
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+-            )
+-
+-            if (components.isEmpty()) {
+-                Column(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .weight(1f)
+-                        .padding(horizontal = 28.dp),
+-                    verticalArrangement = Arrangement.Center,
+-                    horizontalAlignment = Alignment.CenterHorizontally
+-                ) {
++            OutlinedTextField(
++                value = query,
++                onValueChange = { query = it },
++                singleLine = true,
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(horizontal = 14.dp, vertical = 4.dp),
++                placeholder = {
++                    Text("دوّر على إضافة", style = MaterialTheme.typography.labelSmall)
++                },
++                leadingIcon = {
+                     Icon(
+-                        Icons.Outlined.Extension,
++                        Icons.Outlined.Search,
+                         contentDescription = null,
++                        modifier = Modifier.size(16.dp),
+                         tint = MaterialTheme.colorScheme.onSurfaceVariant
+                     )
+-                    Spacer(Modifier.height(10.dp))
+-                    Text("مفيش إضافات متثبتة", style = MaterialTheme.typography.bodyLarge)
+-                    Spacer(Modifier.height(6.dp))
+-                    Text(
+-                        "لسه مفيش حاجة متثبتة على الجهاز. من الصف اللي تحت تقدر تدير الإضافات " +
+-                            "وتضيف واحدة من GitHub.",
+-                        style = MaterialTheme.typography.bodyMedium,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                },
++                textStyle = MaterialTheme.typography.bodyMedium,
++                shape = RoundedCornerShape(14.dp),
++                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
++            )
++
++            LazyColumn(
++                modifier = Modifier.weight(1f),
++                contentPadding = androidx.compose.foundation.layout.PaddingValues(
++                    start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp
++                ),
++                verticalArrangement = Arrangement.spacedBy(8.dp)
++            ) {
++                if (matches.isEmpty()) {
++                    item {
++                        Text(
++                            if (components.isEmpty()) "مفيش إضافة متثبتة. ثبّت واحدة من «إدارة»."
++                            else "مفيش إضافة بالاسم ده.",
++                            style = MaterialTheme.typography.bodyMedium,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            modifier = Modifier.padding(vertical = 12.dp)
++                        )
++                    }
++                }
++                items(matches, key = { it.id }) { component ->
++                    ComponentRow(
++                        component = component,
++                        selected = component.id == selectedId,
++                        onClick = { onOpenComponent(component) }
+                     )
+                 }
+-            } else {
+-                LazyColumn(
+-                    modifier = Modifier.weight(1f),
+-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+-                        start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp
+-                    ),
+-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+-                ) {
+-                    items(components, key = { it.id }) { component ->
+-                        ComponentRow(component = component, onClick = { onOpenComponent(component) })
+-                    }
++
++                // The three kinds of thing an add-on can carry, in the design's order. Only the
++                // skills have a screen behind them today; the other two say so instead of opening
++                // something that is not there.
++                item {
++                    KindRow(
++                        label = "المهارات",
++                        note = if (skillCount > 0) {
++                            AddOnComponents.arabicSkillCount(skillCount) + " متاحة"
++                        } else {
++                            "مفيش مهارات لسه"
++                        },
++                        icon = Icons.Outlined.AutoAwesome,
++                        onClick = onOpenSkills.takeIf { skillCount > 0 }
++                    )
++                }
++                item {
++                    KindRow(
++                        label = "الوكلاء",
++                        note = "مش مستوردة في النسخة دي",
++                        icon = Icons.Outlined.SupportAgent,
++                        onClick = null
++                    )
++                }
++                item {
++                    KindRow(
++                        label = "الأدوات",
++                        note = "أدوات الإضافة بتتعرّف من ملفها، ومفيش قائمة لسه",
++                        icon = Icons.Outlined.Widgets,
++                        onClick = null
++                    )
+                 }
+             }
+ 
+-            ManageRow(onClick = onManage)
++            FooterRow(onClick = onConnectors)
+         }
+     }
+ }
+ 
+ @Composable
+-private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
++private fun ComponentRow(
++    component: AddOnComponent,
++    selected: Boolean,
++    onClick: () -> Unit
++) {
+     Surface(
+-        color = MaterialTheme.colorScheme.surfaceVariant,
++        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
++        else MaterialTheme.colorScheme.surfaceVariant,
+         shape = RoundedCornerShape(14.dp),
+         modifier = Modifier
+             .fillMaxWidth()
+@@ -157,6 +236,8 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
+                     Text(
+                         component.name,
+                         style = MaterialTheme.typography.bodyLarge,
++                        color = if (selected) MaterialTheme.colorScheme.primary
++                        else MaterialTheme.colorScheme.onSurface,
+                         maxLines = 1,
+                         overflow = TextOverflow.Ellipsis
+                     )
+@@ -197,42 +278,96 @@ private fun ComponentRow(component: AddOnComponent, onClick: () -> Unit) {
+                     )
+                 }
+             }
++            Icon(
++                Icons.Outlined.ChevronLeft,
++                contentDescription = null,
++                modifier = Modifier.size(18.dp),
++                tint = MaterialTheme.colorScheme.onSurfaceVariant
++            )
+         }
+     }
+ }
+ 
+-/** Always the last row, whether or not anything is installed: this is how a new one arrives. */
++/** One of the three kinds: a label, what is behind it, and a chevron only when it opens. */
+ @Composable
+-private fun ManageRow(onClick: () -> Unit) {
+-    Surface(
+-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+-        shape = RoundedCornerShape(14.dp),
++private fun KindRow(
++    label: String,
++    note: String,
++    icon: ImageVector,
++    onClick: (() -> Unit)?
++) {
++    Row(
+         modifier = Modifier
+             .fillMaxWidth()
+-            .padding(horizontal = 14.dp, vertical = 10.dp)
+-            .clickable(onClick = onClick)
++            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
++            .padding(horizontal = 4.dp, vertical = 12.dp),
++        verticalAlignment = Alignment.CenterVertically
+     ) {
+-        Row(
+-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+-            verticalAlignment = Alignment.CenterVertically
+-        ) {
++        Icon(
++            icon,
++            contentDescription = null,
++            modifier = Modifier.size(18.dp),
++            tint = if (onClick != null) MaterialTheme.colorScheme.primary
++            else MaterialTheme.colorScheme.onSurfaceVariant
++        )
++        Spacer(Modifier.width(12.dp))
++        Column(Modifier.weight(1f)) {
++            Text(
++                label,
++                style = MaterialTheme.typography.bodyLarge,
++                color = if (onClick != null) MaterialTheme.colorScheme.onSurface
++                else MaterialTheme.colorScheme.onSurfaceVariant
++            )
++            Text(
++                note,
++                style = MaterialTheme.typography.labelSmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant
++            )
++        }
++        if (onClick != null) {
+             Icon(
+-                Icons.Outlined.Add,
++                Icons.Outlined.ChevronLeft,
+                 contentDescription = null,
+                 modifier = Modifier.size(18.dp),
+-                tint = MaterialTheme.colorScheme.primary
++                tint = MaterialTheme.colorScheme.onSurfaceVariant
+             )
+-            Spacer(Modifier.width(10.dp))
+-            Column(Modifier.weight(1f)) {
+-                Text(
+-                    "إدارة الإضافات وإضافة جديدة",
+-                    style = MaterialTheme.typography.bodyLarge,
+-                    color = MaterialTheme.colorScheme.primary
++        }
++    }
++}
++
++/** The last row: a connection is set up in the settings, not invented here. */
++@Composable
++private fun FooterRow(onClick: () -> Unit) {
++    Surface(
++        color = MaterialTheme.colorScheme.surface,
++        modifier = Modifier.fillMaxWidth()
++    ) {
++        Box {
++            Row(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .clickable(onClick = onClick)
++                    .padding(horizontal = 18.dp, vertical = 14.dp),
++                verticalAlignment = Alignment.CenterVertically
++            ) {
++                Icon(
++                    Icons.Outlined.Link,
++                    contentDescription = null,
++                    modifier = Modifier.size(18.dp),
++                    tint = MaterialTheme.colorScheme.primary
+                 )
++                Spacer(Modifier.width(10.dp))
+                 Text(
+-                    "تثبيت من GitHub، إيقاف، إزالة، واستيراد بلجن.",
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                    "إضافة اتصال من الإعدادات",
++                    style = MaterialTheme.typography.bodyMedium,
++                    color = MaterialTheme.colorScheme.primary,
++                    modifier = Modifier.weight(1f)
++                )
++                Icon(
++                    Icons.Outlined.ChevronLeft,
++                    contentDescription = null,
++                    modifier = Modifier.size(18.dp),
++                    tint = MaterialTheme.colorScheme.primary
+                 )
+             }
+         }
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
+index 5af74e2..83dbd90 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
+@@ -1,5 +1,7 @@
+ package dev.musaed.app.ui.composer
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+@@ -21,19 +23,17 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+-import androidx.compose.material.icons.outlined.AutoAwesome
+-import androidx.compose.material.icons.outlined.Check
++import androidx.compose.material.icons.outlined.ChevronLeft
+ import androidx.compose.material.icons.outlined.Close
+ import androidx.compose.material.icons.outlined.Extension
+ import androidx.compose.material.icons.outlined.Verified
++import androidx.compose.material3.Button
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Scaffold
+ import androidx.compose.material3.Surface
+-import androidx.compose.material3.Tab
+-import androidx.compose.material3.TabRow
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.material3.TopAppBar
+@@ -49,19 +49,23 @@ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+-import dev.musaed.app.ui.forText
+ import dev.musaed.app.data.composer.AddOnComponent
+ import dev.musaed.app.data.composer.AddOnComponents
+ import dev.musaed.app.data.composer.ComponentFile
+ import dev.musaed.app.data.composer.ComponentSkill
++import dev.musaed.app.ui.SelectionDot
++import dev.musaed.app.ui.chat.SparkleStar
++import dev.musaed.app.ui.forText
+ 
+ /**
+- * One add-on or imported plugin, opened: the same shape as the page Claude shows for a plugin.
++ * One add-on, opened, in the design's shape: the skills as rows with the one in use marked, and one
++ * full-width button at the bottom that puts the marked skill in the conversation.
+  *
+- * Overview carries the description, the connectors the component declares and its skills; Files
+- * carries every file that was actually installed, and opening one shows what is in it. Nothing is
+- * invented: the connectors and the files come from the install record on the device, and a skill
+- * with no SKILL.md on disk says so instead of pretending.
++ * Nothing is picked by opening a row: a tap marks the skill, and the button is what uses it. That is
++ * the same two steps as the picker sheet, so the same skill behaves the same way in both places.
++ *
++ * The files that were really installed are one row down the page rather than a tab of their own:
++ * they are the receipt for the install, not the reason the page is open.
+  */
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+@@ -74,23 +78,27 @@ fun AddOnDetailScreen(
+     onConnectors: (() -> Unit)? = null,
+     onAllSkills: (() -> Unit)? = null,
+     readFile: (String) -> String? = { null },
+-    /** Which tab opens first: 0 is Overview, 1 is Files. */
++    /** 1 opens the installed files straight away; 0 leaves them folded. */
+     initialTab: Int = 0,
+     /** A file to open straight away, so a caller can land on what it points at. */
+     initialOpenFile: String? = null
+ ) {
+-    var tab by remember { mutableStateOf(initialTab) }
+     var showAllSkills by remember { mutableStateOf(false) }
+-    var expandedSkill by remember { mutableStateOf<String?>(null) }
++    var filesOpen by remember { mutableStateOf(initialTab == 1) }
+     var openFile by remember { mutableStateOf(initialOpenFile) }
+     var codeView by remember { mutableStateOf(false) }
++    var picked by remember(component?.id, selectedSkillId) { mutableStateOf(selectedSkillId) }
+ 
+     Scaffold(
+         topBar = {
+             TopAppBar(
+                 title = {
+                     Row(verticalAlignment = Alignment.CenterVertically) {
+-                        Text(component?.name ?: "الإضافة", maxLines = 1, overflow = TextOverflow.Ellipsis)
++                        Text(
++                            component?.name ?: "الإضافة",
++                            maxLines = 1,
++                            overflow = TextOverflow.Ellipsis
++                        )
+                         if (component?.verified == true) {
+                             Spacer(Modifier.width(5.dp))
+                             Icon(
+@@ -114,6 +122,35 @@ fun AddOnDetailScreen(
+                     containerColor = MaterialTheme.colorScheme.surface
+                 )
+             )
++        },
++        bottomBar = {
++            if (component != null) {
++                val chosen = component.skills.firstOrNull { it.id == picked }
++                Surface(color = MaterialTheme.colorScheme.surface) {
++                    Column(
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .padding(horizontal = 16.dp, vertical = 10.dp)
++                    ) {
++                        Button(
++                            onClick = { chosen?.let { onSelectSkill(component, it) } },
++                            enabled = chosen != null,
++                            shape = RoundedCornerShape(24.dp),
++                            modifier = Modifier
++                                .fillMaxWidth()
++                                .height(48.dp)
++                        ) {
++                            Text("تستخدم المهارة", style = MaterialTheme.typography.bodyLarge)
++                        }
++                        Text(
++                            "تقدر تغيّرها في أي وقت من زر الإضافة.",
++                            style = MaterialTheme.typography.labelSmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            modifier = Modifier.padding(top = 6.dp)
++                        )
++                    }
++                }
++            }
+         }
+     ) { padding ->
+         if (component == null) {
+@@ -121,265 +158,268 @@ fun AddOnDetailScreen(
+             return@Scaffold
+         }
+ 
+-        Column(
++        val shown = if (showAllSkills) component.skills else component.skills.take(COLLAPSED_SKILLS)
++        val toggle = AddOnComponents.skillToggleLabel(shown.size, component.skills.size)
++
++        LazyColumn(
+             modifier = Modifier
+                 .fillMaxSize()
+-                .padding(padding)
++                .padding(padding),
++            contentPadding = androidx.compose.foundation.layout.PaddingValues(
++                start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp
++            ),
++            verticalArrangement = Arrangement.spacedBy(8.dp)
+         ) {
+-            ComponentHeader(component)
+-            TabRow(selectedTabIndex = tab) {
+-                Tab(
+-                    selected = tab == 0,
+-                    onClick = { tab = 0 },
+-                    text = { Text("نظرة عامة") }
+-                )
+-                Tab(
+-                    selected = tab == 1,
+-                    onClick = { tab = 1 },
+-                    text = { Text("الملفات · ${component.files.size}") }
+-                )
++            item {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Text(
++                        component.source.ifBlank { "مصدر محلي" },
++                        style = MaterialTheme.typography.labelSmall.copy(
++                            fontFamily = FontFamily.Monospace
++                        ),
++                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis,
++                        modifier = Modifier.weight(1f)
++                    )
++                    Spacer(Modifier.width(8.dp))
++                    Text(
++                        component.status,
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
+             }
+ 
+-            if (tab == 0) {
+-                Overview(
+-                    component = component,
+-                    selectedSkillId = selectedSkillId,
+-                    showAllSkills = showAllSkills,
+-                    expandedSkill = expandedSkill,
+-                    onToggleAll = { showAllSkills = !showAllSkills },
+-                    onToggleSkill = { id -> expandedSkill = if (expandedSkill == id) null else id },
+-                    onSelectSkill = { skill -> onSelectSkill(component, skill) },
+-                    onOpenFile = { path ->
+-                        openFile = path
+-                        tab = 1
+-                    },
+-                    onConnectors = onConnectors,
+-                    onAllSkills = onAllSkills
+-                )
+-            } else {
+-                FilesTab(
+-                    component = component,
+-                    openFile = openFile,
+-                    codeView = codeView,
+-                    onOpenFile = { path -> openFile = if (openFile == path) null else path },
+-                    onToggleCode = { codeView = !codeView },
+-                    readFile = readFile
+-                )
++            if (component.description.isNotBlank()) {
++                item {
++                    Text(
++                        component.description,
++                        style = MaterialTheme.typography.bodyMedium.forText(component.description),
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
+             }
+-        }
+-    }
+-}
+ 
+-@Composable
+-private fun ComponentHeader(component: AddOnComponent) {
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(horizontal = 16.dp, vertical = 10.dp),
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Surface(
+-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+-            shape = CircleShape,
+-            modifier = Modifier.size(44.dp)
+-        ) {
+-            Icon(
+-                Icons.Outlined.Extension,
+-                contentDescription = null,
+-                modifier = Modifier.padding(11.dp),
+-                tint = MaterialTheme.colorScheme.primary
+-            )
+-        }
+-        Spacer(Modifier.width(12.dp))
+-        Column(Modifier.weight(1f)) {
+-            Text(component.name, style = MaterialTheme.typography.titleMedium)
+-            Text(
+-                component.source.ifBlank { "مصدر محلي" },
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                maxLines = 1,
+-                overflow = TextOverflow.Ellipsis
+-            )
+-        }
+-        Text(
+-            component.status,
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant
+-        )
+-    }
+-}
+-
+-@Composable
+-private fun Overview(
+-    component: AddOnComponent,
+-    selectedSkillId: String?,
+-    showAllSkills: Boolean,
+-    expandedSkill: String?,
+-    onToggleAll: () -> Unit,
+-    onToggleSkill: (String) -> Unit,
+-    onSelectSkill: (ComponentSkill) -> Unit,
+-    onOpenFile: (String) -> Unit,
+-    onConnectors: (() -> Unit)?,
+-    onAllSkills: (() -> Unit)?
+-) {
+-    val shown = if (showAllSkills) component.skills else component.skills.take(COLLAPSED_SKILLS)
+-
+-    LazyColumn(
+-        modifier = Modifier.fillMaxSize(),
+-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+-            start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp
+-        ),
+-        verticalArrangement = Arrangement.spacedBy(10.dp)
+-    ) {
+-        if (component.description.isNotBlank()) {
+-            item {
+-                Text(
+-                    component.description,
+-                    style = MaterialTheme.typography.bodyMedium.forText(component.description),
+-                    color = MaterialTheme.colorScheme.onSurface
+-                )
++            if (component.connectors.isNotEmpty()) {
++                item { SectionTitle("الكونكتورز") }
++                items(component.connectors, key = { "connector:" + it.name }) { connector ->
++                    ConnectorRow(connector.name, connector.host, connector.configured)
++                }
++                if (onConnectors != null) {
++                    item {
++                        TextButton(onClick = onConnectors) {
++                            Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
++                        }
++                    }
++                }
+             }
+-        }
+ 
+-        if (component.connectors.isNotEmpty()) {
+-            item { SectionTitle("الكونكتورز") }
+-            items(component.connectors, key = { "connector:" + it.name }) { connector ->
+-                ConnectorRow(connector.name, connector.host, connector.configured)
+-            }
+-            if (onConnectors != null) {
++            item { SectionTitle("المهارات") }
++
++            if (component.skills.isEmpty()) {
+                 item {
+-                    TextButton(onClick = onConnectors) {
+-                        Text("إدارة الكونكتورز", style = MaterialTheme.typography.labelSmall)
++                    Text(
++                        "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
++            } else {
++                items(shown, key = { it.id }) { skill ->
++                    SkillChoiceRow(
++                        skill = skill,
++                        selected = skill.id == picked,
++                        onSelect = { picked = skill.id },
++                        onOpenFile = {
++                            openFile = skill.entryPath
++                            filesOpen = true
++                        }
++                    )
++                }
++                if (toggle != null || onAllSkills != null) {
++                    item {
++                        Row(
++                            modifier = Modifier.fillMaxWidth(),
++                            horizontalArrangement = Arrangement.Center
++                        ) {
++                            if (toggle != null) {
++                                TextButton(onClick = { showAllSkills = !showAllSkills }) {
++                                    Text(toggle, style = MaterialTheme.typography.labelSmall)
++                                }
++                            }
++                            if (onAllSkills != null) {
++                                TextButton(onClick = onAllSkills) {
++                                    Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
++                                }
++                            }
++                        }
+                     }
+                 }
+             }
+-        }
+ 
+-        item { SectionTitle("المهارات") }
+-
+-        if (component.skills.isEmpty()) {
+             item {
+-                Text(
+-                    "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
+-                    style = MaterialTheme.typography.bodyMedium,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                FilesHeader(
++                    count = component.files.size,
++                    open = filesOpen,
++                    onClick = { filesOpen = !filesOpen }
+                 )
+             }
+-        } else {
+-            items(shown, key = { it.id }) { skill ->
+-                SkillAccordion(
+-                    skill = skill,
+-                    expanded = expandedSkill == skill.id,
+-                    selected = skill.id == selectedSkillId,
+-                    onToggle = { onToggleSkill(skill.id) },
+-                    onSelect = { onSelectSkill(skill) },
+-                    onOpenFile = { onOpenFile(skill.entryPath) }
+-                )
+-            }
+-            val toggle = AddOnComponents.skillToggleLabel(shown.size, component.skills.size)
+-            if (toggle != null || onAllSkills != null) {
+-                item {
+-                    Row(
+-                        modifier = Modifier.fillMaxWidth(),
+-                        horizontalArrangement = Arrangement.Center
+-                    ) {
+-                        if (toggle != null) {
+-                            TextButton(onClick = onToggleAll) {
+-                                Text(toggle, style = MaterialTheme.typography.labelSmall)
+-                            }
+-                        }
+-                        if (onAllSkills != null) {
+-                            TextButton(onClick = onAllSkills) {
+-                                Text("كل المهارات كقائمة", style = MaterialTheme.typography.labelSmall)
+-                            }
++            if (filesOpen) {
++                if (component.files.isEmpty()) {
++                    item {
++                        Text(
++                            "مفيش ملفات متخزنة للإضافة دي على الجهاز، فمفيش حاجة تتعرض.",
++                            style = MaterialTheme.typography.bodyMedium,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    }
++                } else {
++                    items(component.files, key = { "file:" + it.path }) { file ->
++                        FileRow(
++                            file = file,
++                            open = openFile == file.path,
++                            onClick = { openFile = if (openFile == file.path) null else file.path }
++                        )
++                        if (openFile == file.path) {
++                            FilePreview(
++                                path = file.path,
++                                codeView = codeView,
++                                onToggleCode = { codeView = !codeView },
++                                body = readFile(file.path)
++                            )
+                         }
+                     }
+                 }
+             }
+-        }
+ 
+-        item { SectionTitle("عن الإضافة") }
+-        item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
+-        item {
+-            MetaRow(
+-                "الإصدار",
+-                listOfNotNull(
+-                    component.version.ifBlank { null },
+-                    component.commit.take(7).ifBlank { null }
+-                ).joinToString(" · ").ifBlank { "مش محدد" }
+-            )
++            item { SectionTitle("عن الإضافة") }
++            item { MetaRow("المصدر", component.source.ifBlank { "مصدر محلي" }) }
++            item {
++                MetaRow(
++                    "الإصدار",
++                    listOfNotNull(
++                        component.version.ifBlank { null },
++                        component.commit.take(7).ifBlank { null }
++                    ).joinToString(" · ").ifBlank { "مش محدد" }
++                )
++            }
++            item { MetaRow("التوثيق", if (component.verified) "موثّقة من المصدر" else "مش موثّقة") }
++            item { MetaRow("الحالة", component.status) }
+         }
+-        item { MetaRow("التوثيق", if (component.verified) "موثّقة من المصدر" else "مش موثّقة") }
+-        item { MetaRow("الحالة", component.status) }
+     }
+ }
+ 
++/**
++ * One skill: the star, its name and what it does, and the round mark at the far side.
++ *
++ * The marked row is the one the button will use, so it is drawn as a card of its own with its
++ * description in full. The file its instructions live in is a link, because that is the thing a
++ * person opens when they want to know what the skill will actually tell the model.
++ */
+ @Composable
+-private fun FilesTab(
+-    component: AddOnComponent,
+-    openFile: String?,
+-    codeView: Boolean,
+-    onOpenFile: (String) -> Unit,
+-    onToggleCode: () -> Unit,
+-    readFile: (String) -> String?
++private fun SkillChoiceRow(
++    skill: ComponentSkill,
++    selected: Boolean,
++    onSelect: () -> Unit,
++    onOpenFile: () -> Unit
+ ) {
+-    Column(Modifier.fillMaxSize()) {
+-        Row(
+-            modifier = Modifier
+-                .fillMaxWidth()
+-                .padding(horizontal = 16.dp, vertical = 8.dp),
+-            verticalAlignment = Alignment.CenterVertically
+-        ) {
+-            Text(
+-                buildString {
+-                    append("الإصدار ")
+-                    append(component.version.ifBlank { "غير مذكور" })
+-                    if (component.commit.isNotBlank()) append(" · ").append(component.commit.take(7))
+-                },
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                modifier = Modifier.weight(1f)
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .background(
++                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
++                else MaterialTheme.colorScheme.surface,
++                RoundedCornerShape(14.dp)
+             )
+-            Text(
+-                AddOnComponents.fileCountLabel(component.files.size),
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant
++            .then(
++                if (selected) Modifier.border(
++                    1.dp,
++                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
++                    RoundedCornerShape(14.dp)
++                ) else Modifier
+             )
+-        }
+-
+-        if (component.files.isEmpty()) {
++            .clickable(onClick = onSelect)
++            .padding(horizontal = 12.dp, vertical = 10.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        SparkleStar(
++            color = if (selected) MaterialTheme.colorScheme.primary
++            else MaterialTheme.colorScheme.onSurfaceVariant,
++            side = 14.dp
++        )
++        Spacer(Modifier.width(10.dp))
++        Column(Modifier.weight(1f)) {
+             Text(
+-                "مفيش ملفات متخزنة للإضافة دي على الجهاز، فمفيش حاجة تتعرض.",
++                skill.name,
+                 style = MaterialTheme.typography.bodyMedium,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
++                fontWeight = FontWeight.Medium,
++                color = if (selected) MaterialTheme.colorScheme.primary
++                else MaterialTheme.colorScheme.onSurface,
++                maxLines = 1,
++                overflow = TextOverflow.Ellipsis
+             )
+-            return@Column
+-        }
+-
+-        LazyColumn(
+-            modifier = Modifier.weight(1f),
+-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+-                start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp
+-            ),
+-            verticalArrangement = Arrangement.spacedBy(2.dp)
+-        ) {
+-            items(component.files, key = { "file:" + it.path }) { file ->
+-                FileRow(
+-                    file = file,
+-                    open = openFile == file.path,
+-                    onClick = { onOpenFile(file.path) }
++            if (skill.description.isNotBlank()) {
++                Text(
++                    skill.description,
++                    style = MaterialTheme.typography.labelSmall.forText(skill.description),
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    maxLines = if (selected) 12 else 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.padding(top = 2.dp)
++                )
++            }
++            if (selected && skill.entryPath.isNotBlank()) {
++                Text(
++                    skill.entryPath,
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.primary,
++                    modifier = Modifier
++                        .padding(top = 6.dp)
++                        .clickable(onClick = onOpenFile),
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis
+                 )
+-                if (openFile == file.path) {
+-                    FilePreview(
+-                        path = file.path,
+-                        codeView = codeView,
+-                        onToggleCode = onToggleCode,
+-                        body = readFile(file.path)
+-                    )
+-                }
+             }
+         }
++        Spacer(Modifier.width(10.dp))
++        SelectionDot(selected = selected)
++    }
++}
++
++/** The row that opens the receipt for the install: what was really written to the phone. */
++@Composable
++private fun FilesHeader(count: Int, open: Boolean, onClick: () -> Unit) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .clickable(onClick = onClick)
++            .padding(vertical = 10.dp),
++        verticalAlignment = Alignment.CenterVertically
++    ) {
++        Icon(
++            Icons.AutoMirrored.Outlined.InsertDriveFile,
++            contentDescription = null,
++            modifier = Modifier.size(16.dp),
++            tint = MaterialTheme.colorScheme.onSurfaceVariant
++        )
++        Spacer(Modifier.width(8.dp))
++        Text(
++            "ملفات الإضافة",
++            style = MaterialTheme.typography.titleSmall,
++            modifier = Modifier.weight(1f)
++        )
++        Text(
++            AddOnComponents.fileCountLabel(count),
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant
++        )
++        Spacer(Modifier.width(6.dp))
++        Text(
++            if (open) "︿" else "﹀",
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant
++        )
+     }
+ }
+ 
+@@ -469,105 +509,6 @@ private fun FilePreview(path: String, codeView: Boolean, onToggleCode: () -> Uni
+     }
+ }
+ 
+-@Composable
+-private fun SkillAccordion(
+-    skill: ComponentSkill,
+-    expanded: Boolean,
+-    selected: Boolean,
+-    onToggle: () -> Unit,
+-    onSelect: () -> Unit,
+-    onOpenFile: () -> Unit
+-) {
+-    Surface(
+-        color = if (expanded) MaterialTheme.colorScheme.surfaceVariant
+-        else MaterialTheme.colorScheme.surface,
+-        shape = RoundedCornerShape(12.dp),
+-        modifier = Modifier.fillMaxWidth()
+-    ) {
+-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+-            // Only the header toggles: the opened part holds a button of its own, and a tap on it
+-            // must not be swallowed by the row that opened it.
+-            Row(
+-                verticalAlignment = Alignment.CenterVertically,
+-                modifier = Modifier
+-                    .fillMaxWidth()
+-                    .clickable(onClick = onToggle)
+-            ) {
+-                Icon(
+-                    Icons.Outlined.AutoAwesome,
+-                    contentDescription = null,
+-                    modifier = Modifier.size(15.dp),
+-                    tint = MaterialTheme.colorScheme.primary
+-                )
+-                Spacer(Modifier.width(8.dp))
+-                Text(
+-                    skill.name,
+-                    style = MaterialTheme.typography.bodyMedium,
+-                    fontWeight = FontWeight.Medium,
+-                    modifier = Modifier.weight(1f)
+-                )
+-                if (selected) {
+-                    Icon(
+-                        Icons.Outlined.Check,
+-                        contentDescription = "مختارة للمحادثة",
+-                        modifier = Modifier.size(15.dp),
+-                        tint = MaterialTheme.colorScheme.primary
+-                    )
+-                    Spacer(Modifier.width(4.dp))
+-                }
+-                Text(
+-                    if (expanded) "︿" else "﹀",
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+-                )
+-            }
+-            if (skill.description.isNotBlank()) {
+-                Text(
+-                    skill.description,
+-                    style = MaterialTheme.typography.labelSmall.forText(skill.description),
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                    maxLines = if (expanded) 12 else 1,
+-                    overflow = TextOverflow.Ellipsis,
+-                    modifier = Modifier.padding(top = 3.dp)
+-                )
+-            }
+-            if (expanded) {
+-                if (skill.entryPath.isNotBlank()) {
+-                    Row(
+-                        verticalAlignment = Alignment.CenterVertically,
+-                        modifier = Modifier.padding(top = 8.dp)
+-                    ) {
+-                        Text(
+-                            "الملف",
+-                            style = MaterialTheme.typography.labelSmall,
+-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+-                        )
+-                        Spacer(Modifier.width(8.dp))
+-                        Text(
+-                            skill.entryPath,
+-                            style = MaterialTheme.typography.labelSmall,
+-                            color = MaterialTheme.colorScheme.primary,
+-                            modifier = Modifier
+-                                .weight(1f)
+-                                .clickable(onClick = onOpenFile),
+-                            maxLines = 1,
+-                            overflow = TextOverflow.Ellipsis
+-                        )
+-                    }
+-                }
+-                Row(
+-                    modifier = Modifier.fillMaxWidth(),
+-                    horizontalArrangement = Arrangement.End
+-                ) {
+-                    TextButton(onClick = onSelect, modifier = Modifier.height(32.dp)) {
+-                        Text("استخدمها في المحادثة", style = MaterialTheme.typography.labelSmall)
+-                    }
+-                }
+-            }
+-        }
+-    }
+-}
+-
+ @Composable
+ private fun ConnectorRow(name: String, host: String, configured: Boolean) {
+     Surface(
+@@ -660,5 +601,5 @@ private fun MissingComponent(onBack: () -> Unit, onManage: () -> Unit, modifier:
+     }
+ }
+ 
+-/** How many skills the overview shows before "show all", the same five Claude shows. */
++/** How many skills the page shows before "show all", the same five Claude shows. */
+ private const val COLLAPSED_SKILLS = 5
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+index f9cb334..339045f 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+@@ -1,57 +1,43 @@
+ package dev.musaed.app.ui.composer
+ 
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.material3.Button
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.text.KeyboardOptions
+-import androidx.compose.foundation.verticalScroll
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.AttachFile
+-import androidx.compose.material.icons.outlined.AutoAwesome
+-import androidx.compose.material.icons.outlined.Extension
+-import androidx.compose.material.icons.outlined.Palette
+-import androidx.compose.material.icons.outlined.Psychology
+-import androidx.compose.material.icons.outlined.Search
++import androidx.compose.material.icons.outlined.ChatBubbleOutline
++import androidx.compose.material.icons.outlined.ChevronLeft
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.ModalBottomSheet
+-import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.vector.ImageVector
+-import androidx.compose.ui.text.input.ImeAction
+-import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+-import dev.musaed.app.data.composer.AddOnComponent
+-import dev.musaed.app.data.composer.ComponentSkill
+-import dev.musaed.app.ui.forText
++import dev.musaed.app.ui.chat.SparkleStar
+ 
+ /**
+- * What the "+" in the composer opens, in this order: files, design system, add-ons, memory.
++ * What the "+" in the composer opens, in the design's three rows.
+  *
+  * Files routes to the picker the composer already uses, so there is one attach path and not two.
+- * Add-ons opens the installed ones right here, with a search box and each one's skills a tap
+- * further, which is the shape Claude's composer uses: pick the add-on, pick its skill, and the
+- * `/skill` token lands in the message. Design system and memory have nothing behind them yet:
+- * they are listed, they say so in words, and they cannot be tapped.
++ * The middle row is the one the design tints: it leads to the add-ons and the conversations they
++ * belong to. The last row is a plain chat, with no skill and nothing attached.
++ *
++ * The installed add-ons used to be listed inside this sheet. They are their own screen now (the
++ * middle row opens it), so the same list is not drawn in two places with two different sets of
++ * behaviour.
+  */
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+@@ -59,19 +45,13 @@ fun ComposerAddMenuSheet(
+     onDismiss: () -> Unit,
+     onAttachFiles: () -> Unit,
+     onAddOns: () -> Unit,
+-    components: List<AddOnComponent> = emptyList(),
+-    selectedSkillId: String? = null,
+-    onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
+-    onOpenComponent: (AddOnComponent) -> Unit = {}
++    onChat: () -> Unit = {}
+ ) {
+     ModalBottomSheet(onDismissRequest = onDismiss) {
+         ComposerAddMenuContent(
+             onAttachFiles = onAttachFiles,
+             onAddOns = onAddOns,
+-            components = components,
+-            selectedSkillId = selectedSkillId,
+-            onPickSkill = onPickSkill,
+-            onOpenComponent = onOpenComponent
++            onChat = onChat
+         )
+     }
+ }
+@@ -84,381 +64,103 @@ fun ComposerAddMenuSheet(
+ internal fun ComposerAddMenuContent(
+     onAttachFiles: () -> Unit,
+     onAddOns: () -> Unit,
+-    components: List<AddOnComponent> = emptyList(),
+-    selectedSkillId: String? = null,
+-    onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
+-    onOpenComponent: (AddOnComponent) -> Unit = {}
++    onChat: () -> Unit = {}
+ ) {
+-    var addOnsOpen by remember { mutableStateOf(false) }
+-    var openId by remember { mutableStateOf<String?>(null) }
+-    var query by remember { mutableStateOf("") }
+-
+-    val open = components.firstOrNull { it.id == openId }
+-
+-    Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+-        Text("إضافة للمحادثة", style = MaterialTheme.typography.titleLarge)
++    Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+         Text(
+-            "اللي لسه مش جاهز مكتوب جنبه إنه مش متاح، ومش بيتفتح.",
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant
++            "إضافة",
++            style = MaterialTheme.typography.titleLarge,
++            fontWeight = FontWeight.SemiBold,
++            color = MaterialTheme.colorScheme.onSurface,
++            modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+         )
+-        Spacer(Modifier.height(10.dp))
+         AddMenuRow(
+-            label = "إرفاق ملف أو صورة",
+-            description = "ملفات من الموبايل تتقرا مع رسالتك.",
++            label = "إضافة ملف أو صورة",
+             icon = Icons.Outlined.AttachFile,
+-            enabled = true,
+             onClick = onAttachFiles
+         )
+         AddMenuRow(
+-            label = "نظام التصميم",
+-            description = "لسه مش موجود في النسخة دي.",
+-            icon = Icons.Outlined.Palette,
+-            enabled = false,
+-            onClick = {}
+-        )
+-        AddMenuRow(
+-            label = "المهارات والإضافات",
+-            description = "اختار مهارة جاهزة وابدأ بيها.",
+-            icon = Icons.Outlined.Extension,
+-            enabled = true,
++            label = "المحادثات والارتباطات",
++            description = "اختار مهارة أو إضافة وابدأ بيها",
++            icon = null,
+             accent = true,
+-            trailing = if (addOnsOpen) "︿" else "﹀",
+-            onClick = {
+-                addOnsOpen = !addOnsOpen
+-                if (!addOnsOpen) openId = null
+-            }
++            chevron = true,
++            onClick = onAddOns
+         )
+         AddMenuRow(
+-            label = "الذاكرة",
+-            description = "لسه مش موجودة في النسخة دي.",
+-            icon = Icons.Outlined.Psychology,
+-            enabled = false,
+-            onClick = {}
+-        )
+-
+-        if (addOnsOpen) {
+-            Spacer(Modifier.height(4.dp))
+-            Column(
+-                modifier = Modifier
+-                    .fillMaxWidth()
+-                    .heightIn(max = 360.dp)
+-                    .verticalScroll(rememberScrollState())
+-            ) {
+-                if (open == null) {
+-                    PluginList(
+-                        components = components,
+-                        query = query,
+-                        onQuery = { query = it },
+-                        onOpen = { openId = it.id },
+-                        onManage = onAddOns
+-                    )
+-                } else {
+-                    PluginSkills(
+-                        component = open,
+-                        selectedSkillId = selectedSkillId,
+-                        onBack = { openId = null },
+-                        onPick = { skill -> onPickSkill(open, skill) },
+-                        onOpenPage = { onOpenComponent(open) }
+-                    )
+-                }
+-            }
+-        }
+-        Spacer(Modifier.height(20.dp))
+-    }
+-}
+-
+-/** The installed add-ons inside the sheet: a search box, then one row each, then management. */
+-@Composable
+-private fun PluginList(
+-    components: List<AddOnComponent>,
+-    query: String,
+-    onQuery: (String) -> Unit,
+-    onOpen: (AddOnComponent) -> Unit,
+-    onManage: () -> Unit
+-) {
+-    OutlinedTextField(
+-        value = query,
+-        onValueChange = onQuery,
+-        singleLine = true,
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(horizontal = 2.dp),
+-        placeholder = {
+-            Text("دوّر على إضافة", style = MaterialTheme.typography.labelSmall)
+-        },
+-        leadingIcon = {
+-            Icon(
+-                Icons.Outlined.Search,
+-                contentDescription = null,
+-                modifier = Modifier.size(16.dp),
+-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+-            )
+-        },
+-        textStyle = MaterialTheme.typography.bodyMedium,
+-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+-    )
+-    Spacer(Modifier.height(6.dp))
+-
+-    val needle = query.trim()
+-    val matches = if (needle.isEmpty()) components else components.filter {
+-        it.name.contains(needle, ignoreCase = true) ||
+-            it.description.contains(needle, ignoreCase = true) ||
+-            it.skills.any { skill -> skill.name.contains(needle, ignoreCase = true) }
+-    }
+-
+-    if (matches.isEmpty()) {
+-        Text(
+-            if (components.isEmpty()) "مفيش إضافة متثبتة. ثبّت واحدة من إدارة الإضافات."
+-            else "مفيش إضافة بالاسم ده.",
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-            modifier = Modifier.padding(vertical = 10.dp)
+-        )
+-    }
+-
+-    matches.forEach { component ->
+-        PluginRow(component = component, onClick = { onOpen(component) })
+-    }
+-
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .clickable(onClick = onManage)
+-            .padding(vertical = 12.dp),
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Icon(
+-            Icons.Outlined.Extension,
+-            contentDescription = null,
+-            modifier = Modifier.size(16.dp),
+-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+-        )
+-        Spacer(Modifier.width(10.dp))
+-        Text(
+-            "إدارة الإضافات وإضافة جديدة",
+-            style = MaterialTheme.typography.bodyMedium,
+-            color = MaterialTheme.colorScheme.onSurface
+-        )
+-    }
+-}
+-
+-/** One add-on inside the sheet: its name, one line of status, and a chevron to its skills. */
+-@Composable
+-private fun PluginRow(component: AddOnComponent, onClick: () -> Unit) {
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .clickable(onClick = onClick)
+-            .padding(vertical = 10.dp),
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Icon(
+-            Icons.Outlined.Extension,
+-            contentDescription = null,
+-            modifier = Modifier.size(16.dp),
+-            tint = MaterialTheme.colorScheme.primary
+-        )
+-        Spacer(Modifier.width(10.dp))
+-        Column(Modifier.weight(1f)) {
+-            Text(
+-                component.name,
+-                style = MaterialTheme.typography.bodyMedium,
+-                maxLines = 1,
+-                overflow = TextOverflow.Ellipsis
+-            )
+-            Text(
+-                component.status,
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant
+-            )
+-        }
+-        Text(
+-            "﹀",
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant
+-        )
+-    }
+-}
+-
+-/** One add-on's skills, inside the sheet: pick one and its `/token` goes to the composer. */
+-@Composable
+-private fun PluginSkills(
+-    component: AddOnComponent,
+-    selectedSkillId: String?,
+-    onBack: () -> Unit,
+-    onPick: (ComponentSkill) -> Unit,
+-    onOpenPage: () -> Unit
+-) {
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .clickable(onClick = onBack)
+-            .padding(vertical = 8.dp),
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Text(
+-            "الإضافات",
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant
+-        )
+-        Spacer(Modifier.width(6.dp))
+-        Text("‹", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+-        Spacer(Modifier.width(6.dp))
+-        Text(
+-            component.name,
+-            style = MaterialTheme.typography.bodyMedium,
+-            maxLines = 1,
+-            overflow = TextOverflow.Ellipsis
+-        )
+-    }
+-
+-    if (component.skills.isEmpty()) {
+-        Text(
+-            "الإضافة دي مفيهاش مهارات، فمفيش حاجة تختارها.",
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-            modifier = Modifier.padding(vertical = 10.dp)
+-        )
+-    }
+-
+-    // Tapping a skill marks it; the skill is used when the person confirms. A tap that
+-    // immediately changed the conversation is how a wrong skill got used by accident.
+-    var picked by remember(component.id, selectedSkillId) { mutableStateOf(selectedSkillId) }
+-    component.skills.forEach { skill ->
+-        val selected = skill.id == picked
+-        Row(
+-            modifier = Modifier
+-                .fillMaxWidth()
+-                .clickable { picked = skill.id }
+-                .padding(vertical = 9.dp),
+-            verticalAlignment = Alignment.CenterVertically
+-        ) {
+-            Icon(
+-                Icons.Outlined.AutoAwesome,
+-                contentDescription = null,
+-                modifier = Modifier.size(15.dp),
+-                tint = if (selected) MaterialTheme.colorScheme.primary
+-                else MaterialTheme.colorScheme.onSurfaceVariant
+-            )
+-            Spacer(Modifier.width(10.dp))
+-            Column(Modifier.weight(1f)) {
+-                Text(
+-                    skill.name,
+-                    style = MaterialTheme.typography.bodyMedium,
+-                    color = if (selected) MaterialTheme.colorScheme.primary
+-                    else MaterialTheme.colorScheme.onSurface,
+-                    maxLines = 1,
+-                    overflow = TextOverflow.Ellipsis
+-                )
+-                if (skill.description.isNotBlank()) {
+-                    Text(
+-                        skill.description,
+-                        style = MaterialTheme.typography.labelSmall.forText(skill.description),
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Ellipsis
+-                    )
+-                }
+-            }
+-            if (selected) {
+-                Text(
+-                    "مختارة",
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.primary
+-                )
+-            }
+-        }
+-    }
+-
+-    val chosen = component.skills.firstOrNull { it.id == picked }
+-    Button(
+-        onClick = { chosen?.let(onPick) },
+-        enabled = chosen != null,
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .padding(top = 6.dp)
+-    ) {
+-        Text("استخدم المهارة")
+-    }
+-    Text(
+-        "تقدر تغيّرها في أي وقت من زر الإضافة.",
+-        style = MaterialTheme.typography.labelSmall,
+-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-        modifier = Modifier.padding(top = 6.dp)
+-    )
+-
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .clickable(onClick = onOpenPage)
+-            .padding(vertical = 12.dp),
+-        verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Text(
+-            "افتح صفحة الإضافة",
+-            style = MaterialTheme.typography.labelSmall,
+-            color = MaterialTheme.colorScheme.primary
++            label = "الدردشة",
++            icon = Icons.Outlined.ChatBubbleOutline,
++            onClick = onChat
+         )
++        Spacer(Modifier.height(18.dp))
+     }
+ }
+ 
++/**
++ * One row of the sheet.
++ *
++ * The tinted row is the one the design highlights: it is the row that goes somewhere, so it is
++ * drawn as a card of its own with a chevron on its far side. [icon] is null for that row, which
++ * carries the app's own star instead of a stock icon.
++ */
+ @Composable
+ private fun AddMenuRow(
+     label: String,
+-    description: String,
+-    icon: ImageVector,
+-    enabled: Boolean,
+-    trailing: String? = null,
+-    /** The row that leads somewhere the person came for is tinted, as in the approved design. */
++    description: String = "",
++    icon: ImageVector?,
+     accent: Boolean = false,
++    chevron: Boolean = false,
+     onClick: () -> Unit
+ ) {
+-    val dim = if (enabled) 1f else 0.55f
+     Row(
+         modifier = Modifier
+             .fillMaxWidth()
+-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
++            .padding(vertical = 2.dp)
+             .then(
+                 if (accent) Modifier.background(
+                     MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+-                    RoundedCornerShape(12.dp)
++                    RoundedCornerShape(14.dp)
+                 ) else Modifier
+             )
+-            .padding(horizontal = if (accent) 8.dp else 0.dp, vertical = 12.dp),
++            .clickable(onClick = onClick)
++            .padding(horizontal = 12.dp, vertical = 12.dp),
+         verticalAlignment = Alignment.CenterVertically
+     ) {
+-        Icon(
+-            icon,
+-            contentDescription = null,
+-            modifier = Modifier.size(20.dp),
+-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim)
+-        )
++        if (icon != null) {
++            Icon(
++                icon,
++                contentDescription = null,
++                modifier = Modifier.size(19.dp),
++                tint = MaterialTheme.colorScheme.onSurfaceVariant
++            )
++        } else {
++            SparkleStar(
++                color = MaterialTheme.colorScheme.primary,
++                side = 17.dp
++            )
++        }
+         Spacer(Modifier.width(12.dp))
+         Column(Modifier.weight(1f)) {
+             Text(
+                 label,
+                 style = MaterialTheme.typography.bodyLarge,
+-                color = if (enabled) MaterialTheme.colorScheme.onSurface
+-                else MaterialTheme.colorScheme.onSurfaceVariant
+-            )
+-            Text(
+-                description,
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim)
++                fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal,
++                color = MaterialTheme.colorScheme.onSurface
+             )
++            if (description.isNotBlank()) {
++                Text(
++                    description,
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
+         }
+-        when {
+-            !enabled -> Text(
+-                "لسه مش متاح",
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+-            )
+-
+-            trailing != null -> Text(
+-                trailing,
+-                style = MaterialTheme.typography.labelSmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant
++        if (chevron) {
++            Icon(
++                Icons.Outlined.ChevronLeft,
++                contentDescription = null,
++                modifier = Modifier.size(18.dp),
++                tint = MaterialTheme.colorScheme.onSurfaceVariant
+             )
+         }
+     }
 diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcilePreviewTest.kt
 new file mode 100644
 index 0000000..3f88b52
@@ -995,21 +3561,145 @@ index 0000000..3f88b52
 +    }
 +}
 diff --git a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
-index a915b4a..28b4d84 100644
+index a915b4a..b3e8439 100644
 --- a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
 +++ b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
-@@ -274,7 +274,10 @@ class AddOnDetailScreensTest {
+@@ -21,6 +21,9 @@ import androidx.compose.ui.test.onNodeWithText
+ import androidx.compose.ui.test.performClick
+ import androidx.compose.ui.test.performScrollTo
+ import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.hasScrollAction
++import androidx.compose.ui.test.hasText
++import androidx.compose.ui.test.performScrollToNode
+ import androidx.test.core.app.ApplicationProvider
+ import dev.musaed.app.data.Attachment
+ import dev.musaed.app.data.AttachmentKind
+@@ -169,11 +172,9 @@ class AddOnDetailScreensTest {
+         }
+         compose.waitForIdle()
+ 
+-        // The header and the two tabs the Claude page carries.
++        // The header, and the skills as rows with a mark rather than as tabs.
+         compose.onAllNodesWithText("Finance").onFirst().assertExists()
+         compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
+-        compose.onNodeWithText("نظرة عامة").assertExists()
+-        compose.onNodeWithText("الملفات · 4").assertExists()
+ 
+         // Connectors are listed, and say they are not connected rather than hiding.
+         compose.onNodeWithText("الكونكتورز").assertExists()
+@@ -189,7 +190,8 @@ class AddOnDetailScreensTest {
+         // Opening it shows the full description and the file the instructions live in.
+         compose.onNodeWithText("reconciliation").performClick()
+         compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
+-        compose.onNodeWithText("استخدمها في المحادثة").performScrollTo().performClick()
++        // The row marks the skill; the full-width button at the bottom is what uses it.
++        compose.onNodeWithText("تستخدم المهارة").performClick()
+         assertEquals("plugin:finance" to "s6", picked)
+     }
+ 
+@@ -210,7 +212,10 @@ class AddOnDetailScreensTest {
+         }
+         compose.waitForIdle()
+ 
+-        compose.onNodeWithText("الملفات · 4").performClick()
++        // What was installed is one row down the page now, not a tab of its own.
++        compose.onNode(hasScrollAction()).performScrollToNode(hasText("ملفات الإضافة"))
++        compose.onNodeWithText("ملفات الإضافة").performClick()
++        compose.onNode(hasScrollAction()).performScrollToNode(hasText("skills/reconciliation/SKILL.md"))
+         compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
+         compose.onNodeWithText("skills/reconciliation/SKILL.md").performClick()
+         compose.waitForIdle()
+@@ -274,8 +279,12 @@ class AddOnDetailScreensTest {
          }
          compose.waitForIdle()
          compose.onNodeWithText("bank-statement-nov.csv").assertIsDisplayed()
 -        compose.onNodeWithText("CSV").assertIsDisplayed()
+-        compose.onNodeWithText("المهارة في المحادثة: reconciliation · Finance").assertExists()
 +        // The chip says size, format and kind on one line now ("13 بايت · CSV · Spreadsheet"), so
 +        // the format is asserted as part of that line rather than as a node of its own. The
 +        // intent is unchanged: the chip still tells the person what kind of file it is.
 +        compose.onNodeWithText("CSV", substring = true).assertIsDisplayed()
-         compose.onNodeWithText("المهارة في المحادثة: reconciliation · Finance").assertExists()
++        // The chip says the skill's own name, the way the design draws it.
++        compose.onNodeWithText("reconciliation").assertExists()
          }
      }
+ 
+diff --git a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+index 787e876..4ced5b6 100644
+--- a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+@@ -92,7 +92,7 @@ class ComposerAddOnScreensTest {
+     }
+ 
+     @Test
+-    fun thePlusSheetOffersAddOnsAndFiles() {
++    fun thePlusSheetOffersTheDesignsThreeRows() {
+         var route = ""
+         compose.setContent {
+             MusaedTheme(darkTheme = false) {
+@@ -100,24 +100,26 @@ class ComposerAddOnScreensTest {
+                     ComposerAddMenuSheet(
+                         onDismiss = { route = "dismiss" },
+                         onAttachFiles = { route = "files" },
+-                        onAddOns = { route = "addons" }
++                        onAddOns = { route = "addons" },
++                        onChat = { route = "chat" }
+                     )
+                 }
+             }
+         }
+         compose.waitForIdle()
+ 
+-        compose.onNodeWithText("إضافة للمحادثة").assertExists()
++        compose.onNodeWithText("إضافة").assertExists()
+ 
+         // Files still goes straight to the picker: one attach path, not two.
+         compose.onNodeWithText("إرفاق ملف أو صورة").performClick()
+         assertEquals("files", route)
+ 
+-        // Add-ons now opens in place, and management is the row at the bottom of that list.
+-        compose.onNodeWithText("المهارات والإضافات").performClick()
+-        compose.waitForIdle()
+-        compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
++        // The tinted row is the one that goes somewhere: it opens the add-on list.
++        compose.onNodeWithText("المحادثات والارتباطات").performClick()
+         assertEquals("addons", route)
++
++        compose.onNodeWithText("الدردشة").performClick()
++        assertEquals("chat", route)
+     }
+ 
+     @Test
+@@ -130,20 +132,26 @@ class ComposerAddOnScreensTest {
+                     components = listOf(first, second),
+                     onBack = {},
+                     onOpenComponent = { opened = it },
+-                    onManage = { manage = true }
++                    onManage = { manage = true },
++                    selectedId = "c1"
+                 )
+             }
+         }
+         compose.waitForIdle()
+ 
+-        compose.onNodeWithText("الإضافات المتثبتة").assertExists()
++        compose.onNodeWithText("الإضافات").assertExists()
+         compose.onNodeWithText("إضافة المالية").assertExists()
+         compose.onNodeWithText("إضافة ثانية").assertExists()
++        // The three kinds the design puts under the list, and the way to a connection.
++        compose.onNodeWithText("المهارات").assertExists()
++        compose.onNodeWithText("الوكلاء").assertExists()
++        compose.onNodeWithText("الأدوات").assertExists()
++        compose.onNodeWithText("إضافة اتصال من الإعدادات").assertExists()
+ 
+         compose.onNodeWithText("إضافة المالية").performClick()
+         assertEquals("c1", opened?.id)
+ 
+-        compose.onNodeWithText("إدارة الإضافات", substring = true).performClick()
++        compose.onNodeWithText("إدارة").performClick()
+         assertTrue(manage)
+     }
+ 
 diff --git a/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/ArtifactCardTextTest.kt
 new file mode 100644
 index 0000000..1258632
@@ -1080,5 +3770,42 @@ index 0000000..1258632
 +        assertTrue(ArtifactCardText.isSpreadsheet("ledger.csv"))
 +        assertFalse(ArtifactCardText.isSpreadsheet("statement.pdf"))
 +        assertFalse(ArtifactCardText.isSpreadsheet("photo.jpg"))
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/ui/chat/GreetingTextTest.kt b/app/src/test/java/dev/musaed/app/ui/chat/GreetingTextTest.kt
+new file mode 100644
+index 0000000..3b8bc33
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/chat/GreetingTextTest.kt
+@@ -0,0 +1,31 @@
++package dev.musaed.app.ui.chat
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++/** The empty chat's greeting, by the hour the phone says it is. */
++class GreetingTextTest {
++
++    @Test
++    fun theMorningSaysGoodMorning() {
++        assertEquals("صباح الخير", GreetingText.forHour(4))
++        assertEquals("صباح الخير", GreetingText.forHour(8))
++        assertEquals("صباح الخير", GreetingText.forHour(11))
++    }
++
++    @Test
++    fun theRestOfTheDaySaysGoodEvening() {
++        assertEquals("مساء الخير", GreetingText.forHour(12))
++        assertEquals("مساء الخير", GreetingText.forHour(19))
++        assertEquals("مساء الخير", GreetingText.forHour(23))
++        assertEquals("مساء الخير", GreetingText.forHour(3))
++    }
++
++    /** An hour outside 0..23 - a clock read wrongly somewhere - still gets an answer, not a crash. */
++    @Test
++    fun anHourOutsideTheClockIsWrapped() {
++        assertEquals("صباح الخير", GreetingText.forHour(28))
++        assertEquals("مساء الخير", GreetingText.forHour(-1))
++        assertEquals("مساء الخير", GreetingText.forHour(24))
 +    }
 +}
