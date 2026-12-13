@@ -1,0 +1,935 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+index 3ac6787..46f7773 100644
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -182,26 +182,50 @@ const val CURRENT_TOOL_SENTENCE =
+  * A stored prompt with the old instruction replaced by the current one. Any other text the user
+  * wrote is left alone, and a prompt that never carried the sentence comes back unchanged.
+  */
+-fun repairSystemPrompt(stored: String): String =
+-    if (!stored.contains(LEGACY_BLOCKS_SENTENCE)) stored
++fun repairSystemPrompt(stored: String): String {
++    val repaired = if (!stored.contains(LEGACY_BLOCKS_SENTENCE)) stored
+     else stored.replace(LEGACY_BLOCKS_SENTENCE, CURRENT_TOOL_SENTENCE)
++    // A prompt written before write_rows existed cannot mention it, and the person who wrote it
++    // is not going to be asked to edit their own prompt for a tool they have never seen. The
++    // sentence is added once, and any prompt that already carries it is left alone.
++    if (repaired.contains("write_rows")) return repaired
++    return repaired.trimEnd() + " " + WRITE_ROWS_SENTENCE
++}
++
++/**
++ * Which tool makes a file, in the order a model should reach for them.
++ *
++ * This paragraph used to say the attached files were there for run_python, and the model did
++ * exactly that: a live reconciliation became thirty-seven python calls, scripts of a hundred and
++ * twenty lines, and no workbook, where the app ships two tools that do the job in two calls. What
++ * a tool is for has to be said, or the biggest tool wins. The other half of that lesson is the one
++ * this version fixes: the old sentence ended "and for nothing else", and the first task with no
++ * purpose-built tool - a journal-entry workbook whose cells have to be formulas - was then refused
++ * the only tool that could have written it. So the ceiling is stated instead of the ban: the
++ * structured writer first, code for what it cannot draw, and the one thing that is never allowed,
++ * which is a figure written as a string.
++ */
++const val WRITE_ROWS_SENTENCE =
++    "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the tool " +
++        "built for that job, and pick it in this order. A statement matched against a ledger: " +
++        "reconcile_files. Rows you worked out yourself - journal entries, a schedule, an analysis - " +
++        "write_rows, which stores a number as a number, a date as a date and a cell you send as a " +
++        "formula as a formula, on as many sheets as the answer needs, right to left when the user " +
++        "writes in Arabic. A workbook that needs more than that - cells whose formulas point at " +
++        "another sheet, a totals row that is a SUM, a difference row, a check that every account " +
++        "code exists, its own colours and widths - is a workbook to build in code: run_python has " +
++        "openpyxl, and this is the case it is for. One script that reads the attached files and " +
++        "saves the finished workbook into outputs/, not a loop of small scripts, and never a " +
++        "figure written as a string: a number stored as text cannot be summed and the person " +
++        "reading it cannot tell. write_file is for plain text rows only. run_python is also how " +
++        "you look at a file whose shape you do not know: print the first rows, the page count, " +
++        "the header, a traceback."
+ 
+ const val DEFAULT_SYSTEM_PROMPT =
+     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
+         "Be concise and practical. Use the user's language (Arabic or English). " +
+         "When a skill below applies, follow its instructions. " +
+-        // This paragraph used to say the attached files were there for run_python, and the model
+-        // did exactly that: a live reconciliation became thirty-seven python calls, scripts of a
+-        // hundred and twenty lines, and no workbook, where the app ships two tools that do the
+-        // job in two calls. What a tool is for has to be said, or the biggest tool wins.
+-        "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the " +
+-        "tools built for it, not code. " + CURRENT_TOOL_SENTENCE + " " +
+-        "write_file with format xlsx is for a file the reconciliation did not produce. " +
+-        "run_python is for " +
+-        "looking at a file whose shape you do not know yet - print the first rows, the page " +
+-        "count, the header, a traceback - and for nothing else: a workbook assembled by hand in " +
+-        "Python usually ends up with its figures as text, and it takes dozens of calls where " +
+-        "reconcile_files and write_file take two."
++        WRITE_ROWS_SENTENCE + " " + CURRENT_TOOL_SENTENCE
+ 
+ /** A chat turn as shown in the UI and sent to the model. */
+ @Serializable
+diff --git a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+index 0d9faba..df344fc 100644
+--- a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
++++ b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+@@ -280,6 +280,7 @@ object TurnSteps {
+             own && tool == ScaleTools.AGGREGATE -> "تجميع صفوف الملف" + suffix(fileIn(argumentsJson))
+             own && tool == ScaleTools.JOIN -> "مطابقة ملفين" + suffix(pairIn(argumentsJson, "left", "right"))
+             own && tool == ScaleTools.WRITE_QUERY -> "كتابة ملف" + suffix(nameIn(argumentsJson))
++            own && tool == ScaleTools.WRITE_ROWS -> "كتابة ملف بالصفوف" + suffix(nameIn(argumentsJson))
+             own && tool == ScaleTools.PDF_PAGES -> "قراءة صفحات PDF" + suffix(fileIn(argumentsJson))
+             tool == PlanSteps.TOOL -> "ترتيب خطوات الدور"
+             tool == ArtifactWriter.TOOL -> "كتابة الملف" + suffix(nameIn(argumentsJson))
+diff --git a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+index 854ec49..503bc8b 100644
+--- a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
++++ b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+@@ -1,7 +1,17 @@
+ package dev.musaed.app.data.scale
+ 
+ import java.io.File
++import java.math.BigDecimal
+ import java.util.Locale
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonArray
++import kotlinx.serialization.json.JsonElement
++import kotlinx.serialization.json.JsonNull
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.booleanOrNull
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonObject
+ 
+ /** A tool declaration, in the shape the provider needs. Kept here so this package stands alone. */
+ data class ToolDecl(
+@@ -35,9 +45,12 @@ object ScaleTools {
+     const val AGGREGATE = "aggregate_rows"
+     const val JOIN = "join_rows"
+     const val WRITE_QUERY = "write_query"
++    const val WRITE_ROWS = "write_rows"
+     const val PDF_PAGES = "pdf_pages"
+ 
+-    val names: List<String> = listOf(PROFILE, READ_ROWS, QUERY_ROWS, AGGREGATE, JOIN, WRITE_QUERY, PDF_PAGES)
++    val names: List<String> = listOf(
++        PROFILE, READ_ROWS, QUERY_ROWS, AGGREGATE, JOIN, WRITE_QUERY, WRITE_ROWS, PDF_PAGES
++    )
+ 
+     fun handles(name: String): Boolean = name in names
+ 
+@@ -136,6 +149,38 @@ object ScaleTools {
+                 """"required":["file","name"]}""",
+             readOnly = false
+         ),
++        ToolDecl(
++            name = WRITE_ROWS,
++            description = "Write a workbook from rows you have already worked out: journal entries, a " +
++                "schedule, an analysis. Each cell arrives as the kind of value it is - a number as a " +
++                "number, a date as a date, a formula as a formula - so every figure in the file can " +
++                "be summed and checked, which is exactly what a table written as text cannot do. " +
++                "Several sheets, a header row, a totals row, a freeze cell and a right-to-left sheet " +
++                "are all part of the call. Use this when the answer is a table you computed; use " +
++                "read_rows or aggregate_rows when the answer is a number, and reach for run_python " +
++                "only when the workbook needs formatting or formulas this tool does not draw.",
++            inputSchema = """{"type":"object","properties":""" +
++                """{"name":{"type":"string","description":"file name to write, without extension"},""" +
++                """"sheets":{"type":"array","description":"one entry per sheet, written in this order",""" +
++                """"items":{"type":"object","properties":{""" +
++                """"name":{"type":"string","description":"sheet name, up to 31 characters"},""" +
++                """"title":{"type":"string","description":"optional title line above the header"},""" +
++                """"subtitle":{"type":"string","description":"optional line under the title"},""" +
++                """"rtl":{"type":"boolean","description":"right-to-left sheet, true by default"},""" +
++                """"columns":{"type":"array","items":{"type":"string"},"description":"the header row"},""" +
++                """"rows":{"type":"array","description":"the data rows. A row is an array of cells in """ +
++                """column order. A cell is a number, a string, null, or one of """ +
++                """{"text":"..."}, {"number":1234.5}, {"money":1234.5}, """ +
++                """{"date":"2026-11-30"}, {"formula":"='Sheet2'!D5"}; any of them may """ +
++                """add "style": one of header, total, title, subtitle, label, note, flag, link, text.",""" +
++                """"items":{}},""" +
++                """"total_row":{"type":"array","description":"optional last row, drawn bold on the totals fill","items":{}},""" +
++                """"freeze_at":{"type":"string","description":"cell to freeze above and to the left of, e.g. A13"},""" +
++                """"widths":{"type":"array","items":{"type":"number"},"description":"column widths in characters, one per column"}},""" +
++                """"required":["rows"]}},""" +
++                """"required":["name","sheets"]}""",
++            readOnly = false
++        ),
+         ToolDecl(
+             name = PDF_PAGES,
+             description = "Read a page range of a PDF: page numbers, the page count, and the text of " +
+@@ -176,6 +221,7 @@ object ScaleTools {
+             AGGREGATE -> aggregate(argumentsJson, lookup)
+             JOIN -> join(argumentsJson, lookup)
+             WRITE_QUERY -> writeQuery(argumentsJson, lookup, artifacts)
++            WRITE_ROWS -> writeRows(argumentsJson, artifacts)
+             PDF_PAGES -> pdfPages(argumentsJson, lookup)
+             else -> Answer("Unknown tool $tool.", true)
+         }
+@@ -416,6 +462,226 @@ object ScaleTools {
+         }
+     }
+ 
++    /**
++     * A workbook from rows the model composed: typed cells, formulas, several sheets.
++     *
++     * The value the model hands over decides the cell. A JSON number is a number cell, a date
++     * object is a real date, a formula object is a formula. A string is always text, even when it
++     * reads like a number: it is never converted, and the answer says how many cells that happened
++     * to and where, because a figure stored as text cannot be summed and nobody reading the sheet
++     * can tell it apart from one that can.
++     */
++    private fun writeRows(
++        arguments: String,
++        artifacts: (name: String, bytes: File, mime: String) -> String
++    ): Answer {
++        val root = runCatching { Json.parseToJsonElement(arguments).jsonObject }.getOrNull()
++            ?: return Answer("write_rows needs a JSON object with a name and a sheets array.", true)
++        val outName = Args.string(arguments, "name") ?: return missing("name")
++        val nodes = root["sheets"] as? JsonArray
++            ?: return Answer("write_rows needs \"sheets\": an array with one entry per sheet.", true)
++        if (nodes.isEmpty()) return Answer("write_rows needs at least one sheet.", true)
++        if (nodes.size > MAX_SHEETS) return Answer(
++            Limits.refusal(
++                "one write_rows call writes at most $MAX_SHEETS sheets, and ${nodes.size} were asked for",
++                "write the rest in a second call"
++            ),
++            true
++        )
++
++        val sheets = ArrayList<XlsxOut.SheetSpec>(nodes.size)
++        val textFigures = ArrayList<String>()
++        var cells = 0L
++        var rows = 0L
++        try {
++            nodes.forEachIndexed { index, node ->
++                val sheet = node as? JsonObject ?: throw Refused(
++                    "Refused, and nothing was written: sheet ${index + 1} is not an object. " +
++                        "Send each sheet as {\"name\": ..., \"columns\": [...], \"rows\": [...]}."
++                )
++                val name = (sheet["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
++                    .ifBlank { "Sheet${index + 1}" }
++                val columns = (sheet["columns"] as? JsonArray)
++                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
++                if (columns.size > MAX_COLUMNS) throw Refused(
++                    "Refused, and nothing was written: sheet \"$name\" has ${columns.size} columns " +
++                        "and write_rows writes at most $MAX_COLUMNS."
++                )
++                val dataRows = (sheet["rows"] as? JsonArray)?.mapIndexed { rowIndex, rowNode ->
++                    val rowCells = rowNode as? JsonArray ?: throw Refused(
++                        "Refused, and nothing was written: row ${rowIndex + 1} of \"$name\" is not an " +
++                            "array of cells."
++                    )
++                    rows++
++                    cells += rowCells.size
++                    rowCells.mapIndexed { column, cellNode ->
++                        cellOf(cellNode, "$name!${XlsxOut.reference(column, rowIndex + 1)}", textFigures)
++                    }
++                } ?: emptyList()
++                val total = (sheet["total_row"] as? JsonArray)?.mapIndexed { column, cellNode ->
++                    cellOf(cellNode, "$name!total:${XlsxOut.reference(column, 1)}", textFigures)
++                }
++                sheets += XlsxOut.SheetSpec(
++                    name = name,
++                    title = (sheet["title"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
++                    subtitle = (sheet["subtitle"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
++                    columns = columns,
++                    rows = dataRows,
++                    totalRow = total,
++                    rtl = (sheet["rtl"] as? JsonPrimitive)?.booleanOrNull ?: true,
++                    freezeAt = (sheet["freeze_at"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
++                    widths = (sheet["widths"] as? JsonArray)
++                        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() }
++                        ?: emptyList()
++                )
++            }
++        } catch (refused: Refused) {
++            return Answer(refused.sentence, true)
++        }
++        if (rows > Limits.WRITE_ROWS) return Answer(
++            Limits.refusal(
++                "one write_rows call writes at most ${grouped(Limits.WRITE_ROWS)} rows, and $rows were sent",
++                "split the workbook, or write the part that is needed"
++            ),
++            true
++        )
++
++        val temp = File.createTempFile("musaed-rows-", ".xlsx")
++        return try {
++            val written = XlsxOut.writeBook(temp, sheets)
++            val stored = artifacts(outName, temp, XLSX_MIME)
++            val parts = mutableListOf<String>()
++            parts += "Wrote $stored: ${sheets.size} sheet(s), ${grouped(written)} rows, " +
++                "${grouped(cells)} cells. Numbers are stored as numbers, dates as dates and " +
++                "formulas as formulas."
++            if (textFigures.isNotEmpty()) {
++                parts += "${textFigures.size} cell(s) arrived as text that reads like a number and " +
++                    "were written as text (" + textFigures.take(3).joinToString(", ") +
++                    (if (textFigures.size > 3) ", and more" else "") +
++                    "). Send those as {\"number\": 1234.5} to have them stored as numbers."
++            }
++            parts += "It is in the Files screen under the assistant's outputs."
++            Answer(parts.joinToString(" "))
++        } catch (failure: Exception) {
++            Answer(
++                "The workbook could not be written: ${failure.message ?: failure.javaClass.simpleName}.",
++                true
++            )
++        } finally {
++            runCatching { temp.delete() }
++        }
++    }
++
++    /**
++     * One cell, from the value the model gave it.
++     *
++     * A shape that is not a cell is refused with the sentence that says what a cell is, rather than
++     * turned into a string: a cell that arrives as a list, a boolean or a number written as text is
++     * a value the app cannot stand behind.
++     */
++    private fun cellOf(
++        node: JsonElement?,
++        at: String,
++        textFigures: MutableList<String>
++    ): XlsxOut.StyledCell {
++        if (node == null || node is JsonNull) return XlsxOut.StyledCell(XlsxOut.Cell.Blank)
++        if (node is JsonPrimitive) {
++            if (node.isString) {
++                val text = node.content
++                if (Values.number(text) != null) textFigures += at
++                return XlsxOut.StyledCell(XlsxOut.Cell.Text(text))
++            }
++            if (node.booleanOrNull != null) throw Refused(
++                "Refused, and nothing was written: $at is a true/false value. A cell is text, a " +
++                    "number, a money amount, a date or a formula; send it as {\"text\": \"true\"} " +
++                    "if it is meant to read that way."
++            )
++            val number = node.content.toBigDecimalOrNull() ?: throw Refused(
++                "Refused, and nothing was written: $at is \"${node.content}\", which is not a number."
++            )
++            return XlsxOut.StyledCell(XlsxOut.Cell.Number(number))
++        }
++        if (node is JsonArray) throw Refused(
++            "Refused, and nothing was written: $at is a list. A cell holds one value."
++        )
++        val obj = node as? JsonObject ?: throw Refused(
++            "Refused, and nothing was written: $at is not a cell."
++        )
++        val style = (obj["style"] as? JsonPrimitive)?.contentOrNull?.let { token ->
++            when (token.trim().lowercase(Locale.ROOT)) {
++                "header" -> XlsxOut.CellStyle.HEADER
++                "total" -> XlsxOut.CellStyle.TOTAL
++                "title" -> XlsxOut.CellStyle.TITLE
++                "subtitle" -> XlsxOut.CellStyle.SUBTITLE
++                "label" -> XlsxOut.CellStyle.LABEL
++                "note" -> XlsxOut.CellStyle.NOTE
++                "flag" -> XlsxOut.CellStyle.FLAG
++                "link" -> XlsxOut.CellStyle.LINK
++                "text" -> XlsxOut.CellStyle.TEXT
++                else -> throw Refused(
++                    "Refused, and nothing was written: \"$token\" at $at is not a style this app " +
++                        "draws. The styles are: header, total, title, subtitle, label, note, flag, " +
++                        "link, text."
++                )
++            }
++        } ?: XlsxOut.CellStyle.PLAIN
++
++        val keys = obj.keys.filter { it != "style" }
++        if (keys.size != 1) throw Refused(
++            "Refused, and nothing was written: $at holds ${keys.size} values. A cell holds exactly " +
++                "one of text, number, money, date, formula or blank."
++        )
++        val key = keys.single()
++        val cell = when (key) {
++            "text" -> XlsxOut.Cell.Text((obj[key] as? JsonPrimitive)?.contentOrNull.orEmpty())
++            "number" -> XlsxOut.Cell.Number(numberOf(obj[key], at, "number"))
++            "money" -> XlsxOut.Cell.Money(numberOf(obj[key], at, "money"))
++            "date" -> {
++                val raw = (obj[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
++                XlsxOut.Cell.Date(
++                    Values.date(raw) ?: throw Refused(
++                        "Refused, and nothing was written: \"$raw\" at $at is not a date this app " +
++                            "reads. Send an ISO date such as 2026-11-30."
++                    )
++                )
++            }
++
++            "formula" -> {
++                val raw = (obj[key] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
++                if (raw.isEmpty()) throw Refused(
++                    "Refused, and nothing was written: $at is an empty formula."
++                )
++                if (raw.length > MAX_FORMULA_CHARS) throw Refused(
++                    "Refused, and nothing was written: the formula at $at is ${raw.length} " +
++                        "characters and write_rows takes up to $MAX_FORMULA_CHARS."
++                )
++                XlsxOut.Cell.Formula(raw)
++            }
++
++            "blank" -> XlsxOut.Cell.Blank
++            else -> throw Refused(
++                "Refused, and nothing was written: \"$key\" at $at is not a cell. A cell is text, " +
++                    "number, money, date, formula or blank."
++            )
++        }
++        return XlsxOut.StyledCell(cell, style)
++    }
++
++    /** A number that has to arrive as a number. A string here is refused, never converted. */
++    private fun numberOf(node: JsonElement?, at: String, key: String): BigDecimal {
++        val primitive = node as? JsonPrimitive
++            ?: throw Refused("Refused, and nothing was written: $at needs a number under \"$key\".")
++        if (primitive.isString) throw Refused(
++            "Refused, and nothing was written: $at was sent as \"$key\": \"${primitive.content}\", " +
++                "which is a string. A figure typed as a string is stored as text and cannot be " +
++                "summed; send it as {\"$key\": ${primitive.content.toBigDecimalOrNull() ?: "0"}} " +
++                "with no quotes."
++        )
++        return primitive.content.toBigDecimalOrNull() ?: throw Refused(
++            "Refused, and nothing was written: \"${primitive.content}\" at $at is not a number."
++        )
++    }
++
+     private fun writeQuery(
+         arguments: String,
+         lookup: (String) -> SourceFile?,
+@@ -542,6 +808,19 @@ object ScaleTools {
+     /** A name that did not resolve. Thrown, so the answer can carry the names that do. */
+     private class MissingFile(val name: String) : Exception()
+ 
++    /** The most sheets one write_rows call writes. */
++    private const val MAX_SHEETS = 20
++
++    /** The most columns one sheet may carry. */
++    private const val MAX_COLUMNS = 64
++
++    /** The longest formula one cell may carry, which is Excel's own ceiling. */
++    private const val MAX_FORMULA_CHARS = 8_192
++
++    /** The type a written workbook is stored as. */
++    private const val XLSX_MIME =
++        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
++
+     /** How much of page 1 a PDF's profile shows as its sample. */
+     private const val PDF_PROFILE_CHARS = 1_200
+ 
+diff --git a/app/src/main/java/dev/musaed/app/data/scale/XlsxOut.kt b/app/src/main/java/dev/musaed/app/data/scale/XlsxOut.kt
+index 50afb87..edad81f 100644
+--- a/app/src/main/java/dev/musaed/app/data/scale/XlsxOut.kt
++++ b/app/src/main/java/dev/musaed/app/data/scale/XlsxOut.kt
+@@ -4,8 +4,10 @@ import java.io.BufferedWriter
+ import java.io.File
+ import java.io.FileOutputStream
+ import java.io.OutputStreamWriter
++import java.math.BigDecimal
+ import java.time.LocalDate
+ import java.time.temporal.ChronoUnit
++import java.util.Locale
+ import java.util.zip.ZipEntry
+ import java.util.zip.ZipOutputStream
+ 
+@@ -262,4 +264,305 @@ object XlsxOut {
+         """<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+         """</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
+         """</styleSheet>"""
++
++    // ---------------------------------------------------------------------------------------
++    // A workbook the model composed itself: several sheets, typed cells, formulas.
++    //
++    // This is the writer behind write_rows. The one above streams a table read from a file; this
++    // one writes rows the model has already worked out, so the value it hands over decides the
++    // cell: a JSON number becomes a number cell, a date becomes a real date, and a formula becomes
++    // a formula. Nothing is coerced from a string, because a figure that was typed as text and
++    // stored as a number is a figure nobody can check.
++    // ---------------------------------------------------------------------------------------
++
++    /** What one cell holds. */
++    sealed interface Cell {
++        data object Blank : Cell
++        data class Text(val value: String) : Cell
++        data class Number(val value: BigDecimal) : Cell
++        data class Money(val value: BigDecimal) : Cell
++        data class Date(val value: LocalDate) : Cell
++        /** An Excel formula, without the leading "=" or with it; both are accepted. */
++        data class Formula(val expression: String) : Cell
++    }
++
++    /** The decoration a cell may ask for. A closed list: a name outside it is refused. */
++    enum class CellStyle { PLAIN, HEADER, TOTAL, TITLE, SUBTITLE, LABEL, NOTE, FLAG, LINK, TEXT }
++
++    /** A cell and how it is drawn. */
++    data class StyledCell(val cell: Cell, val style: CellStyle = CellStyle.PLAIN)
++
++    /** One sheet of a composed workbook, in the order it is written. */
++    data class SheetSpec(
++        val name: String,
++        val title: String = "",
++        val subtitle: String = "",
++        val columns: List<String> = emptyList(),
++        val rows: List<List<StyledCell>> = emptyList(),
++        val totalRow: List<StyledCell>? = null,
++        val rtl: Boolean = true,
++        /** The cell to freeze above and to the left of, for example "A13". */
++        val freezeAt: String = "",
++        /** Column widths in characters, one per column; the rest are measured from the data. */
++        val widths: List<Double> = emptyList()
++    )
++
++    /**
++     * Writes every sheet into one workbook. Returns the number of data rows written.
++     *
++     * The parts are written in the order the format expects them and each sheet streams its own
++     * rows, so a workbook costs one row of memory whatever its size.
++     */
++    fun writeBook(file: File, sheets: List<SheetSpec>): Long {
++        require(sheets.isNotEmpty()) { "a workbook needs at least one sheet" }
++        file.parentFile?.mkdirs()
++        var rows = 0L
++        ZipOutputStream(FileOutputStream(file).buffered(64 * 1024)).use { zip ->
++            zip.putNextEntry(ZipEntry("[Content_Types].xml"))
++            val types = StringBuilder()
++            types.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
++            types.append("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""")
++            types.append("""<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""")
++            types.append("""<Default Extension="xml" ContentType="application/xml"/>""")
++            types.append("""<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
++            types.append("""<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""")
++            sheets.indices.forEach { index ->
++                types.append("""<Override PartName="/xl/worksheets/sheet${index + 1}.xml" """)
++                types.append("""ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""")
++            }
++            types.append("</Types>")
++            zip.write(types.toString().toByteArray(Charsets.UTF_8))
++            zip.closeEntry()
++
++            zip.putNextEntry(ZipEntry("_rels/.rels"))
++            zip.write(
++                ("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
++                    """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
++                    """<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>""" +
++                    """</Relationships>""").toByteArray(Charsets.UTF_8)
++            )
++            zip.closeEntry()
++
++            zip.putNextEntry(ZipEntry("xl/workbook.xml"))
++            val book = StringBuilder()
++            book.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
++            book.append("""<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" """)
++            book.append("""xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""")
++            sheets.forEachIndexed { index, sheet ->
++                book.append("""<sheet name="${escape(sheet.name.take(31))}" sheetId="${index + 1}" r:id="rId${index + 1}"/>""")
++            }
++            book.append("</sheets></workbook>")
++            zip.write(book.toString().toByteArray(Charsets.UTF_8))
++            zip.closeEntry()
++
++            zip.putNextEntry(ZipEntry("xl/_rels/workbook.xml.rels"))
++            val rels = StringBuilder()
++            rels.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
++            rels.append("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
++            sheets.indices.forEach { index ->
++                rels.append("""<Relationship Id="rId${index + 1}" """)
++                rels.append("""Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" """)
++                rels.append("""Target="worksheets/sheet${index + 1}.xml"/>""")
++            }
++            rels.append("""<Relationship Id="rId${sheets.size + 1}" """)
++            rels.append("""Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""")
++            rels.append("</Relationships>")
++            zip.write(rels.toString().toByteArray(Charsets.UTF_8))
++            zip.closeEntry()
++
++            zip.putNextEntry(ZipEntry("xl/styles.xml"))
++            zip.write(BOOK_STYLES.toByteArray(Charsets.UTF_8))
++            zip.closeEntry()
++
++            sheets.forEachIndexed { index, sheet -> rows += writeSheet(zip, sheet, index) }
++        }
++        return rows
++    }
++
++    private fun writeSheet(zip: ZipOutputStream, sheet: SheetSpec, index: Int): Long {
++        zip.putNextEntry(ZipEntry("xl/worksheets/sheet${index + 1}.xml"))
++        val writer = BufferedWriter(OutputStreamWriter(zip, Charsets.UTF_8), 64 * 1024)
++        writer.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
++        writer.write("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
++        writer.write("<sheetViews><sheetView workbookViewId=\"0\"")
++        if (sheet.rtl) writer.write(" rightToLeft=\"1\"")
++        writer.write(">")
++        freezeOf(sheet.freezeAt)?.let { (column, row) ->
++            writer.write("""<pane xSplit="$column" ySplit="$row" topLeftCell="${sheet.freezeAt}" """)
++            writer.write("""activePane="bottomRight" state="frozen"/>""")
++        }
++        writer.write("</sheetView></sheetViews>")
++        writer.write(widthsOf(sheet))
++        writer.write("<sheetData>")
++
++        var rowNumber = 1
++        if (sheet.title.isNotBlank()) {
++            writer.write("""<row r="$rowNumber">""")
++            writeCell(writer, reference(0, rowNumber), StyledCell(Cell.Text(sheet.title), CellStyle.TITLE))
++            writer.write("</row>")
++            rowNumber++
++        }
++        if (sheet.subtitle.isNotBlank()) {
++            writer.write("""<row r="$rowNumber">""")
++            writeCell(writer, reference(0, rowNumber), StyledCell(Cell.Text(sheet.subtitle), CellStyle.SUBTITLE))
++            writer.write("</row>")
++            rowNumber++
++        }
++        var headerRow = 0
++        if (sheet.columns.isNotEmpty()) {
++            headerRow = rowNumber
++            writer.write("""<row r="$rowNumber" ht="18" customHeight="1">""")
++            sheet.columns.forEachIndexed { column, name ->
++                writeCell(writer, reference(column, rowNumber), StyledCell(Cell.Text(name), CellStyle.HEADER))
++            }
++            writer.write("</row>")
++            rowNumber++
++        }
++        var count = 0L
++        sheet.rows.forEach { row ->
++            writer.write("""<row r="$rowNumber">""")
++            row.forEachIndexed { column, cell -> writeCell(writer, reference(column, rowNumber), cell) }
++            writer.write("</row>")
++            rowNumber++
++            count++
++        }
++        sheet.totalRow?.let { total ->
++            writer.write("""<row r="$rowNumber" ht="18" customHeight="1">""")
++            total.forEachIndexed { column, cell ->
++                val styled = if (cell.style == CellStyle.PLAIN) cell.copy(style = CellStyle.TOTAL) else cell
++                writeCell(writer, reference(column, rowNumber), styled)
++            }
++            writer.write("</row>")
++            rowNumber++
++        }
++        writer.write("</sheetData>")
++        val width = maxOf(sheet.columns.size, sheet.rows.maxOfOrNull { it.size } ?: 0, sheet.totalRow?.size ?: 0)
++        if (headerRow > 0 && width > 0) {
++            writer.write("""<autoFilter ref="A$headerRow:${reference(width - 1, headerRow)}${rowNumber - 1}"/>""")
++        }
++        writer.write("</worksheet>")
++        writer.flush()
++        zip.closeEntry()
++        return count
++    }
++
++    private fun writeCell(writer: BufferedWriter, ref: String, styled: StyledCell) {
++        val style = styleOf(styled)
++        when (val cell = styled.cell) {
++            is Cell.Blank -> Unit
++            is Cell.Text -> {
++                writer.write("""<c r="$ref" s="$style" t="inlineStr"><is><t xml:space="preserve">""")
++                writer.write(escape(cell.value))
++                writer.write("</t></is></c>")
++            }
++
++            is Cell.Number -> writer.write("""<c r="$ref" s="$style"><v>${Values.plain(cell.value)}</v></c>""")
++            is Cell.Money -> writer.write("""<c r="$ref" s="$style"><v>${Values.plain(cell.value)}</v></c>""")
++            is Cell.Date -> writer.write("""<c r="$ref" s="$style"><v>${serial(cell.value)}</v></c>""")
++            is Cell.Formula -> {
++                writer.write("""<c r="$ref" s="$style"><f>""")
++                writer.write(escape(cell.expression.removePrefix("=")))
++                writer.write("</f></c>")
++            }
++        }
++    }
++
++    private fun styleOf(styled: StyledCell): Int = when (styled.style) {
++        CellStyle.HEADER -> 1
++        CellStyle.TOTAL -> 4
++        CellStyle.TITLE -> 5
++        CellStyle.SUBTITLE -> 6
++        CellStyle.NOTE -> 7
++        CellStyle.FLAG -> 8
++        CellStyle.LINK -> 9
++        CellStyle.LABEL -> 10
++        CellStyle.TEXT -> 11
++        CellStyle.PLAIN -> when (styled.cell) {
++            is Cell.Money -> 2
++            is Cell.Date -> 3
++            else -> 0
++        }
++    }
++
++    private fun widthsOf(sheet: SheetSpec): String {
++        val columns = maxOf(sheet.columns.size, sheet.rows.maxOfOrNull { it.size } ?: 0, sheet.totalRow?.size ?: 0)
++        if (columns == 0) return ""
++        val out = StringBuilder("<cols>")
++        for (index in 0 until columns) {
++            val given = sheet.widths.getOrNull(index)
++            val measured = if (given != null) given else {
++                val longest = listOfNotNull(
++                    sheet.columns.getOrNull(index),
++                    sheet.totalRow?.getOrNull(index)?.let { textOf(it.cell) },
++                    sheet.rows.take(200).mapNotNull { it.getOrNull(index)?.let { cell -> textOf(cell.cell) } }
++                        .maxByOrNull { it.length }
++                ).maxByOrNull { it.length }?.length ?: 10
++                (longest + 3).coerceIn(8, 60).toDouble()
++            }
++            out.append("""<col min="${index + 1}" max="${index + 1}" width="${String.format(Locale.ROOT, "%.1f", measured)}" customWidth="1"/>""")
++        }
++        out.append("</cols>")
++        return out.toString()
++    }
++
++    private fun textOf(cell: Cell): String = when (cell) {
++        is Cell.Text -> cell.value
++        is Cell.Number -> Values.plain(cell.value)
++        is Cell.Money -> Values.plain(cell.value)
++        is Cell.Date -> cell.value.toString()
++        is Cell.Formula -> cell.expression
++        is Cell.Blank -> ""
++    }
++
++    /** "A13" becomes the split and the row the pane needs, or null when nothing is frozen. */
++    private fun freezeOf(cell: String): Pair<Int, Int>? {
++        val trimmed = cell.trim().uppercase(Locale.ROOT)
++        if (trimmed.isEmpty()) return null
++        val letters = trimmed.takeWhile { it in 'A'..'Z' }
++        val digits = trimmed.drop(letters.length).takeWhile { it.isDigit() }
++        if (letters.isEmpty() || digits.isEmpty()) return null
++        var column = 0
++        for (ch in letters) column = column * 26 + (ch - 'A' + 1)
++        val row = digits.toIntOrNull() ?: return null
++        return (column - 1) to (row - 1)
++    }
++
++    /**
++     * Style 0 is plain, 1 the header, 2 money, 3 a date, 4 a totals row, 5 a title, 6 a subtitle,
++     * 7 a review note, 8 a flagged cell, 9 a link-coloured cell, 10 a centred label, 11 text that
++     * must stay text, 12 a whole number.
++     */
++    private val BOOK_STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
++        """<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""" +
++        """<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00;(#,##0.00);-"/>""" +
++        """<numFmt numFmtId="165" formatCode="#,##0"/><numFmt numFmtId="166" formatCode="yyyy-mm-dd"/></numFmts>""" +
++        """<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font>""" +
++        """<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>""" +
++        """<font><b/><sz val="13"/><name val="Calibri"/></font>""" +
++        """<font><b/><sz val="11"/><name val="Calibri"/></font>""" +
++        """<font><sz val="11"/><color rgb="FF0000FF"/><name val="Calibri"/></font></fonts>""" +
++        """<fills count="6"><fill><patternFill patternType="none"/></fill>""" +
++        """<fill><patternFill patternType="gray125"/></fill>""" +
++        """<fill><patternFill patternType="solid"><fgColor rgb="FF1F3864"/><bgColor indexed="64"/></patternFill></fill>""" +
++        """<fill><patternFill patternType="solid"><fgColor rgb="FFD9E1F2"/><bgColor indexed="64"/></patternFill></fill>""" +
++        """<fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/><bgColor indexed="64"/></patternFill></fill>""" +
++        """<fill><patternFill patternType="solid"><fgColor rgb="FFF8CBAD"/><bgColor indexed="64"/></patternFill></fill></fills>""" +
++        """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
++        """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
++        """<cellXfs count="13">""" +
++        """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
++        """<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>""" +
++        """<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
++        """<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
++        """<xf numFmtId="164" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>""" +
++        """<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>""" +
++        """<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>""" +
++        """<xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>""" +
++        """<xf numFmtId="0" fontId="0" fillId="5" borderId="0" xfId="0" applyFill="1"/>""" +
++        """<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>""" +
++        """<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf>""" +
++        """<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
++        """<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
++        """</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
++        """</styleSheet>"""
+ }
+diff --git a/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt b/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt
+new file mode 100644
+index 0000000..dc88cf1
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt
+@@ -0,0 +1,197 @@
++package dev.musaed.app.data.scale
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.TemporaryFolder
++import java.io.File
++import java.util.zip.ZipFile
++
++/**
++ * The writer behind write_rows, tested on the thing that actually matters: what lands in the sheet.
++ *
++ * A workbook that looks right and holds its figures as text is the failure this tool exists to
++ * prevent, so the assertions are made against the bytes of the file, not against the answer the
++ * tool gives about itself: the cell for a number has no string type, the number is not in the
++ * shared-string table, a formula is a formula, and the sheet a reader opens says the same values
++ * back.
++ */
++class WriteRowsTest {
++
++    @get:Rule
++    val temp = TemporaryFolder()
++
++    private val written = mutableListOf<File>()
++
++    private val artifacts: (String, File, String) -> String = { name, file, mime ->
++        val extension = if (mime == "text/csv") "csv" else "xlsx"
++        val stored = if (name.endsWith(".$extension")) name else "$name.$extension"
++        val copy = File(temp.root, stored)
++        file.copyTo(copy, overwrite = true)
++        written += copy
++        stored
++    }
++
++    private fun call(json: String): Answer = ScaleTools.run(ScaleTools.WRITE_ROWS, json, { null }, artifacts)
++
++    private fun sheetXml(file: File, index: Int = 1): String = ZipFile(file).use { zip ->
++        val entry = zip.getEntry("xl/worksheets/sheet$index.xml") ?: error("no sheet$index in ${file.name}")
++        zip.getInputStream(entry).readBytes().toString(Charsets.UTF_8)
++    }
++
++    private fun cellOf(xml: String, ref: String): String {
++        val start = xml.indexOf("<c r=\"$ref\"")
++        assertTrue("the workbook has no cell $ref", start >= 0)
++        val end = xml.indexOf("</c>", start)
++        return xml.substring(start, if (end < 0) xml.length else end + 4)
++    }
++
++    @Test
++    fun `a number is stored as a number, not as text that looks like one`() {
++        val answer = call(
++            """
++            {"name":"قيود-نوفمبر","sheets":[{"name":"قيد اليومية","columns":["البيان","مدين","دائن"],
++            "rows":[["إجمالي المصروفات",{"number":3905.23},{"number":3905.23}]]}]}
++            """.trimIndent()
++        )
++        assertFalse(answer.text, answer.isError)
++        val file = written.single()
++        val xml = sheetXml(file)
++
++        // The cell carries a bare <v>, which is what makes it a number cell in the format.
++        val debit = cellOf(xml, "B2")
++        assertFalse("a number must not be written as a string cell: $debit", debit.contains("t=\"inlineStr\""))
++        assertTrue("the figure must be the cell's own value: $debit", debit.contains("<v>3905.23</v>"))
++        // And it must not be anywhere in the text of the sheet, which is where a figure stored as
++        // text would be.
++        assertFalse("the figure was also written as text", xml.contains(">3905.23<"))
++    }
++
++    @Test
++    fun `a reader gets the number back as a number, and the column types itself`() {
++        call(
++            """
++            {"name":"q","sheets":[{"name":"ورقة","columns":["البند","المبلغ"],
++            "rows":[["أ",{"number":1200.5}],["ب",{"number":99.5}]]}]}
++            """.trimIndent()
++        )
++        val file = written.single()
++        Sources.open(file, "q.xlsx").use { source ->
++            val rows = source.rows().toList()
++            assertEquals(2, rows.size)
++            assertEquals("1200.5", rows[0].cell(1))
++            assertEquals("99.5", rows[1].cell(1))
++        }
++        val profile = FileProfile.ofFile(file, "q.xlsx")
++        assertEquals(
++            "a column of numbers must read as a number column",
++            ColumnType.DECIMAL,
++            profile.columns[1].type
++        )
++    }
++
++    @Test
++    fun `a string that looks like a number stays text, and the answer says so`() {
++        val answer = call(
++            """
++            {"name":"s","sheets":[{"name":"ورقة","columns":["المبلغ"],
++            "rows":[[{"text":"1,234.50"}],["3905.23"]]}]}
++            """.trimIndent()
++        )
++        assertFalse(answer.text, answer.isError)
++        val xml = sheetXml(written.single())
++        assertTrue("a string must stay a string cell", cellOf(xml, "A2").contains("t=\"inlineStr\""))
++        assertTrue("and its characters must be kept", cellOf(xml, "A2").contains("1,234.50"))
++        assertTrue(
++            "the answer has to say what it did with the figures: ${answer.text}",
++            answer.text.contains("arrived as text") && answer.text.contains("2 cell(s)")
++        )
++    }
++
++    @Test
++    fun `a formula is written as a formula and points where it was told`() {
++        call(
++            """
++            {"name":"f","sheets":[{"name":"قيد اليومية","columns":["مدين"],
++            "rows":[[{"formula":"='تحليل الكشف'!L6"}],[{"formula":"=SUM(A2:A2)"}]]}]}
++            """.trimIndent()
++        )
++        val xml = sheetXml(written.single())
++        val first = cellOf(xml, "A2")
++        assertTrue("a formula cell carries <f>: $first", first.contains("<f>"))
++        assertTrue(first.contains("تحليل الكشف"))
++        assertTrue("the leading = is not part of the stored formula", !first.contains("<f>="))
++        assertTrue("the SUM row is a formula too", cellOf(xml, "A3").contains("SUM(A2:A2)"))
++    }
++
++    @Test
++    fun `a sheet is right to left, frozen where it was told, and holds its sheets in order`() {
++        call(
++            """
++            {"name":"b","sheets":[
++            {"name":"قيد اليومية","rtl":true,"freeze_at":"A13","columns":["أ"],"rows":[["س"]]},
++            {"name":"تحليل الكشف","rtl":true,"freeze_at":"D6","columns":["أ"],"rows":[["س"]]}]}
++            """.trimIndent()
++        )
++        val file = written.single()
++        val first = sheetXml(file, 1)
++        assertTrue("the sheet must be right to left: $first", first.contains("rightToLeft=\"1\""))
++        assertTrue("the freeze cell must be the one asked for", first.contains("topLeftCell=\"A13\""))
++        assertTrue(sheetXml(file, 2).contains("topLeftCell=\"D6\""))
++        val book = ZipFile(file).use { zip ->
++            zip.getInputStream(zip.getEntry("xl/workbook.xml")).readBytes().toString(Charsets.UTF_8)
++        }
++        assertTrue(book.indexOf("قيد اليومية") < book.indexOf("تحليل الكشف"))
++    }
++
++    @Test
++    fun `a figure sent as a string under number is refused, not converted`() {
++        val answer = call(
++            """
++            {"name":"r","sheets":[{"name":"ورقة","columns":["م"],"rows":[[{"number":"3905.23"}]]}]}
++            """.trimIndent()
++        )
++        assertTrue("a string under number must be refused", answer.isError)
++        assertTrue(answer.text, answer.text.contains("which is a string"))
++        assertTrue("nothing may be written when a cell is refused", written.isEmpty())
++    }
++
++    @Test
++    fun `a cell that is not a cell is refused with the list of what a cell is`() {
++        val list = call("""{"name":"x","sheets":[{"name":"و","columns":["م"],"rows":[[[1,2]]]}]}""")
++        assertTrue(list.isError)
++        assertTrue(list.text, list.text.contains("A cell holds one value"))
++
++        val unknown = call("""{"name":"x","sheets":[{"name":"و","columns":["م"],"rows":[[{"amount":5}]]}]}""")
++        assertTrue(unknown.isError)
++        assertTrue(unknown.text, unknown.text.contains("is not a cell"))
++
++        val boolean = call("""{"name":"x","sheets":[{"name":"و","columns":["م"],"rows":[[true]]}]}""")
++        assertTrue(boolean.isError)
++        assertTrue(boolean.text, boolean.text.contains("true/false"))
++
++        val style = call(
++            """{"name":"x","sheets":[{"name":"و","columns":["م"],"rows":[[{"text":"س","style":"sparkle"}]]}]}"""
++        )
++        assertTrue(style.isError)
++        assertTrue(style.text, style.text.contains("is not a style this app draws"))
++        assertTrue("nothing may be written when a cell is refused", written.isEmpty())
++    }
++
++    @Test
++    fun `the totals row is drawn as a totals row and its figures stay numbers`() {
++        call(
++            """
++            {"name":"t","sheets":[{"name":"ورقة","columns":["البند","مدين"],
++            "rows":[["أ",{"number":10.5}],["ب",{"number":20.25}]],
++            "total_row":["الإجمالي",{"formula":"=SUM(B2:B3)"}]}]}
++            """.trimIndent()
++        )
++        val xml = sheetXml(written.single())
++        val total = cellOf(xml, "A4")
++        assertTrue("the totals row carries the totals style: $total", total.contains("s=\"4\""))
++        assertTrue(cellOf(xml, "B4").contains("SUM(B2:B3)"))
++    }
++}
