@@ -21,8 +21,8 @@ android {
         // The build number is what he reads in Settings, so it has to only ever go up. The first
         // repository's runs reached 10257; this offset keeps every build from here above that and
         // leaves room for a hundred thousand more.
-        versionCode = ciBuild?.let { 30_000 + it } ?: 30_000
-        versionName = ciBuild?.let { "1.49.$it" } ?: "1.49.0"
+        versionCode = ciBuild?.let { 30_000 + it } ?: 30_700
+        versionName = ciBuild?.let { "1.49.$it" } ?: "1.49.700"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,
@@ -178,6 +178,9 @@ chaquopy {
             install("cryptography==42.0.8")
             install("cffi")
             install("pycparser")
+            // dateutil imports six, and --no-deps means pip never brings it: without it
+            // `import pandas` dies with ModuleNotFoundError on the device.
+            install("six")
             // --no-deps also skips Chaquopy's own native support libraries, and without them the
             // extension modules fail at import with "library libffi.so not found" rather than at
             // build time. These are the ones this set of packages needs.
