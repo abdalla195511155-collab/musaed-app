@@ -158,6 +158,13 @@ jobs:
           disable-animations: false
           script: echo "AVD created for the cache"
 
+      # The commit on a branch is not the tree that ships: the release build applies a chain of
+      # patches before it compiles, and without them Artifacts.kt:163 does not compile at all
+      # (`target.delete()` in the commit, `file.delete()` only after 5-final9.patch). This
+      # workflow built the commit as-is, so it went red on a tree nobody releases.
+      - name: Apply the release patch chain
+        run: bash .github/scripts/apply-patch-chain.sh
+
       # Warm the cache once, with nothing else running, so the test run itself downloads nothing.
       - name: Warm the Gradle cache
         run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
@@ -275,6 +282,14 @@ jobs:
         run: |
           # piped into tee, the step's exit code is tee's, so a check that failed reported success.
           set -uo pipefail
+          # The check regenerates the fixtures and compares bytes, so it needs the generator's
+          # two dependencies. They were never installed here, so it died on `from openpyxl
+          # import Workbook` (make-live-fixtures.py:35) and turned the run red over a missing
+          # import instead of a real document.
+          if ! python3 -m pip install --quiet --disable-pip-version-check openpyxl reportlab; then
+            echo "::error::openpyxl/reportlab could not be installed, so the document check did not run"
+            exit 1
+          fi
           python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Shard summary
