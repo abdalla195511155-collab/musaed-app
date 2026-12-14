@@ -217,6 +217,21 @@ jobs:
             base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
             echo
           done
+          # The screenshots were only listed, never carried: the device is destroyed when the run
+          # ends, so the pictures the tests took were gone and nobody could look at the app without
+          # rebuilding it. They are printed the same way the exports are, and the size ceiling keeps
+          # a run's log from becoming a download.
+          for f in screenshots/*.png; do
+            [ -f "$f" ] || continue
+            size=$(stat -c%s "$f")
+            echo "SHOT $(basename "$f") $size bytes"
+            if [ "$size" -le 900000 ]; then
+              base64 -w0 "$f" | sed "s|^|SHOTBASE64 $(basename "$f") |"
+              echo
+            else
+              echo "SHOTTOOBIG $(basename "$f") $size bytes"
+            fi
+          done
 
       # A failing test says which line failed only in the XML report, which nothing uploaded.
       # Print the failures themselves, so the log names the line instead of leaving the next
