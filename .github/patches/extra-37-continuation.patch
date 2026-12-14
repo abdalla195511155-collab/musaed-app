@@ -31,7 +31,7 @@ diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java
 +
  const val DEFAULT_SYSTEM_PROMPT =
      "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
-         "Be concise and practical. Answer in the language the user wrote in; if they wrote in " +
+         "Be concise and practical. Use the user's language (Arabic or English). " +
 diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 --- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
 +++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
@@ -90,7 +90,7 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
                          client.stream(
                              key,
                              roundPrompt,
-@@ -650,13 +677,31 @@ class ChatRepository(
+@@ -650,13 +677,28 @@ class ChatRepository(
                          // The provider ran out of output tokens. Whatever came back stops mid-word or
                          // mid-call, so the user is told the answer is short instead of being handed a
                          // half-written file as if the model had finished.
@@ -104,9 +104,6 @@ diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/m
 +                            // carry on, up to the cap. A cut tool call is never continued: half
 +                            // an argument is not an instruction, and running it would be worse
 +                            // than saying so.
-+                            // toolUses is empty for a cut call - the block never closed, so the
-+                            // call was dropped before it reached the list - and the name on the
-+                            // cut is the only reliable sign that the limit landed inside one.
 +                            if (cut.toolName == null && toolUses.isEmpty() && !closing && continuations < MAX_CONTINUATIONS) {
 +                                continuations++
 +                                continueNext = true
