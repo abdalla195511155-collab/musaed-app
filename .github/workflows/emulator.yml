@@ -102,6 +102,15 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The fixture generator is Python, and its two libraries are not in the runner image: the
+      # guard that regenerates the fixtures and compares them byte for byte died on
+      # "from openpyxl import Workbook" in every shard, which reads as a red gate and is not one.
+      - name: The fixture generator's own Python packages
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet openpyxl reportlab
+          python3 -c "import openpyxl, reportlab; print('openpyxl', openpyxl.__version__, 'reportlab', reportlab.Version)"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -376,7 +385,13 @@ jobs:
       # only in logcat on a runner that was about to be thrown away.
       - name: The test's own log lines
         if: always()
-        run: adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300
+        run: |
+          # adb stops answering after a finished suite, and this step then held the whole run's
+          # logs hostage until the job ceiling killed it: two runs tonight sat unreadable for forty
+          # minutes with "BlobNotFound". A dump that cannot finish now says so in two minutes.
+          if ! timeout 120 adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V 2>/dev/null | tail -300; then
+            echo "adb logcat did not return within 120s; the steps above are the record of this run"
+          fi
 
       # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
       # that had proved everything died at its upload step; logs carry what we need, so the workbook
