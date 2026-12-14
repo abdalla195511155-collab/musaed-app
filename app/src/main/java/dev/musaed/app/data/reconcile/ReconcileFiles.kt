@@ -17,7 +17,15 @@ object ReconcileFiles {
     const val MAX_WINDOW_DAYS = 31
 
     /** What the run produced: the text to hand back, and whether it is a refusal. */
-    data class Outcome(val text: String, val failed: Boolean)
+    /**
+     * What one run produced: the report the model reads, and the reconciliation itself when the
+     * run got that far. The chat draws its table from [reconciliation], never from the text.
+     */
+    data class Outcome(
+        val text: String,
+        val failed: Boolean,
+        val reconciliation: Reconciliation? = null
+    )
 
     /** One document of the statement side: its name, its bytes, and the type the app detected. */
     data class BankFile(val name: String, val bytes: ByteArray, val type: String?)
@@ -136,7 +144,8 @@ object ReconcileFiles {
         val result = Reconciler.match(statement, ledger, window)
         return Outcome(
             ReconcileReport.text(bankName, statement, ledgerName, ledger, result, merge = merged.report),
-            false
+            false,
+            reconciliation = result
         )
     }
 }

@@ -35,7 +35,7 @@ class DarkModeTest : AppUiTest() {
 
     @Test
     fun darkModeRendersADarkScreen() {
-        waitForText("إيه اللي في دماغك")
+        waitForText("اختار مهارة")
         val luminance = averageLuminance()
         assertTrue("average luminance was $luminance, expected a dark screen", luminance < 0.5)
     }
@@ -46,7 +46,7 @@ class DarkModeTest : AppUiTest() {
         scenario.close()
         scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
-        waitForText("إيه اللي في دماغك")
+        waitForText("اختار مهارة")
 
         val luminance = averageLuminance()
         assertTrue("average luminance was $luminance, expected a light screen", luminance > 0.5)

@@ -157,6 +157,11 @@ class ChatViewModel(
 
     fun stop() = chat.stop()
 
+    /** Runs the last turn again, dropping the answer it produced. */
+    fun regenerate() {
+        viewModelScope.launch { chat.regenerate() }
+    }
+
     fun verifyWithAnotherKey(messageId: String) {
         viewModelScope.launch { chat.verifyWithAnotherKey(messageId) }
     }

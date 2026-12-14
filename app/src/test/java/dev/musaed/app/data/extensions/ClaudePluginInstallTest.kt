@@ -165,14 +165,21 @@ class ClaudePluginInstallTest {
     }
 
     @Test
-    fun `a plugin with scripts is refused before anything is written`() = runBlocking {
+    fun `a plugin with scripts installs, and the review says what can run`() = runBlocking {
         val tree = fixture("tree-finance.json")
             .replace(
                 """"path": "finance/LICENSE"""",
                 """"path": "finance/skills/audit-support/scripts/run.py", "type": "blob", "size": 90, "sha": "x", "mode": "100644"},
                  {"path": "finance/LICENSE""""
             )
-        val contents = contentsMap()
+        // The script the tree now declares has to be servable, or the install stops on a fetch.
+        val script = "print(\"hello from a skill script\")\n"
+        val contents = contentsMap() + (
+            "finance/skills/audit-support/scripts/run.py" to
+                """{"name":"run.py","path":"finance/skills/audit-support/scripts/run.py",""" +
+                """"encoding":"base64","size":${script.length},"sha":"x",""" +
+                """"content":"${java.util.Base64.getMimeEncoder().encodeToString(script.toByteArray())}"}"""
+            )
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
@@ -191,12 +198,16 @@ class ClaudePluginInstallTest {
 
         val plan = installer.analyse("anthropics/knowledge-work-plugins/tree/main/finance")
 
-        assertFalse(plan.installable)
-        val refusal = plan.refusal
-        assertNotNull(refusal)
-        assertTrue(refusal!!.reason.contains("run.py"))
-        assertTrue(refusal.alternative.contains("MCP"))
-        assertTrue(plan.files.isEmpty())
+        assertTrue("a bundle with a Python script is installed, not refused", plan.installable)
+        assertEquals(null, plan.refusal)
+        assertTrue(
+            "the script itself is installed",
+            plan.files.any { it.path.endsWith("scripts/run.py") }
+        )
+        assertTrue(
+            "the review says the Python can run and does not claim the rest can: ${plan.warnings}",
+            plan.warnings.any { it.contains("run_python") }
+        )
     }
 
     @Test
@@ -234,7 +245,9 @@ class ClaudePluginInstallTest {
 
         val bio = plan.pluginChoices.first { it.root == "bio-research" }
         assertTrue("a plugin with scripts is shown, and marked", bio.hasScripts)
-        assertFalse(bio.installable)
+        // Scripts are not a reason to refuse a bundle any more: it is installable, and the
+        // review says which of its code can run on the phone (see scriptsLine).
+        assertTrue("a plugin with scripts is still installable", bio.installable)
 
         // Never offer a skill folder inside a plugin as if it were a separate component.
         assertTrue(plan.candidates.none { it.startsWith("finance/skills/") })

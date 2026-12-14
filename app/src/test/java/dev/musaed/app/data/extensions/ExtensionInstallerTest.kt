@@ -151,8 +151,9 @@ class ExtensionInstallerTest {
         val plan = installer.analyse("acme/skills")
 
         assertFalse(plan.installable)
-        // skills/alpha is importable, skills/beta ships a script and is not offered.
-        assertEquals(listOf("skills/alpha"), plan.candidates)
+        // Both skill folders are importable: a skill that ships a script is supported now, and
+        // the review says which of its files can run.
+        assertEquals(listOf("skills/alpha", "skills/beta"), plan.candidates)
         assertNotNull(plan.refusal)
         assertTrue(plan.refusal!!.reason.contains("skills/alpha"))
         assertTrue(plan.refusal!!.alternative.contains("/tree/main/skills/alpha"))

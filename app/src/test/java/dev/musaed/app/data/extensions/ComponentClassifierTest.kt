@@ -69,13 +69,13 @@ class ComponentClassifierTest {
     }
 
     @Test
-    fun `a skill that ships scripts is refused instead of installed half working`() {
+    fun `a skill that ships scripts is supported, and the scripts are recorded`() {
         val detection = ComponentClassifier.classify(
             files("SKILL.md", "scripts/run.py", "references/rules.md")
         )
         assertEquals(ComponentKind.SKILL, detection.kind)
-        assertTrue(!detection.supported)
-        assertTrue(detection.refusal!!.reason.contains("run.py"))
+        assertTrue("a skill with scripts is importable", detection.supported)
+        assertTrue(detection.reason.contains("شيفرة"))
         assertTrue(detection.codeFiles.contains("scripts/run.py"))
     }
 

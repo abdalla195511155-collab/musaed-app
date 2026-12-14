@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.ui.forText
+import dev.musaed.app.ui.latinFirst
 
 /** One rendered piece of a markdown answer. */
 sealed interface MdBlock {
@@ -260,7 +262,11 @@ fun MarkdownText(
             when (block) {
                 is MdBlock.Paragraph -> Text(
                     text = Markdown.inline(block.text, color),
-                    style = MaterialTheme.typography.bodyLarge,
+                    // The paragraph, not the screen, decides which way it reads. Without this the
+                    // answer took the app's Arabic direction and reordered every Latin line it
+                    // held: a number went to the end of its heading and a file name was cut at its
+                    // hyphens. See BidiText.forText.
+                    style = MaterialTheme.typography.bodyLarge.forText(block.text),
                     color = color
                 )
 
@@ -270,7 +276,7 @@ fun MarkdownText(
                         1 -> MaterialTheme.typography.titleLarge
                         2 -> MaterialTheme.typography.titleMedium
                         else -> MaterialTheme.typography.titleSmall
-                    },
+                    }.forText(block.text),
                     fontWeight = FontWeight.SemiBold,
                     color = color
                 )
@@ -332,7 +338,7 @@ fun MarkdownText(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = Markdown.inline(item, color),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyLarge.forText(item),
                                 color = color
                             )
                         }
@@ -341,14 +347,28 @@ fun MarkdownText(
 
                 is MdBlock.Numbered -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     block.items.forEachIndexed { index, item ->
-                        Row {
-                            Text("${index + 1}.", color = color, style = MaterialTheme.typography.bodyLarge)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = Markdown.inline(item, color),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = color
-                            )
+                        // A Latin item reads left to right, so its number is on its left and the
+                        // item keeps the order it was written in. An Arabic item keeps the row it
+                        // has always had. The row is the same height either way, so a list of both
+                        // kinds still lines up.
+                        val row: @Composable () -> Unit = {
+                            Row {
+                                Text("${index + 1}.", color = color, style = MaterialTheme.typography.bodyLarge)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = Markdown.inline(item, color),
+                                    style = MaterialTheme.typography.bodyLarge.forText(item),
+                                    color = color
+                                )
+                            }
+                        }
+                        if (latinFirst(item)) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalLayoutDirection provides
+                                    androidx.compose.ui.unit.LayoutDirection.Ltr
+                            ) { row() }
+                        } else {
+                            row()
                         }
                     }
                 }
@@ -363,7 +383,7 @@ fun MarkdownText(
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = Markdown.inline(block.text, color),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.forText(block.text),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

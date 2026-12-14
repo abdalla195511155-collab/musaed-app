@@ -41,7 +41,33 @@ data class McpToolResult(
      * message it belongs to, so a file card is drawn from the store and never from the model's
      * prose: the tool is the only thing that knows a write happened, and it says so here.
      */
-    val artifactId: String? = null
+    val artifactId: String? = null,
+    /**
+     * Structured numbers the chat draws as part of the answer, as JSON, when the tool produced
+     * any. A reconciliation's table comes from here: the rows are the tool's own, so the chat
+     * never has to parse prose to show a figure, and never shows a figure the model typed.
+     */
+    val preview: String = "",
+    /**
+     * Why this call came back with nothing to stand on, when it did. The text says what happened,
+     * in the words of the tool that knows; this says what kind of thing it was, so a row can be
+     * drawn and a screen can be counted without reading the sentence.
+     *
+     * Null means the call did what it was asked. This is not the same flag as [isError]: a query
+     * that matched no rows is not an error to the model, it is an answer, and it is still not
+     * success - a row drawn green over it tells the user the work happened when it did not.
+     */
+    val failure: McpFailureKind? = null,
+    /** What was behind [failure] - the exception, the refusal - for the diagnostics view only. */
+    val failureDetail: String = "",
+    /**
+     * The tool to call next, when this one could not do the job. A failure that names no
+     * alternative leaves the model with nothing to do but report it, so the route is part of the
+     * result: the same call in a different tool, or a different tool that can do the same job.
+     */
+    val nextTool: String = "",
+    /** Why that tool is worth calling, in one sentence. */
+    val nextWhy: String = ""
 )
 
 /**
@@ -76,6 +102,27 @@ enum class McpFailureKind {
     /** The server never opened a session. */
     NO_SESSION,
 
+    /** A local tool was handed arguments it could not use. */
+    BAD_ARGUMENT,
+
+    /** A file the call named is not on this phone. */
+    NO_SUCH_FILE,
+
+    /** The file is here and could not be read: damaged, locked, or not what it claims to be. */
+    UNREADABLE,
+
+    /** The call ran and found nothing: no matching rows, no groups, no pairs. */
+    EMPTY,
+
+    /** Refused before it ran, because it was over a size or count limit. */
+    LIMIT,
+
+    /** The work was done and the file could not be saved, so the user has nothing to open. */
+    SAVE_FAILED,
+
+    /** A failure inside the app: a bug, not the user's file and not the model's arguments. */
+    INTERNAL,
+
     UNKNOWN
 }
 
@@ -95,6 +142,39 @@ object McpFailureText {
 
     fun refused(message: String): String =
         if (message.isBlank()) "السيرفر رفض الطلب من غير ما يقول السبب." else message
+
+    // The local tools refuse in their own words, and those words are what the row shows. These
+    // sentences are the fallback for a call that failed without one, so a failure is never a
+    // silent red row and never a class name from the JVM.
+    const val BAD_ARGUMENT = "الأداة رفضت المدخلات اللي اتبعتت لها، فما اشتغلتش."
+    const val NO_SUCH_FILE = "الملف اللي طلبته الأداة مش موجود على الجهاز."
+    const val UNREADABLE = "الملف موجود، بس ما قدرتش أقراه."
+    const val EMPTY = "الأداة اشتغلت ومالقتش حاجة تطابق اللي اتطلب."
+    const val LIMIT = "الطلب أكبر من الحد المسموح، فاترفض قبل ما يشتغل."
+    const val SAVE_FAILED = "الشغل خلص، بس الملف ما اتحفظش على الجهاز."
+    const val INTERNAL = "حصل خطأ جوه التطبيق، مش في ملفك ولا في طلبك."
+    const val NO_REASON = "الأداة ما رجعتش بنتيجة، ومن غير سبب واضح."
+
+    /** The one sentence for a kind, when the call itself did not say anything better. */
+    fun of(kind: McpFailureKind): String = when (kind) {
+        McpFailureKind.UNAUTHORIZED -> UNAUTHORIZED
+        McpFailureKind.NOT_FOUND -> NOT_FOUND
+        McpFailureKind.TIMEOUT -> TIMEOUT
+        McpFailureKind.UNREACHABLE -> UNREACHABLE
+        McpFailureKind.MALFORMED -> MALFORMED
+        McpFailureKind.TOO_LARGE -> TOO_LARGE
+        McpFailureKind.REDIRECT -> REDIRECT
+        McpFailureKind.SERVER_ERROR -> "السيرفر رد بخطأ من عنده، مش من عندنا."
+        McpFailureKind.NO_SESSION -> NO_SESSION
+        McpFailureKind.BAD_ARGUMENT -> BAD_ARGUMENT
+        McpFailureKind.NO_SUCH_FILE -> NO_SUCH_FILE
+        McpFailureKind.UNREADABLE -> UNREADABLE
+        McpFailureKind.EMPTY -> EMPTY
+        McpFailureKind.LIMIT -> LIMIT
+        McpFailureKind.SAVE_FAILED -> SAVE_FAILED
+        McpFailureKind.INTERNAL -> INTERNAL
+        McpFailureKind.UNKNOWN -> NO_REASON
+    }
 }
 
 class McpException(
@@ -421,8 +501,15 @@ object McpJson {
         payload["error"]?.let {
             throw McpException(errorMessage(it.toString()), McpFailureKind.SERVER_ERROR)
         }
+        // A call reply that carries neither a result object nor an error is not a result: it is a
+        // reply this client cannot read. It used to come back as an empty, non-error result, which
+        // the panel closed as a finished step - a tick over nothing, the same silent success the
+        // tools were fixed for.
         val result = payload["result"]?.jsonObject
-            ?: return McpToolResult("", false)
+            ?: throw McpException(
+                "السيرفر رد على الأداة برد مفيهوش نتيجة ولا خطأ، فمفيش حاجة أتأكدت إنها اشتغلت.",
+                McpFailureKind.MALFORMED
+            )
         val isError = result["isError"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
         val content = result["content"] as? JsonArray
         val text = content?.mapNotNull { item ->

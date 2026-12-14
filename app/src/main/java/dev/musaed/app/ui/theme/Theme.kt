@@ -15,33 +15,46 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * The design's palette, sampled from the map rather than guessed: ground #12110F, cards and
+ * sheets #21201C, the tinted selected row #34211A, the terracotta accent #C8613E, the inset
+ * field #2B2A25, the warm off-white text #EFECE5 and the muted text #A29E93.
+ *
+ * Four values the map never shows, chosen here: the error red #E5484D (far enough from the
+ * accent that a failure is not read as an accent), the muted gold tertiary #B8A06A, the
+ * disabled ratios, which are Material's own, and the 1 dp hairline, which is #2B2A25.
+ */
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7FC7A6),
-    onPrimary = Color(0xFF0B2A1F),
-    primaryContainer = Color(0xFF1E3A2E),
-    onPrimaryContainer = Color(0xFFCFE9DC),
-    secondary = Color(0xFFB9C7BF),
-    onSecondary = Color(0xFF22302A),
-    background = Color(0xFF121513),
-    onBackground = Color(0xFFECEDE9),
-    surface = Color(0xFF1A1E1B),
-    onSurface = Color(0xFFECEDE9),
-    surfaceVariant = Color(0xFF252A26),
-    surfaceContainerLowest = Color(0xFF0D100E),
-    surfaceContainerLow = Color(0xFF171B18),
-    surfaceContainer = Color(0xFF1C211D),
-    surfaceContainerHigh = Color(0xFF262B27),
-    surfaceContainerHighest = Color(0xFF30352F),
-    onSurfaceVariant = Color(0xFFB7BCB6),
-    outline = Color(0xFF3B423C),
-    outlineVariant = Color(0xFF2C322D),
-    error = Color(0xFFFFB4A8),
-    onError = Color(0xFF5F140B)
+    primary = Color(0xFFC8613E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF34211A),
+    onPrimaryContainer = Color(0xFFF3DDD2),
+    secondary = Color(0xFFA29E93),
+    onSecondary = Color(0xFF1A1917),
+    tertiary = Color(0xFFB8A06A),
+    onTertiary = Color(0xFF201A0C),
+    background = Color(0xFF12110F),
+    onBackground = Color(0xFFEFECE5),
+    surface = Color(0xFF21201C),
+    onSurface = Color(0xFFEFECE5),
+    surfaceVariant = Color(0xFF2B2A25),
+    surfaceContainerLowest = Color(0xFF0A0907),
+    surfaceContainerLow = Color(0xFF1B1A17),
+    surfaceContainer = Color(0xFF21201C),
+    surfaceContainerHigh = Color(0xFF2B2A25),
+    surfaceContainerHighest = Color(0xFF34322C),
+    onSurfaceVariant = Color(0xFFA29E93),
+    outline = Color(0xFF3A3831),
+    outlineVariant = Color(0xFF2B2A25),
+    error = Color(0xFFE5484D),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFF4A1D1C),
+    onErrorContainer = Color(0xFFFFD9D6)
 )
 
 /**
- * Musaed's own palette: a warm paper background and a deep green ink, from the app's own
- * design. No borrowed brand colours anywhere.
+ * The light palette, kept whole and unchanged so a reader who picks light still gets the app's
+ * original warm paper and deep green ink. Dark is the default and the one that matches the map.
  */
 private val LightColors = lightColorScheme(
     primary = Color(0xFF1C4F3D),

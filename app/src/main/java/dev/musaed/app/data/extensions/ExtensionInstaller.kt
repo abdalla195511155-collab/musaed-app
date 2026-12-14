@@ -127,7 +127,8 @@ class ExtensionInstaller(
                         alternative = if (choices.any { it.installable }) {
                             "اختار بلجن من القائمة تحت وهتلاقي كل ملفاته وأذوناته قبل التثبيت."
                         } else {
-                            "كل البلجنات في الريبو ده فيها سكربتات، ومش هتتثبت. أقرب طريق: سيرفر MCP بعيد."
+                            "مفيش بلجن في الريبو ده فيه SKILL.md، فمفيش مهارة تتستورد منه. " +
+                                "لو ده سيرفر MCP، استورد عنوانه من شاشة الكونكتورز."
                         }
                     )
                 )
@@ -348,19 +349,12 @@ class ExtensionInstaller(
             connectors = connectors
         )
 
+        // A plugin with scripts is installed, not refused. What its code can actually do on a
+        // phone is said in one line, per language, instead of the whole bundle being turned away:
+        // the pdf, docx, pptx and xlsx skills all ship Python, and Python is the one runtime this
+        // app has.
         if (scan.codeFiles.isNotEmpty()) {
-            return basePlan(source, commit, detection, files = emptyList()).copy(
-                name = plugin.name,
-                description = plugin.description,
-                version = plugin.version,
-                refusal = Refusal(
-                    title = "البلجن ده فيه شيفرة، ومش هثبّته",
-                    reason = "لقيت ملف شيفرة زي ${scan.codeFiles.first()}. أندرويد مش بيشغّل كود من " +
-                        "ريبو GitHub، ومش هثبّت المهارات وأنا عارف إن جزء منها محتاج سكربت.",
-                    alternative = "أقرب طريق: نسخة من البلجن من غير scripts، أو تشغيل الشيفرة على " +
-                        "سيرفر MCP بعيد واستيراد عنوانه ككونكتور."
-                )
-            )
+            warnings += scriptsLine(scan.codeFiles)
         }
 
         if (scan.skills.isEmpty()) {
@@ -379,8 +373,16 @@ class ExtensionInstaller(
 
         val planned = mutableListOf<PlannedFile>()
         var total = 0L
+        var binary = 0
         for (file in scan.files) {
-            val body = fetch(repoRef, file.path, commit, byPath)
+            // A real skill's folder also holds things that are not text: a template image, a
+            // font, a sample workbook. Those cannot be written as text, so they are counted and
+            // named rather than stopping the whole install on the first one.
+            val body = runCatching { fetch(repoRef, file.path, commit, byPath) }.getOrNull()
+            if (body == null) {
+                binary++
+                continue
+            }
             val bytes = body.toByteArray(Charsets.UTF_8).size.toLong()
             if (total + bytes > MAX_PLUGIN_BYTES) {
                 warnings += "وقفنا عند ${MAX_PLUGIN_BYTES / (1024 * 1024)} م.ب: الباقي مش هيتثبت."
@@ -402,6 +404,10 @@ class ExtensionInstaller(
             )
         }
 
+        if (binary > 0) {
+            warnings += "$binary ملف مش نصي (صورة أو قالب) ومش هيتثبت مع البلجن."
+        }
+
         // The skill's own name and description come from its front matter, now that it is fetched.
         val refined = ClaudePluginReader.refineSkills(
             scan.skills,
@@ -418,7 +424,8 @@ class ExtensionInstaller(
                 "ومش بيتفعّل قبل ما تحط عنوانه."
         }
         if (scan.skippedForSize > 0) {
-            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد 60 ملف للبلجن)."
+            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد ${ClaudePluginReader.MAX_FILES} " +
+                "ملف و${ClaudePluginReader.MAX_FILE_BYTES / 1024} ك.ب للملف الواحد)."
         }
         if (scan.configuredConnectors.isNotEmpty()) {
             warnings += "الموصّلات بتتسجل مع البلجن، وبتتفعّل من شاشة الكونكتورز زي أي كونكتور."
@@ -566,12 +573,9 @@ class ExtensionInstaller(
             .filter { path ->
                 path != entry &&
                     path.startsWith(prefix) &&
-                    !ComponentClassifier.isIgnored(path) &&
-                    (path.endsWith(".md", true) || path.endsWith(".txt", true) ||
-                        path.endsWith(".json", true) || path.endsWith(".yaml", true) ||
-                        path.endsWith(".yml", true))
+                    !ComponentClassifier.isIgnored(path)
             }
-            .filter { path -> path.count { it == '/' } <= (prefix.count { it == '/' } + 2) }
+            .sorted()
             .take(MAX_FILES - 2)
 
         val planned = mutableListOf(
@@ -602,6 +606,8 @@ class ExtensionInstaller(
         }
 
         val name = meta["name"]?.takeIf { it.isNotBlank() } ?: source.repo
+        val scripts = resourcePaths.filter { ComponentClassifier.isCode(it) }
+        if (scripts.isNotEmpty()) warnings += scriptsLine(scripts)
         return basePlan(source, commit, detection, planned).copy(
             name = name,
             description = meta["description"].orEmpty(),
@@ -693,7 +699,7 @@ class ExtensionInstaller(
         val entry = byPath[path]
             ?: throw ExtensionException("المكوّن بيشير لملف مش موجود في الريبو: $path")
         if (entry.bytes > MAX_FILE_BYTES) {
-            throw ExtensionException("الملف $path أكبر من 256 ك.ب، ومش هينزل على الجهاز.")
+            throw ExtensionException("الملف $path أكبر من ${MAX_FILE_BYTES / 1024} ك.ب، ومش هينزل على الجهاز.")
         }
         val blob = try {
             github.file(repoRef, path, commit)
@@ -746,11 +752,37 @@ class ExtensionInstaller(
         this[key]?.jsonPrimitive?.content
     }.getOrNull()
 
+    /**
+     * What a bundle's code files mean on this phone, in one line.
+     *
+     * Python runs: the app carries CPython and `run_python` executes a skill's script on the
+     * device. Shell, Node and compiled code have no runtime here, so those files are installed
+     * and readable but never executed. Saying which is which at the review is the difference
+     * between a plugin that works and one that only looks like it does.
+     */
+    private fun scriptsLine(code: List<String>): String {
+        val python = code.filter { it.endsWith(".py", ignoreCase = true) }
+        val other = code.filterNot { it.endsWith(".py", ignoreCase = true) }
+        val parts = mutableListOf<String>()
+        if (python.isNotEmpty()) {
+            parts += "${python.size} سكربت بايثون بيتثبت وبيتشغّل بـ run_python"
+        }
+        if (other.isNotEmpty()) {
+            val kinds = other.map { it.substringAfterLast('.', "").lowercase() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(4)
+            parts += "${other.size} ملف شيفرة (${kinds.joinToString("/")}) بيتثبت بس مش بيتنفّذ: " +
+                "مفيش shell ولا Node على أندرويد"
+        }
+        return "شيفرة البلجن: " + parts.joinToString("، ") + "."
+    }
+
     private companion object {
-        const val MAX_FILE_BYTES = 256L * 1024
-        const val MAX_TOTAL_BYTES = 5L * 1024 * 1024
-        const val MAX_FILES = 40
-        const val MAX_PLUGIN_BYTES = 5L * 1024 * 1024
+        const val MAX_FILE_BYTES = 512L * 1024
+        const val MAX_TOTAL_BYTES = 20L * 1024 * 1024
+        const val MAX_FILES = 400
+        const val MAX_PLUGIN_BYTES = 20L * 1024 * 1024
     }
 }
 

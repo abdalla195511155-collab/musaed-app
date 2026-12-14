@@ -46,6 +46,21 @@ object Diagnostics {
             appendLine("  - ${entry.connector}/${entry.tool} · ${entry.decision} · " +
                 "error=${entry.isError} · ${entry.durationMs}ms")
         }
+        // A failed call is the one thing a report has to explain, and the row above says only that
+        // it failed. The arguments and the tool's own answer are what turn "it failed" into a
+        // cause, and they are already on the phone: the audit store keeps both. A run that failed
+        // at 21:40 on 2026-12-13 could not be diagnosed from the app at all for want of these two
+        // lines.
+        val failed = audit.filter { it.isError }.takeLast(3)
+        if (failed.isNotEmpty()) {
+            appendLine()
+            appendLine("failed calls, with what they were asked and what they answered:")
+            failed.forEach { entry ->
+                appendLine("  - ${entry.connector}/${entry.tool} · ${entry.durationMs}ms")
+                appendLine("    arguments: " + oneLine(entry.argumentsJson).take(400))
+                appendLine("    answer: " + oneLine(entry.result).take(600))
+            }
+        }
         appendLine()
         if (crashReport.isNullOrBlank()) {
             appendLine("last crash: none recorded")
@@ -54,4 +69,8 @@ object Diagnostics {
             appendLine(crashReport.take(3000))
         }
     }
+
+    /** One line, so a tool's answer cannot turn one report entry into forty. */
+    private fun oneLine(text: String): String =
+        text.replace(Regex("\\s+"), " ").trim()
 }

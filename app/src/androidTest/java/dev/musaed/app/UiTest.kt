@@ -36,6 +36,7 @@ import dev.musaed.app.data.Provider
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 
@@ -294,6 +295,59 @@ abstract class AppUiTest {
      * frames only happen if the wait moves time forward, so it does; compose.waitUntil would sit
      * on a screen that never composes again.
      */
+    /**
+     * Puts a fixture file in the composer without going through the system picker.
+     *
+     * The bytes come out of the test APK's own `androidTest/assets`, which travels with the test
+     * build, so a fresh emulator has them without anything being pushed to its Downloads folder
+     * first: a fixture that a previous run happened to leave on a machine is not a fixture. A name
+     * the assets do not carry still falls back to the device's Downloads through the shell, which
+     * needs no permission from the app.
+     *
+     * Either way the bytes are staged in the app's own artifacts folder and handed over as the uri
+     * a picked document arrives as. DocumentsUI is not driven at all: its layout differs by Android
+     * version, its first run shows an access prompt, and neither has anything to do with what these
+     * tests are about.
+     */
+    private val fixtures = mapOf(
+        "gl.xlsx" to "gl-september-2026.xlsx",
+        "sep.pdf" to "statement-september-2026.pdf"
+    )
+
+    protected fun attachFromDevice(name: String, expected: Int, timeoutMs: Long = 45_000) {
+        val bytes = fixtureBytes(name)
+        assertTrue("fixture $name is neither in the test APK's assets nor in the device's Downloads", bytes.isNotEmpty())
+        val staged = File(app.filesDir, "artifacts/$name")
+        staged.parentFile?.mkdirs()
+        staged.writeBytes(bytes)
+        TestEntryPoint.seedAttachments(listOf(staged.absolutePath))
+        awaitTrue(timeoutMs) {
+            hasText(name) && compose.onAllNodesWithContentDescription("شيل المرفق", substring = true)
+                .fetchSemanticsNodes().size >= expected
+        }
+    }
+
+    /**
+     * The fixture's bytes, from the test APK's own assets when it carries them and from the
+     * device's Downloads when it does not. The asset route is the one that survives a fresh
+     * emulator; the other is kept so a hand-pushed file still works.
+     */
+    private fun fixtureBytes(name: String): ByteArray {
+        val asset = fixtures[name]
+        if (asset != null) {
+            val fromAssets = runCatching {
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .context.assets.open(asset).use { it.readBytes() }
+            }.getOrNull()
+            if (fromAssets != null && fromAssets.isNotEmpty()) return fromAssets
+        }
+        return runCatching {
+            val pipe = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .uiAutomation.executeShellCommand("cat /sdcard/Download/$name")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe).use { it.readBytes() }
+        }.getOrDefault(ByteArray(0))
+    }
+
     protected fun awaitTrue(timeoutMs: Long, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

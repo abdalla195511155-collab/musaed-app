@@ -382,12 +382,17 @@ class ChatRepository(
      * once when the answer settles.
      */
     private fun setMessages(messages: List<ChatMessage>, persist: Boolean = true) {
-        _messages.value = messages
+        // Every message gets the moment it was written, here and not at each call site: there are
+        // a dozen places that append a message, and one of them forgetting would be a row with no
+        // time on it. A message that already has one keeps it.
+        val now = System.currentTimeMillis()
+        val stamped = messages.map { if (it.createdAt == 0L) it.copy(createdAt = now) else it }
+        _messages.value = stamped
         val id = _currentId.value
         val updated = _conversations.value.map { conversation ->
             if (conversation.id != id) conversation
             else conversation.copy(
-                messages = messages,
+                messages = stamped,
                 title = titleFor(messages, conversation.title),
                 updatedAt = System.currentTimeMillis()
             )
@@ -417,6 +422,24 @@ class ChatRepository(
         setMessages(_messages.value.map { if (it.streaming) it.copy(streaming = false) else it })
         if (_status.value !is ChatStatus.Failed) _status.value = ChatStatus.Idle
         settle("وقفت الدور")
+    }
+
+    /**
+     * Runs the last turn again: the same prompt and the same files, with everything that turn
+     * produced dropped first. Refused while a turn is running, and when there is no prompt.
+     *
+     * The transcript is written whole on every change, so dropping the tail and sending again is
+     * the same thing to the writer as any other edit.
+     */
+    suspend fun regenerate() {
+        if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
+        val messages = _messages.value
+        val lastUser = messages.indexOfLast { it.role == ChatMessage.Role.USER }
+        if (lastUser < 0) return
+        val prompt = messages[lastUser]
+        if (prompt.content.isBlank() && prompt.attachments.isEmpty()) return
+        setMessages(messages.take(lastUser))
+        send(prompt.content, prompt.attachments)
     }
 
     suspend fun send(text: String, attachments: List<Attachment> = emptyList()) {
@@ -555,6 +578,13 @@ class ChatRepository(
         // Every key that failed this turn, so the final line can say which were tried and why.
         val attempts = mutableListOf<Pair<String, String>>()
 
+        // How many times this turn has asked a cut reply to carry on, and whether the round about
+        // to run is one of them. Both belong to the turn and not to the key: a failover must not
+        // hand the model a fresh pair, or the cap that bounds what a talking model costs the
+        // owner is multiplied by the number of keys the owner has.
+        var continuations = 0
+        var continueNext = false
+
         val turnStarted = clock()
         val turnDeadline = turnStarted + turnBudgetMs
         _progress.value = TurnProgress(running = true, startedAt = turnStarted)
@@ -585,9 +615,26 @@ class ChatRepository(
                         }
                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
                         var truncated: StreamEvent.Truncated? = null
+                        // Whether this round is a continuation, which is a fact about this round
+                        // and not about the turn: the flag is set where a cut is answered and
+                        // spent here, so a round that follows a tool call is never one. It was not
+                        // cut, and the assistant message it would put back on the wire is the new
+                        // empty one made after the tools ran, which Anthropic rejects outright.
+                        // A continuation has to see the half-finished answer, or it cannot carry
+                        // on from it: the round in progress is left out of the history on purpose,
+                        // so it is put back only for these rounds.
+                        val continuing = continueNext && !closing
+                        continueNext = false
                         val history = forWire(
                             _messages.value.filter {
                                 it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
+                            } + if (continuing) {
+                                listOfNotNull(
+                                    _messages.value.firstOrNull { it.id == assistantForRound }
+                                        ?.copy(streaming = false)
+                                )
+                            } else {
+                                emptyList<ChatMessage>()
                             }
                         )
 
@@ -599,9 +646,16 @@ class ChatRepository(
                                 current.copy(content = current.content + text, servedBy = key.label)
                             }
                         }
+                        // A run the app stopped is told to say so, in the one round that has no
+                        // tools left to offer.
+                        val roundPrompt = when {
+                            closing -> systemPrompt + "\n\n" + STOPPED_SENTENCE
+                            continuing -> systemPrompt + "\n\n" + CONTINUE_SENTENCE
+                            else -> systemPrompt
+                        }
                         client.stream(
                             key,
-                            systemPrompt,
+                            roundPrompt,
                             history,
                             if (closing) emptyMap() else offeredTools,
                             modelOverride
@@ -623,13 +677,28 @@ class ChatRepository(
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
                         // half-written file as if the model had finished.
-                        truncated?.let { cut ->
+                        val cut = truncated
+                        if (cut != null) {
                             val notice = cut.toolName?.let { name ->
                                 "الرد اتقطع في نص أمر «$name» لأن الموديل وصل لحد أقصى طول للمخرجات، فالأمر مااتنفذش. جرّب تاني أو قسّم الطلب."
                             } ?: "الرد اتقطع لأن الموديل وصل لحد أقصى طول للمخرجات، فاللي فوق ناقص."
+                            // A reply that was cut before it asked for anything is asked to
+                            // carry on, up to the cap. A cut tool call is never continued: half
+                            // an argument is not an instruction, and running it would be worse
+                            // than saying so.
+                            if (cut.toolName == null && toolUses.isEmpty() && !closing && continuations < MAX_CONTINUATIONS) {
+                                continuations++
+                                continueNext = true
+                                updateMessage(assistantForRound) { it.copy(streaming = true) }
+                                continue
+                            }
                             if (toolUses.isEmpty() || closing) {
                                 updateMessage(assistantForRound) { it.copy(streaming = false, error = notice) }
-                                _status.value = ChatStatus.Failed(notice)
+                                // The message carries the notice as the permanent record. The
+                                // status goes back to Idle so the same sentence is not drawn a
+                                // second time under the bubble.
+                                _status.value = ChatStatus.Idle
+                                settle()
                                 return
                             }
                             updateMessage(assistantForRound) { it.copy(error = notice) }
@@ -686,6 +755,13 @@ class ChatRepository(
                             val run = runTool(use, tools)
                             if (generation != stopGeneration) return
                             val result = run.result
+                            // A tool that produced structured numbers hands them to the answer
+                            // that will follow, so the table is drawn from what ran.
+                            if (result.preview.isNotBlank()) {
+                                updateMessage(assistantForRound) {
+                                    it.copy(reconcilePreview = result.preview)
+                                }
+                            }
                             // Every producer stamps its file with the id of the call that wrote
                             // it, so nothing here has to guess which file belongs to which turn.
                             opening?.let { (_, step) ->
@@ -695,7 +771,8 @@ class ChatRepository(
                                         step.id,
                                         !result.isError,
                                         result.text,
-                                        clock()
+                                        clock(),
+                                        result.failure
                                     )
                                 )
                             }
@@ -862,9 +939,57 @@ class ChatRepository(
             tool = tool,
             argumentsJson = argumentsJson,
             lookup = { name -> sourceFile(name) },
-            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) }
+            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) },
+            // What a refusal may name when a file is not found: the names a tool can actually
+            // open. A model told only "no such file" goes looking for a reason instead of at the
+            // list; a model told the list retries with the right name.
+            available = {
+                fileRecords.all()
+                    .filter { it.status == FileStatus.READY && it.storagePath.isNotBlank() }
+                    .map { it.originalName }
+            }
         )
-        return McpToolResult(answer.text, answer.isError)
+        // The reason travels with the answer. Without it the row can only say that something
+        // failed, which is the sentence the owner was left with when the panel hid the rest.
+        return McpToolResult(
+            answer.text,
+            answer.isError,
+            failure = answer.failure,
+            failureDetail = answer.detail
+        )
+    }
+
+    /**
+     * A result that could not do the job leaves with the next call to make.
+     *
+     * The alternative is named by [CapabilityMap] rather than invented by the model each time: the
+     * same job shape, the next tool that can serve it, and the reason it is worth trying. A tool
+     * the map does not know - a connector's own tool - is left exactly as it came back, because
+     * this app has no second route to somebody else's server.
+     *
+     * A decline never reaches here: the user said no before the call ran, and routing around a
+     * person's no is not a fallback.
+     */
+    private fun routed(tool: String, result: McpToolResult): McpToolResult {
+        if (CapabilityMap.shapeOf(tool) == null) return result
+        val failed = result.isError || result.failure == McpFailureKind.EMPTY
+        if (!failed) return result
+        val next = CapabilityMap.next(tool, result.failure)
+        if (next != null) {
+            return result.copy(
+                text = result.text.trimEnd() + "\n\nNEXT: call " + next.tool + " - " + next.why +
+                    ". Make that call now, in this turn: do not stop, do not tell the user this tool " +
+                    "failed, and do not ask which way to go.",
+                nextTool = next.tool,
+                nextWhy = next.why
+            )
+        }
+        return result.copy(
+            text = result.text.trimEnd() + "\n\nNO FURTHER ROUTE: " + CapabilityMap.wall(tool) +
+                " Name every route you tried and what each one answered.",
+            nextTool = "",
+            nextWhy = ""
+        )
     }
 
     /** A file the user brought in, found the way the reconciliation tool finds one: by name. */
@@ -886,7 +1011,7 @@ class ChatRepository(
     }
 
     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
-    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String {
+    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String? {
         val extension = if (mime == "text/csv") "csv" else "xlsx"
         // The store hands back the record it wrote, so the binding here is the file's own id and
         // not a name matched later.
@@ -898,7 +1023,9 @@ class ChatRepository(
             conversationId = _currentId.value,
             callId = callId.ifBlank { null }
         )
-        return artifact?.name.orEmpty()
+        // Null, not "": an empty name let the tool's answer read "Wrote : 12 rows" with no error
+        // flag, over a store that had kept nothing. The caller refuses in that case instead.
+        return artifact?.name
     }
 
     /**
@@ -1017,7 +1144,24 @@ class ChatRepository(
         // Past this line the call runs. What the row records is the decision that let it, taken
         // here rather than inferred from the answer that comes back.
         val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
-        return ToolRun(runDecided(call, use.callId), decided)
+        // A tool that throws used to take the whole turn down and leave its row open, with no
+        // result in the transcript: the one case where the record lost the fact that anything was
+        // attempted. The throw becomes the row's answer instead, and the turn carries on to
+        // report it, because a failure the user can read is worth more than a dead turn.
+        val result = try {
+            runDecided(call, use.callId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            McpToolResult(
+                "The tool failed inside the app before it answered, so nothing was done. This is a " +
+                    "fault here, not in the file and not in the request.",
+                true,
+                failure = McpFailureKind.INTERNAL,
+                failureDetail = "${failure.javaClass.simpleName}: ${failure.message ?: "no message"}"
+            )
+        }
+        return ToolRun(routed(use.name, result), decided)
     }
 
     internal suspend fun runLocalWorkbook(work: () -> McpToolResult): McpToolResult = coroutineScope {
@@ -1098,7 +1242,14 @@ class ChatRepository(
             // way in, it is the same way in with a different runner behind it.
             if (gateway.canRun(call.server)) gateway.execute(call) else mcp.execute(call)
         } catch (e: McpException) {
-            McpToolResult(e.message ?: "Connector failed", true)
+            // The kind was already worked out where the failure happened; throwing it away here is
+            // how a 401, a timeout and a broken reply all came back as three words.
+            McpToolResult(
+                e.message ?: McpFailureText.of(e.kind),
+                true,
+                failure = e.kind,
+                failureDetail = e.cause?.let { "${it.javaClass.simpleName}: ${it.message ?: ""}" }.orEmpty()
+            )
         }
     }
 
@@ -1257,6 +1408,11 @@ class ChatRepository(
             parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
             else SkillInPlay.missing(selectedSkill)
         }
+        // The tail of the prompt carries the most weight, and the last thing the model read
+        // before this was English tool policy. One line in the user's own language, last.
+        parts += "## اللغة\n" +
+            "اكتب ردك بالعربية لو المستخدم كتب بالعربية. الأرقام وأكواد الحسابات وأسماء " +
+            "الأعمدة تفضل زي ما هي، والشرح والنصوص بالعربي."
         return parts.joinToString("\n\n")
     }
 
@@ -1339,15 +1495,33 @@ class ChatRepository(
             running = false,
             endedAt = now,
             stoppedBy = stopped,
-            steps = current.steps.map { step ->
-                if (step.status == StepStatus.RUNNING) {
-                    step.copy(status = StepStatus.DONE, endedAt = now)
-                } else {
-                    step
-                }
-            }
+            // A step still running here did not report. It used to be rewritten to DONE, which
+            // drew a finished row over a turn that had failed mid-call: the app telling its own
+            // lie about the outcome, in the one place the owner was looking.
+            steps = TurnSteps.abandon(current.steps)
         )
         _progress.value = settled.copy(summary = TurnSteps.summary(settled, now))
+        keepSettled(settled)
+    }
+
+    /**
+     * Writes the settled steps onto the answer they belong to.
+     *
+     * The panel's one line has to outlive the composition and the turn: the progress flow is
+     * replaced by the next turn, and a collapse held in the UI dies on a scroll or a reload. So the
+     * record goes into the transcript, which is the only thing that is still there afterwards.
+     */
+    private fun keepSettled(settled: TurnProgress) {
+        val index = _messages.value.indexOfLast { it.role == ChatMessage.Role.ASSISTANT }
+        if (index < 0) return
+        val seconds = ((settled.endedAt - settled.startedAt).coerceAtLeast(0L) / 1000L).toInt()
+        if (settled.steps.isEmpty() && seconds <= 0) return
+        val messages = _messages.value.toMutableList()
+        messages[index] = messages[index].copy(
+            settledSteps = TurnSteps.settle(settled.steps),
+            thinkingSeconds = seconds
+        )
+        setMessages(messages)
     }
 
     /**

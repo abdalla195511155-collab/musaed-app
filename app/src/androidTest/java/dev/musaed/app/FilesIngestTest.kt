@@ -143,6 +143,7 @@ class FilesIngestTest : AppUiTest() {
             ArtifactKind.DOCUMENT,
             "# تقرير\nنص من الملفات\n"
         )
+            ?: throw AssertionError("Expected the تقرير-الملفات.md test fixture to be saved")
         waitForText("تقرير-الملفات.md")
         tap("تقرير-الملفات.md")
         waitForText("نص من الملفات")

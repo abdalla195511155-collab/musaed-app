@@ -21,6 +21,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentKind
@@ -169,11 +172,12 @@ class AddOnDetailScreensTest {
         }
         compose.waitForIdle()
 
-        // The header and the two tabs the Claude page carries.
-        compose.onAllNodesWithText("Finance").onFirst().assertExists()
-        compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
-        compose.onNodeWithText("نظرة عامة").assertExists()
-        compose.onNodeWithText("الملفات · 4").assertExists()
+        // The header is the map's: the name, how many skills, then «اختار مهارة». The source is
+        // still on the page, in «عن الإضافة» at the bottom, so it is asserted there rather than
+        // here.
+        // The map names the add-on in Arabic: «التمويل», not the plugin's own `finance`.
+        compose.onAllNodesWithText("التمويل").onFirst().assertExists()
+        compose.onNodeWithText("اختار مهارة").assertExists()
 
         // Connectors are listed, and say they are not connected rather than hiding.
         compose.onNodeWithText("الكونكتورز").assertExists()
@@ -182,14 +186,24 @@ class AddOnDetailScreensTest {
 
         // Five skills show first; the sixth is behind the toggle.
         compose.onNodeWithText("audit-support").assertExists()
-        compose.onNodeWithText("journal-entry").assertExists()
+        compose.onNodeWithText("تسجيل القيود اليومية").assertExists()
         compose.onNodeWithText("عرض كل الـ 8 مهارات").performClick()
-        compose.onNodeWithText("reconciliation").assertExists()
+        compose.onNodeWithText("مطابقة كشف البنك").assertExists()
 
-        // Opening it shows the full description and the file the instructions live in.
-        compose.onNodeWithText("reconciliation").performClick()
-        compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
-        compose.onNodeWithText("استخدمها في المحادثة").performScrollTo().performClick()
+        // Opening it marks it. The row no longer prints the file's path: the map draws a name and
+        // a line, and the file is with the rest of what was installed, so the page is scrolled to
+        // where those really are rather than to where they used to be.
+        compose.onNodeWithText("مطابقة كشف البنك").performClick()
+        // The source is folded behind «عن الإضافة» now: the map's sheet ends at the button, and the
+        // facts the map does not draw are one tap away instead of gone.
+        compose.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("عن الإضافة"))
+        compose.onNodeWithText("عن الإضافة").performClick()
+        compose.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("anthropics/knowledge-work-plugins"))
+        compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
+        // The row marks the skill; the full-width button at the bottom is what uses it.
+        compose.onNodeWithText("استخدم المهارة").performClick()
         assertEquals("plugin:finance" to "s6", picked)
     }
 
@@ -210,7 +224,10 @@ class AddOnDetailScreensTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("الملفات · 4").performClick()
+        // What was installed is one row down the page now, not a tab of its own.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("ملفات الإضافة"))
+        compose.onNodeWithText("ملفات الإضافة").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("skills/reconciliation/SKILL.md"))
         compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
         compose.onNodeWithText("skills/reconciliation/SKILL.md").performClick()
         compose.waitForIdle()
@@ -274,8 +291,13 @@ class AddOnDetailScreensTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("bank-statement-nov.csv").assertIsDisplayed()
-        compose.onNodeWithText("CSV").assertIsDisplayed()
-        compose.onNodeWithText("المهارة في المحادثة: reconciliation · Finance").assertExists()
+        // The chip says size, format and kind on one line now ("13 بايت · CSV · Spreadsheet"), so
+        // the format is asserted as part of that line rather than as a node of its own. The
+        // intent is unchanged: the chip still tells the person what kind of file it is.
+        compose.onNodeWithText("CSV", substring = true).assertIsDisplayed()
+        // The chip says the skill's own name, the way the design draws it: the map's Arabic name
+        // for a skill the app knows, never the wire name out of the skill's own folder.
+        compose.onNodeWithText("مطابقة كشف البنك").assertExists()
         }
     }
 

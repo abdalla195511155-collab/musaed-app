@@ -44,7 +44,7 @@ class ProjectsTest : AppUiTest() {
 
         step("start a chat in it")
         tap("محادثة جديدة في المشروع")
-        waitForText("إيه اللي في دماغك")
+        waitForText("اختار مهارة")
 
         step("back to the list")
         // "محادثة جديدة في المشروع" pops the whole stack back to the chat, so the project list is
@@ -54,7 +54,7 @@ class ProjectsTest : AppUiTest() {
         // The chat screen carries the project's name on a chip, so waiting for the name alone can
         // pass while the app is still on the chat; the delete icon then matched something else and
         // no dialog ever appeared. Wait for the chat to be gone first.
-        waitGone("إيه اللي في دماغك")
+        waitGone("اختار مهارة")
         waitForText("مشروع الكتاب")
         step("delete it")
         // The row's delete icon is exactly "حذف", and a substring match also matches "احذف" and
