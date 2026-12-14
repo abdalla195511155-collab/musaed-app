@@ -311,7 +311,9 @@ abstract class AppUiTest {
      */
     private val fixtures = mapOf(
         "gl.xlsx" to "gl-september-2026.xlsx",
-        "sep.pdf" to "statement-september-2026.pdf"
+        "sep.pdf" to "statement-september-2026.pdf",
+        // The data add-on's parity fixture: 243 invented rows, nothing of the owner's.
+        "data-fixture.xlsx" to "data-fixture.xlsx"
     )
 
     protected fun attachFromDevice(name: String, expected: Int, timeoutMs: Long = 45_000) {
