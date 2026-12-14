@@ -1,3 +1,6 @@
+// One switch, read in two places: the ABI filter below and the pip list further down.
+val arm64Only = providers.gradleProperty("arm64Only").isPresent
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -28,7 +31,6 @@ android {
         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,
         // so the cost of shipping both can be measured instead of estimated. Nothing else about
         // the build changes, and no ordinary build passes the property.
-        val arm64Only = providers.gradleProperty("arm64Only").isPresent
         ndk { abiFilters += if (arm64Only) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
     }
 
@@ -181,6 +183,13 @@ chaquopy {
             // dateutil imports six, and --no-deps means pip never brings it: without it
             // `import pandas` dies with ModuleNotFoundError on the device.
             install("six")
+            // lxml has a cp312 wheel for every ABI the app ships, so it goes in both builds.
+            install("lxml")
+            // pypdfium2, which pdfplumber needs to render a page as an image, publishes Android
+            // wheels for arm64 and armv7 only. It is in the phone build and out of the emulator
+            // build, which is the trade he chose: the package is the product, the emulator is a
+            // convenience. -Parm64Only is what separates the two.
+            if (arm64Only) install("pypdfium2")
             // --no-deps also skips Chaquopy's own native support libraries, and without them the
             // extension modules fail at import with "library libffi.so not found" rather than at
             // build time. These are the ones this set of packages needs.
