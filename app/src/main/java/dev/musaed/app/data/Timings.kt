@@ -43,7 +43,9 @@ object Timings {
             append(at).append('\t').append(since).append('\t').append(name)
             if (detail.isNotBlank()) append('\t').append(detail)
         }
-        android.util.Log.d("MusaedTiming", line)
+        // A measurement must never be the reason a request fails: Log is not available in a JVM
+        // test, and a timing line is the least important thing in the process.
+        runCatching { android.util.Log.d("MusaedTiming", line) }
         val target = file ?: return
         runCatching { target.appendText(line + "\n") }
     }
