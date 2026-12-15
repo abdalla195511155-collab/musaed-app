@@ -23,6 +23,10 @@ object Diagnostics {
         appendLine("theme: ${settings.themeMode}")
         appendLine("onboarding done: ${settings.onboardingDone}")
         appendLine()
+        appendLine("timings (seconds since the app started):")
+        val timings = Timings.report()
+        if (timings.isBlank()) appendLine("  none") else appendLine(timings)
+        appendLine()
         appendLine("keys (${settings.keys.size}):")
         if (settings.keys.isEmpty()) appendLine("  none")
         settings.keys.forEach { key ->

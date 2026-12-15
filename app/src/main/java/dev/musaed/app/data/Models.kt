@@ -277,6 +277,11 @@ data class ChatMessage(
     val inputTokens: Int = 0,
     val outputTokens: Int = 0,
     val costUsd: Double = 0.0,
+    /**
+     * When this message was written, in the phone's clock. 0 on a message that predates the field,
+     * which is why nothing formats it without checking.
+     */
+    val at: Long = 0L,
     /** Set when this answer is a second provider's take on another message. */
     val verificationOf: String? = null,
     val crossCheckNote: String = "",

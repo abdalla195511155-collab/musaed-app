@@ -92,6 +92,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            // The first composition is the first frame the user sees; nothing before it is a
+            // screen, so this is the mark that says how long the app took to become one.
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                dev.musaed.app.data.Timings.mark("app:firstFrame")
+            }
             val settings by Graph.settings.settings.collectAsState()
             val dark = when (settings.themeMode) {
                 "light" -> false

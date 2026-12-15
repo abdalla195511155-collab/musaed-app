@@ -173,14 +173,19 @@ class ChatRepository(
             StoredText.Missing -> emptyList()
         }
 
-        if (saved.isEmpty()) {
+        // A kill in the middle of a turn leaves the last state of the open conversation in the
+        // journal and an older copy in the snapshot. Replaying it is what makes the app open on
+        // what the user was looking at, instead of on the turn before it.
+        val restored = TranscriptWriter.replay(storeFile, json, saved)
+
+        if (restored.isEmpty()) {
             val fresh = Conversation()
             _conversations.value = listOf(fresh)
             _currentId.value = fresh.id
             _messages.value = emptyList()
         } else {
-            _conversations.value = saved.sortedByDescending { it.updatedAt }
-            val newest = saved.maxByOrNull { it.updatedAt } ?: saved.first()
+            _conversations.value = restored
+            val newest = restored.first()
             _currentId.value = newest.id
             _messages.value = newest.messages
         }
@@ -393,8 +398,25 @@ class ChatRepository(
             )
         }
         _conversations.value = if (persist) updated.sortedByDescending { it.updatedAt } else updated
-        if (persist) persist()
+        if (persist) persist() else journalDraft()
     }
+
+    /**
+     * Keeps the turn on disk while it is still running.
+     *
+     * A turn can take minutes and the message in it is only in memory until it settles, so a kill
+     * in the middle of one used to lose the whole turn. The draft is written at most every couple
+     * of seconds - the writer debounces on top of that - so a streaming answer costs a few small
+     * appends instead of one write per token.
+     */
+    private fun journalDraft() {
+        val now = System.currentTimeMillis()
+        if (now - lastDraftSavedAt < DRAFT_SAVE_MS) return
+        lastDraftSavedAt = now
+        persist()
+    }
+
+    private var lastDraftSavedAt = 0L
 
     private fun titleFor(messages: List<ChatMessage>, fallback: String): String {
         val first = messages.firstOrNull { it.role == ChatMessage.Role.USER }?.content?.trim()
@@ -450,7 +472,8 @@ class ChatRepository(
         val userMessage = ChatMessage(
             role = ChatMessage.Role.USER,
             content = prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
-            attachments = attachments
+            attachments = attachments,
+            at = System.currentTimeMillis()
         )
         val assistantId = java.util.UUID.randomUUID().toString()
         setMessages(
@@ -458,7 +481,8 @@ class ChatRepository(
                 id = assistantId,
                 role = ChatMessage.Role.ASSISTANT,
                 content = "",
-                streaming = true
+                streaming = true,
+                at = System.currentTimeMillis()
             )
         )
 
@@ -612,6 +636,8 @@ class ChatRepository(
                                 current.copy(thinking = current.thinking + text, servedBy = key.label)
                             }
                         }
+                        Timings.mark("turn:request", key.label)
+                        var firstTokenSeen = false
                         client.stream(
                             key,
                             systemPrompt,
@@ -621,12 +647,21 @@ class ChatRepository(
                         ).collect { event ->
                             when (event) {
                                 is StreamEvent.Delta -> {
+                                    if (!firstTokenSeen) {
+                                        firstTokenSeen = true
+                                        Timings.mark("turn:firstToken", key.label)
+                                    }
                                     textFromThisKey += event.text.length
                                     streamed.add(event.text)?.let { appendToAnswer(it) }
                                 }
 
-                                is StreamEvent.Reasoning ->
+                                is StreamEvent.Reasoning -> {
+                                    if (!firstTokenSeen) {
+                                        firstTokenSeen = true
+                                        Timings.mark("turn:firstThinking", key.label)
+                                    }
                                     streamedThinking.add(event.text)?.let { appendToThinking(it) }
+                                }
 
                                 is StreamEvent.ToolUse -> toolUses += event
                                 is StreamEvent.Truncated -> truncated = event
@@ -685,6 +720,7 @@ class ChatRepository(
                             settings.recordSpend(cost)
                             settings.markKeyHealth(key.id, "ok")
                             _status.value = ChatStatus.Idle
+                            Timings.mark("turn:end", key.label)
                             settle()
                             return
                         }
@@ -700,6 +736,7 @@ class ChatRepository(
 
                         toolUses.forEach { use ->
                             _status.value = ChatStatus.RunningTool(use.name)
+                            Timings.mark("tool:start", use.name)
                             // A row for this call is on the panel before it starts, so a step that
                             // takes a minute is visible as a step, not as silence.
                             val opening = if (TurnSteps.isPlanCall(use.name)) null else
@@ -716,6 +753,7 @@ class ChatRepository(
                             }
                             val startedAt = System.currentTimeMillis()
                             val run = runTool(use, tools)
+                            Timings.mark("tool:end", use.name)
                             if (generation != stopGeneration) return
                             val result = run.result
                             // Every producer stamps its file with the id of the call that wrote
@@ -749,7 +787,8 @@ class ChatRepository(
                                 _messages.value + ChatMessage(
                                     role = ChatMessage.Role.TOOL,
                                     content = result.text,
-                                    toolCallId = use.callId
+                                    toolCallId = use.callId,
+                                    at = System.currentTimeMillis()
                                 )
                             )
                         }
@@ -763,7 +802,8 @@ class ChatRepository(
                                 id = assistantForRound,
                                 role = ChatMessage.Role.ASSISTANT,
                                 content = "",
-                                streaming = true
+                                streaming = true,
+                                at = System.currentTimeMillis()
                             )
                         )
                         _status.value = ChatStatus.Thinking(key.label)
@@ -861,16 +901,7 @@ class ChatRepository(
      * the provider's context limit. The cap is on the wire only, and the cut is said out loud so
      * the model knows it is looking at a part of the result rather than all of it.
      */
-    internal fun forWire(messages: List<ChatMessage>): List<ChatMessage> = messages.map { message ->
-        if (message.role == ChatMessage.Role.TOOL && message.content.length > MAX_TOOL_RESULT_CHARS) {
-            message.copy(
-                content = message.content.take(MAX_TOOL_RESULT_CHARS) +
-                    "\n\n[اقتطعت هنا: النتيجة الأصلية أطول، والباقي موجود في السجل عند المستخدم.]"
-            )
-        } else {
-            message
-        }
-    }
+    internal fun forWire(messages: List<ChatMessage>): List<ChatMessage> = WireHistory.forWire(messages)
 
     /**
      * The words for a turn the user made by attaching files and picking a skill, without typing
@@ -1437,8 +1468,8 @@ class ChatRepository(
          */
         const val MAX_TOOL_ROUNDS = 40
 
-        /** How much of one tool result is re-sent to the provider on later turns. */
-        const val MAX_TOOL_RESULT_CHARS = 20_000
+        /** How often a running turn's draft reaches the journal. */
+        const val DRAFT_SAVE_MS = 2_000L
 
         /**
          * How long one turn may run. Past this the tools stop and the model is asked to wrap up.

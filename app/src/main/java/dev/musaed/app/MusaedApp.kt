@@ -35,6 +35,8 @@ class MusaedApp : Application() {
     }
     override fun onCreate() {
         super.onCreate()
+        // The clock starts here, before anything is built, so the first mark is the real start.
+        runCatching { dev.musaed.app.data.Timings.install(filesDir) }
         // The handler goes in first: a failure while the graph is being built would otherwise be
         // an app that closes on every launch, with nothing on screen and nothing to send us.
         installCrashHandler()

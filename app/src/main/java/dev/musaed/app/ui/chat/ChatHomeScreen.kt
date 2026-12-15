@@ -99,6 +99,9 @@ fun ChatHomeScreen(
     onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
     onOpenComponent: (AddOnComponent) -> Unit = {}
 ) {
+    // The screen is on the user's clock from here: one mark says how long the app took to show
+    // the thing it opens on.
+    LaunchedEffect(Unit) { dev.musaed.app.data.Timings.mark("screen:chat") }
     val messages by viewModel.messages.collectAsState()
     val status by viewModel.status.collectAsState()
     val progress by viewModel.progress.collectAsState()

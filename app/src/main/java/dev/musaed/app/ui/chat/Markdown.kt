@@ -252,7 +252,10 @@ fun MarkdownText(
     color: Color = MaterialTheme.colorScheme.onBackground,
     onSaveCode: ((language: String, code: String) -> Unit)? = null
 ) {
-    val blocks = remember(text) { Markdown.parse(text) }
+    // The parser keeps what it has already read, so a streaming answer is parsed once rather
+    // than from its first line twenty times a second.
+    val parser = remember { IncrementalMarkdown() }
+    val blocks = remember(text) { parser.blocks(text) }
     val clipboard = LocalClipboardManager.current
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
