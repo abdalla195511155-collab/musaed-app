@@ -69,14 +69,22 @@ jobs:
       # noise is what hides a real failure. Absent, the test skips by design.
       MUSAED_API_KEY: ${{ github.event.inputs.live_test == 'true' && secrets.MUSAED_API_KEY || '' }}
       # The run's own token lifts the app's GitHub rate limit from 60 requests an hour per IP
-      # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it.
-      MUSAED_GITHUB_TOKEN: ${{ github.event.inputs.live_test == 'true' && secrets.GITHUB_TOKEN || '' }}
+      # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it. It used to be
+      # handed over only for a live run, but the add-on scan runs in every run: two tests scan
+      # github.com, and on a shared runner the sixty requests are already spent, which reads as a
+      # scan that hangs. The token is read-only and dies with the job.
+      MUSAED_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The per-test ceiling the runner enforces. One run_python call is allowed five minutes by
       # the app's own tool schema, so a live turn that reads a statement can legitimately outlast
       # the five minute default: the run that hit it had the app still in RunningTool at 256
-      # seconds. Ordinary runs keep the default; a live run gets thirty minutes, which is what the
-      # live runs that produced the verified workbook used.
-      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '300000' }}
+      # seconds. A live run gets thirty minutes, which is what the live runs that produced the
+      # verified workbook used.
+      #
+      # An ordinary run gets ten, not five. One test reads the catalog of a whole GitHub
+      # repository, which is hundreds of file reads: the five minute ceiling killed it mid-scan and
+      # the message named no stage, so the run said "timed out" about work that was still going.
+      # Ten minutes only costs anything when a test has already stopped working.
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '600000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
@@ -308,8 +316,8 @@ jobs:
           # two dependencies. They were never installed here, so it died on `from openpyxl
           # import Workbook` (make-live-fixtures.py:35) and turned the run red over a missing
           # import instead of a real document.
-          if ! python3 -m pip install --quiet --disable-pip-version-check openpyxl reportlab; then
-            echo "::error::openpyxl/reportlab could not be installed, so the document check did not run"
+          if ! python3 -m pip install --quiet --disable-pip-version-check openpyxl reportlab pypdf; then
+            echo "::error::openpyxl/reportlab/pypdf could not be installed, so the document check did not run"
             exit 1
           fi
           python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"

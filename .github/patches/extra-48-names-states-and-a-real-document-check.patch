@@ -1,0 +1,533 @@
+diff --git a/.github/scripts/no-real-data.py b/.github/scripts/no-real-data.py
+index e08fd9b..843ef5d 100755
+--- a/.github/scripts/no-real-data.py
++++ b/.github/scripts/no-real-data.py
+@@ -3,8 +3,13 @@
+
+ The rule the user set: his real financial files never appear in a tracked fixture or in a CI
+ artifact. Fixtures are generated from a fixed seed, so the check is exact rather than a heuristic:
+-regenerate into a temporary directory and compare bytes with what is committed. A real statement
+-would not match, because nobody has its seed.
++regenerate into a temporary directory and compare with what is committed. A real statement would
++not match, because nobody has its seed.
++
++A workbook and a PDF carry the moment they were written in their own bytes, so "the same document"
++cannot mean "the same bytes": every regeneration reported a difference on documents that were
++identical in everything a person would read. Those two formats are compared by content - every
++cell of every sheet, every page's text - and everything else stays a byte comparison.
+
+ Scope and limits, said out loud: this covers app/src/androidTest/assets, which is the set the
+ generator writes. Other committed documents under app/src/test/resources are older unit-test
+@@ -35,6 +40,28 @@ def same_workbook(a, b):
+     return True
+
+
++def same_pdf(a, b):
++    """Same page count and the same text on every page: what a person reading it would see."""
++    try:
++        from pypdf import PdfReader
++    except ImportError:
++        raise SystemExit(
++            "pypdf is not installed, so a PDF cannot be compared by its text. "
++            "Install it rather than skipping the check."
++        )
++    pages_a, pages_b = PdfReader(str(a)).pages, PdfReader(str(b)).pages
++    if len(pages_a) != len(pages_b):
++        return False
++    for page_a, page_b in zip(pages_a, pages_b):
++        if normalise(page_a.extract_text() or "") != normalise(page_b.extract_text() or ""):
++            return False
++    return True
++
++
++def normalise(text):
++    return " ".join(text.split())
++
++
+ def main():
+     problems = []
+     with tempfile.TemporaryDirectory() as tmp:
+@@ -55,7 +82,9 @@ def main():
+             if name not in generated:
+                 problems.append(f"{ASSETS / name} is committed but the generator does not produce it")
+                 continue
+-            if name.lower().endswith(".xlsx"):
++            if name.lower().endswith(".pdf"):
++                same = same_pdf(tmp / ASSETS / name, REPO / ASSETS / name)
++            elif name.lower().endswith(".xlsx"):
+                 # A workbook's bytes carry the time it was written, so the comparison is of what
+                 # is in it: the sheets and every cell, which is the part that would hold real data.
+                 same = same_workbook(tmp / ASSETS / name, REPO / ASSETS / name)
+diff --git a/.github/scripts/run-instrumented.sh b/.github/scripts/run-instrumented.sh
+index c7a61a6..e070efe 100755
+--- a/.github/scripts/run-instrumented.sh
++++ b/.github/scripts/run-instrumented.sh
+@@ -136,9 +136,6 @@ if [ -n "${MUSAED_API_KEY:-}" ]; then
+   if [ -n "${MUSAED_BASE_URL:-}" ]; then
+     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
+   fi
+-  if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
+-    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
+-  fi
+   if [ -n "${MUSAED_MODEL:-}" ]; then
+     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
+   fi
+@@ -146,6 +143,15 @@ else
+   echo "no live key supplied: the reconciliation test will skip"
+ fi
+
++# The GitHub token is not part of the live turn. Two ordinary tests scan github.com, and sixty
++# requests an hour to a shared runner's address are gone before they start: every run of the
++# add-on tests died on "GitHub وقف الطلبات مؤقتًا (rate limit)" while this token sat in the job's
++# environment, unused, because it was only passed inside the live branch above.
++if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
++  echo "a GitHub token was supplied: the add-on scans are authenticated"
++  LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
++fi
++
+ SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
+ if [ -n "${TEST_CLASS:-}" ]; then
+   # A dispatched run can narrow to one class; the package selection stays the default so an
+diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt
+index a70515e..c232c98 100644
+--- a/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt
+@@ -31,6 +31,13 @@ class AddOnInstallShotsTest : AppUiTest() {
+         // reachable, so this test waited for an import screen it could not get to. Every other UI
+         // test that needs a usable app seeds one the same way.
+         seedKey()
++        // The scan is the one network call here, and GitHub allows sixty requests an hour to an
++        // address it does not know. A shared runner has already spent that before this test starts,
++        // which reads as a scan that hangs. The run's own read-only token lifts it to five thousand
++        // and expires with the run; when it is absent the scan still runs, unauthenticated.
++        val token = androidx.test.platform.app.InstrumentationRegistry.getArguments()
++            .getString("musaedGithubToken").orEmpty()
++        if (token.isNotBlank()) Graph.settings.setGithubToken(token)
+     }
+
+     @Test
+@@ -39,9 +46,11 @@ class AddOnInstallShotsTest : AppUiTest() {
+         // Start from nothing installed. The emulator's AVD is cached between runs, so a copy left
+         // by an earlier run makes the install finish in zero seconds and hides whether the button
+         // works at all: the record is already there before anyone taps.
+-        Graph.extensions.records.value
+-            .filter { it.name == "finance" }
+-            .forEach { Graph.extensions.uninstall(it.id) }
++        // Every record, not the ones named "finance": the list prints the component's Arabic name
++        // («التمويل»), so the English filter matched nothing and the copy left by an earlier test
++        // survived. A surviving copy is why the review screen's button said «تحديث» while this test
++        // waited for «تثبيت» and reported "still scanning" on a scan that had already finished.
++        Graph.extensions.records.value.forEach { Graph.extensions.uninstall(it.id) }
+         step("removed any earlier copy: " + Graph.extensions.records.value.joinToString(",") { it.name })
+         step("open the library")
+         drawer("مكتبة المكوّنات")
+@@ -97,7 +106,8 @@ class AddOnInstallShotsTest : AppUiTest() {
+         step("scan took ${since(scanFrom)}s")
+
+         val installFrom = System.currentTimeMillis()
+-        scrollToExactText("تثبيت")
++        val installLabel = if (hasExactText("تثبيت")) "تثبيت" else "تحديث"
++        scrollToExactText(installLabel)
+         if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+         compose.waitForIdle()
+
+@@ -105,7 +115,7 @@ class AddOnInstallShotsTest : AppUiTest() {
+         // the node's centre, so a centre below the window is a tap that goes nowhere and looks
+         // exactly like a button that does not work. Assert the geometry first and fail with the
+         // numbers: a tap around a broken button is how a broken button ships.
+-        val node = compose.onAllNodesWithText("تثبيت", substring = false).onFirst().fetchSemanticsNode()
++        val node = compose.onAllNodesWithText(installLabel, substring = false).onFirst().fetchSemanticsNode()
+         val bounds = node.boundsInRoot
+         val window = runCatching { compose.onRoot().fetchSemanticsNode().size }.getOrElse {
+             val dm = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+@@ -125,7 +135,7 @@ class AddOnInstallShotsTest : AppUiTest() {
+             inside
+         )
+
+-        compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
++        compose.onAllNodesWithText(installLabel, substring = false).onFirst().performClick()
+         val landed = runCatching {
+             awaitTrue(20_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+         }.isSuccess
+@@ -136,7 +146,7 @@ class AddOnInstallShotsTest : AppUiTest() {
+             // green run on that path would hide a button that does not work.
+             shoot("install-tap-did-not-land")
+             val after = runCatching {
+-                compose.onAllNodesWithText("تثبيت", substring = false).onFirst().fetchSemanticsNode()
++                compose.onAllNodesWithText(installLabel, substring = false).onFirst().fetchSemanticsNode()
+             }.getOrNull()
+             step(
+                 "after the tap the button is " + (if (after == null) "gone" else
+@@ -156,6 +166,8 @@ class AddOnInstallShotsTest : AppUiTest() {
+
+         val shotFrom = System.currentTimeMillis()
+         back()
++        // "finance" here, «التمويل» in the picker: the library lists the record's own name and the
++        // sheet over it prints the Arabic one. Both were read off the screens, not guessed.
+         waitForText("finance", 20_000)
+         shoot("addons-list-finance")
+         tap("finance")
+@@ -169,11 +181,16 @@ class AddOnInstallShotsTest : AppUiTest() {
+
+     private fun step(name: String) = Log.i("MusaedShots", "step: $name")
+
+-    /** The review screen's own button, exactly: "التثبيت فشل" also contains the word as a substring. */
+-    private fun reviewShown() = compose
+-        .onAllNodesWithText("تثبيت", substring = false)
+-        .fetchSemanticsNodes()
+-        .isNotEmpty()
++    /**
++     * The review screen's own commit button: "تثبيت" for a new copy, "تحديث" when one is already
++     * installed (ExtensionImportScreen.kt:646). Matching only "تثبيت" called a finished scan a hung
++     * one whenever a copy existed. The button is the last item of the review list, so it is only
++     * composed after a scroll, and the scroll is part of asking.
++     */
++    private fun reviewShown(): Boolean {
++        if (hasExactText("تثبيت") || hasExactText("تحديث")) return true
++        return scrollToExactText("تحديث") || scrollToExactText("تثبيت")
++    }
+
+     /**
+      * The app said something back: an error banner, or its own refusal of the repository.
+diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
+index 31bc035..b0aee03 100644
+--- a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
+@@ -17,16 +17,35 @@ class AddOnsSharedReviewTest : AppUiTest() {
+         if (token.isNotBlank()) Graph.settings.setGithubToken(token)
+     }
+
++    private fun since(from: Long) = (System.currentTimeMillis() - from) / 1000
++
++    /**
++     * The import screen, with the wait named and timed. A scan of the whole repository is hundreds
++     * of file reads and is minutes of work, not seconds; the ceilings below are that size of work,
++     * and every failure says which stage ran out and how long it had been going.
++     */
+     private fun preview(source: String) {
++        val began = System.currentTimeMillis()
+         tapDesc("ضيف إضافة")
+         waitForText("owner/repo")
+         typeIntoDialogField(0, source)
+         tapExact("معاينة")
+-        waitForText("استيراد من GitHub", 45_000)
++        val importFailure = runCatching { waitForText("استيراد من GitHub", 120_000) }.exceptionOrNull()
++        assertTrue(
++            "the import screen did not open within 120s (${since(began)}s): ${importFailure?.message}",
++            importFailure == null
++        )
+     }
+
+     private fun verifyReviewWithoutInstall(legacyBefore: Int, componentsBefore: Int) {
+-        awaitTrue(90_000) { hasText("الفحص قبل التثبيت") || hasExactText("finance") }
++        val began = System.currentTimeMillis()
++        val failure = runCatching {
++            awaitTrue(180_000) { hasText("الفحص قبل التثبيت") || hasExactText("finance") }
++        }.exceptionOrNull()
++        assertTrue(
++            "the component review was not on screen within 180s (${since(began)}s): ${failure?.message}",
++            failure == null
++        )
+         assertTrue("The component review was not visible", scrollToExactText("الفحص قبل التثبيت"))
+         assertEquals("Do not create a legacy add-on", legacyBefore, Graph.addOns.addOns.value.size)
+         assertEquals("Do not install before confirmation", componentsBefore, Graph.extensions.records.value.size)
+@@ -37,7 +56,19 @@ class AddOnsSharedReviewTest : AppUiTest() {
+         val legacyBefore = Graph.addOns.addOns.value.size
+         val componentsBefore = Graph.extensions.records.value.size
+         preview("https://github.com/anthropics/knowledge-work-plugins.git")
+-        awaitTrue(90_000) { hasText("البلجنات اللي في الريبو") }
++        // The whole repository, which is the point of this test: the catalog comes back with every
++        // component in it, and one of them is the finance plugin. Ninety seconds is a scan that is
++        // still working; beyond that it is stuck, and the ceiling should say so rather than the
++        // test dying with nothing.
++        val catalogFrom = System.currentTimeMillis()
++        val catalogFailure = runCatching {
++            awaitTrue(180_000) { hasText("البلجنات اللي في الريبو") }
++        }.exceptionOrNull()
++        assertTrue(
++            "the catalog of the whole repository was not listed within 180s " +
++                "(${since(catalogFrom)}s): ${catalogFailure?.message}",
++            catalogFailure == null
++        )
+         // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
+         // looking for "Finance" here waited on a word this screen never shows.
+         assertTrue(
+diff --git a/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt b/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
+index 2adbe4c..0115936 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
+@@ -26,7 +26,10 @@ class ApprovalCardTest {
+         val approval = ToolApproval(
+             id = "call-1",
+             server = "سيرفر الاختبار",
+-            tool = "write_file",
++            // A tool the app does not know, which is the card this test is about: a known tool
++            // says what it will do ("كتابة الملف · notes.md" for write_file), and this test's
++            // sentence is the fallback for everything else.
++            tool = "update_ticket",
+             argumentsJson = """{"path":"notes.md"}"""
+         )
+         compose.setContent {
+@@ -43,7 +46,7 @@ class ApprovalCardTest {
+         // What a person decides on is a sentence, not a wire name: neither the tool's id nor the
+         // server it came from is anywhere on the card's face.
+         compose.onNodeWithText("أداة هتشتغل على notes.md").assertIsDisplayed()
+-        compose.onNodeWithText("write_file").assertDoesNotExist()
++        compose.onNodeWithText("update_ticket").assertDoesNotExist()
+         compose.onNodeWithText("سيرفر الاختبار", substring = true).assertDoesNotExist()
+
+         compose.onNodeWithText("السماح مرة").performClick()
+@@ -57,6 +60,6 @@ class ApprovalCardTest {
+
+         // The id and the server are still there for support, one tap away.
+         compose.onNodeWithText("التفاصيل التقنية").performClick()
+-        compose.onNodeWithText("سيرفر الاختبار · write_file").assertIsDisplayed()
++        compose.onNodeWithText("سيرفر الاختبار · update_ticket").assertIsDisplayed()
+     }
+ }
+diff --git a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+index 44648e8..0395c89 100644
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -9,6 +9,8 @@ import androidx.test.espresso.Espresso.closeSoftKeyboard
+ import androidx.test.platform.app.InstrumentationRegistry
+ import androidx.test.uiautomator.By
+ import androidx.test.uiautomator.UiDevice
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
+ import androidx.test.uiautomator.Until
+ import dev.musaed.app.data.ChatMessage
+ import dev.musaed.app.data.ChatStatus
+@@ -152,11 +154,11 @@ class DesignCaptureTest : AppUiTest() {
+         // 4 - the page of the add-on that was picked, with the skills it declares.
+         screen(4, "skill-list") {
+             withManualClock { tapExact(ADD_ON) }
+-            awaitTrue(30_000) { hasText(SKILL) && hasText("استخدم المهارة") }
++            awaitTrue(30_000) { hasText(SKILL_LABEL) && hasText("استخدم المهارة") }
+             // The map's frame 4 is the state after a skill is picked: the row marked and the
+             // button live. Photographed before the tap it was the honest but wrong moment,
+             // nothing picked and a grey button, so the pick moved here and screen 5 inherits it.
+-            withManualClock { tapExact(SKILL) }
++            withManualClock { tapExact(SKILL_LABEL) }
+             awaitTrue(20_000) { hasDesc("مختارة") }
+             capture(4, "skill-list", needsPaint = true)
+         }
+@@ -280,20 +282,28 @@ class DesignCaptureTest : AppUiTest() {
+             }
+         }
+         if (accepted) {
+-            // A painted frame is not yet a picture of the screen. Screen 5 came back once with the
+-            // soft keyboard across its bottom third and the paint check could not tell, so the
+-            // bottom band is measured before the frame counts: the app is near-black down there and
+-            // a keyboard is near-white, which is a difference no threshold argument can miss.
+-            val bottom = bottomBrightness(file)
+-            if (bottom >= KEYBOARD_BRIGHT) {
+-                val imm = app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+-                val accepting = runCatching { imm.isAcceptingText }.getOrDefault(false)
++            // A painted frame is not yet a picture of the screen, and a bright bottom band is not a
++            // keyboard: the add-menu sheet's own surface measured 92 of 255 and screen 2 was refused
++            // as "a keyboard" with the keyboard already gone. Whether a keyboard is up is a fact the
++            // input method reports, so that is what decides. If it is up, it is put away and the
++            // frame is taken again before anything is refused.
++            var bottom = bottomBrightness(file)
++            var accepting = keyboardIsUp()
++            if (accepting) {
++                dismissKeyboard()
++                if (manualClock) compose.mainClock.advanceTimeBy(PAINT_STEP_MS)
++                compose.waitForIdle()
++                Thread.sleep(400)
++                assertTrue("screen $number: the device refused the second screenshot", device.takeScreenshot(file))
++                bottom = bottomBrightness(file)
++                accepting = keyboardIsUp()
++            }
++            if (accepting) {
+                 val failedDir = File(app.filesDir, "exports/failed").apply { mkdirs() }
+                 runCatching { file.copyTo(File(failedDir, "keyboard-screen-$number-$slug.png"), overwrite = true) }
+                 runCatching { file.delete() }
+-                val why = "the bottom of the frame is a keyboard: bottom brightness $bottom of 255 " +
+-                    "(a screen is under ${KEYBOARD_BRIGHT}), and the input method reports " +
+-                    "acceptingText=$accepting"
++                val why = "the keyboard is still up after putting it away: the window insets report " +
++                    "the IME visible and the bottom of the frame is $bottom of 255"
+                 refused[number] = why
+                 throw AssertionError("screen $number: $why")
+             }
+@@ -349,6 +359,23 @@ class DesignCaptureTest : AppUiTest() {
+      * why screen 6 was photographed with a keyboard over its bottom third and why screen 7 could
+      * not reach the file card underneath it.
+      */
++    /**
++     * Whether a keyboard is on screen.
++     *
++     * `InputMethodManager.isAcceptingText` is not that: it stays true while the field it serves
++     * keeps focus, which is exactly the case after the keyboard is put away, so screen 5 was
++     * refused at "acceptingText=true" with the bottom of the frame at 31 of 255 - a dark screen.
++     * The window insets are the platform's own answer to whether the IME is showing.
++     */
++    private fun keyboardIsUp(): Boolean {
++        var up = false
++        scenario.onActivity { activity ->
++            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
++            up = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
++        }
++        return up
++    }
++
+     private fun dismissKeyboard() {
+         runCatching { closeSoftKeyboard() }
+         compose.waitForIdle()
+@@ -475,7 +502,10 @@ class DesignCaptureTest : AppUiTest() {
+         /** The composer's add button, by the name a screen reader gives it. */
+         const val ADD_BUTTON = "قائمة الإضافة"
+
+-        const val ADD_ON = "finance"
++        // What the screens print. The records keep "finance" and "reconciliation", which is what
++        // the state assertion below compares against.
++        const val ADD_ON = "التمويل"
++        const val SKILL_LABEL = "مطابقة كشف البنك"
+         const val SKILL = "reconciliation"
+         const val PROMPT = "طابق كشف البنك مع دفتر الأستاذ المرفق"
+         const val FILE_NAME = "reconciliation-gl.xlsx"
+diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+index 679877c..956c892 100644
+--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+@@ -3,6 +3,8 @@ package dev.musaed.app
+ import android.util.Base64
+ import androidx.compose.ui.test.isDisplayed
+ import androidx.compose.ui.test.onAllNodesWithContentDescription
++import androidx.compose.ui.test.onAllNodesWithText
++import androidx.compose.ui.test.onFirst
+ import androidx.compose.ui.test.onNodeWithTag
+ import androidx.compose.ui.test.onNodeWithText
+ import androidx.compose.ui.test.performScrollToIndex
+@@ -42,6 +44,12 @@ import java.util.zip.ZipFile
+ class FinanceChatFlowTest : AppUiTest() {
+     override val manualClock = true
+     private val provider = MockWebServer()
++
++    private companion object {
++        /** What the screens print for the fixture's add-on and skill. The records keep their own names. */
++        const val ADD_ON_NAME = "التمويل"
++        const val SKILL_NAME = "مطابقة كشف البنك"
++    }
+     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+     private val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+@@ -71,6 +79,17 @@ class FinanceChatFlowTest : AppUiTest() {
+         .setHeader("Content-Type", "text/event-stream")
+         .setBody("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n")
+
++    /** True when at least one node carrying this exact text is on screen. */
++    private fun isAnyDisplayed(text: String): Boolean {
++        val nodes = compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes()
++        for (index in nodes.indices) {
++            if (runCatching { compose.onAllNodesWithText(text, substring = false)[index].isDisplayed() }.getOrDefault(false)) {
++                return true
++            }
++        }
++        return false
++    }
++
+     private fun capture(name: String) {
+         val target = File(app.filesDir, "exports/$name.png")
+         target.parentFile?.mkdirs()
+@@ -179,9 +198,11 @@ class FinanceChatFlowTest : AppUiTest() {
+         // name is still "finance" in the record, it is only not what is printed. Looking for
+         // "finance" on this screen waited on a word the screen never shows.
+         tap("التمويل")
+-        waitForText("reconciliation")
++        // The picker prints the skill's Arabic name (AddOnComponents.kt:196). "reconciliation" is
++        // the record's own name, kept for the state assertion below, and never printed on a screen.
++        waitForText(SKILL_NAME)
+         capture("01-finance-skill-picker")
+-        tapExact("reconciliation")
++        tapExact(SKILL_NAME)
+         assertTrue("The skill applied before explicit confirmation", Graph.chat.selectedSkill.value == null)
+         tapExact("استخدم المهارة")
+         awaitTrue(20_000) { Graph.chat.selectedSkill.value?.name == "reconciliation" }
+@@ -191,8 +212,8 @@ class FinanceChatFlowTest : AppUiTest() {
+         assertTrue("Removing the skill chip did not clear the skill", Graph.chat.selectedSkill.value == null)
+         tapDescExact("قائمة الإضافة")
+         tapExact("المهارات والإضافات")
+-        tap("finance")
+-        tapExact("reconciliation")
++        tap(ADD_ON_NAME)
++        tapExact(SKILL_NAME)
+         tapExact("استخدم المهارة")
+         attach("gl.xlsx", 1)
+         attach("sep.pdf", 2)
+@@ -272,8 +293,12 @@ class FinanceChatFlowTest : AppUiTest() {
+         capture("02b-readable-tool-details")
+         tapExact("أقل")
+         showMessage(resultIndex)
++        // onNodeWithText demands exactly one match, and "البيان" appears twice on this screen (the
++        // table's own header and the answer's sentence about it), so a single-node lookup failed
++        // the run on a table that was there. What the assertion means is that the cell is on
++        // screen, so that is what it asks: any one of the matches, displayed.
+         listOf("البيان", "العدد", "حركات مطابقة", "240", "في البنك فقط", "360", "الإجمالي", "600").forEach { cell ->
+-            assertTrue("Arabic result table did not display cell: $cell", compose.onNodeWithText(cell).isDisplayed())
++            assertTrue("Arabic result table did not display cell: $cell", isAnyDisplayed(cell))
+         }
+         assertFalse("The response showed pipe markup rather than cells", hasText("| البيان |"))
+         assertNoWireOrRawToolText()
+diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
+index 6d819ea..a273376 100644
+--- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
+@@ -166,6 +166,11 @@ abstract class AppUiTest {
+         Graph.chat.conversations.value.map { it.id }.forEach { Graph.chat.deleteChat(it) }
+         Graph.skills.all().forEach { Graph.skills.setEnabled(it, true) }
+         Graph.fileRecords.all().map { it.id }.forEach { Graph.fileRecords.delete(it) }
++        // The last failure is not part of a conversation: it lives in the chat's own status, so it
++        // outlived the chat it happened in. A 401 from an earlier test sat on the home screen of the
++        // next one, and two tests were read as "this test reached a real model" when neither had
++        // sent anything. A new chat resets that status.
++        Graph.chat.newChat()
+     }
+
+     protected fun skipOnboarding() {
+@@ -566,19 +571,34 @@ abstract class AppUiTest {
+      * the end runs with the clock back on.
+      */
+     protected fun openSettings() {
+-        withManualClock {
+-            tapDesc("القائمة")
+-            // Same reason as drawer(): the account row is composed while the sheet is still
+-            // sliding in, and a click on a row that is not where the tree says it is gets
+-            // swallowed, leaving the app on the chat with no account sheet.
+-            compose.mainClock.advanceTimeBy(600)
+-            tap("على الجهاز")
+-            compose.mainClock.advanceTimeBy(1_000)
+-            tap("الإعدادات")
++        // The three taps are a path, not a guarantee: a drawer left open by an earlier step means
++        // the first tap closes it instead of opening it, the account row never appears, and the
++        // screen stays on the chat while every wait below runs out. The tour failed exactly that
++        // way, on the settings screen's own header. So the path is walked, checked, and walked
++        // once more from a known-closed drawer.
++        repeat(2) { attempt ->
++            withManualClock {
++                if (attempt > 0 && drawerIsOpen()) {
++                    tapDesc("القائمة")
++                    compose.mainClock.advanceTimeBy(600)
++                }
++                tapDesc("القائمة")
++                // Same reason as drawer(): the account row is composed while the sheet is still
++                // sliding in, and a click on a row that is not where the tree says it is gets
++                // swallowed, leaving the app on the chat with no account sheet.
++                compose.mainClock.advanceTimeBy(600)
++                tap("على الجهاز")
++                compose.mainClock.advanceTimeBy(1_000)
++                tap("الإعدادات")
++            }
++            if (runCatching { waitForText("المفاتيح والموديل", 20_000) }.isSuccess) return
+         }
+         waitForText("المفاتيح والموديل")
+     }
+
++    /** The drawer's own rows, which are on screen whether it is open or merely still composed. */
++    protected fun drawerIsOpen(): Boolean = hasText("محادثة جديدة") && hasText("المخرجات")
++
+     protected fun openConnectorsFromSettings() {
+         withManualClock {
+             tapDesc("القائمة")
