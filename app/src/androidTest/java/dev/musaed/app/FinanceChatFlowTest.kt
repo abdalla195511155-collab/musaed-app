@@ -201,7 +201,8 @@ class FinanceChatFlowTest : AppUiTest() {
         val file = persisted.single()
         assertEquals(callId, file.callId)
         assertEquals(xlsx, file.mime)
-        assertEquals("reconciliation-gl.xlsx", file.name)
+        assertTrue("named for the ledger and the day: ${file.name}",
+            file.name.startsWith("reconciliation-gl-") && file.name.endsWith(".xlsx"))
         val bytes = File(Graph.artifacts.pathOf(file))
         assertTrue(bytes.isFile && bytes.length() == file.sizeBytes && file.sizeBytes > 0)
         ZipFile(bytes).use { zip -> assertNotNull(zip.getEntry("xl/worksheets/sheet4.xml")) }
