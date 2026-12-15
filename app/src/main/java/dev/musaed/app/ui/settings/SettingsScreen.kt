@@ -240,6 +240,40 @@ fun SettingsScreen(
             }
 
             item {
+                // The one place the permission choice lives. It is here and not in the chat because
+                // the owner of this app asked for the prompt to be gone: a turn never stops to ask,
+                // and the only trace of a tool running is its line in the turn's steps.
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("السماح للكل", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (settings.allowAllTools) {
+                                    "كل أداة ومهارة بتشتغل على طول من غير سؤال. " +
+                                        "اللي بيحصل بتشوفه في خطوات الدور."
+                                } else {
+                                    "الأدوات اللي محتاجة إذن مش هتشتغل، وهيتكتب في خطوات الدور إنها اتوقفت."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.allowAllTools,
+                            onCheckedChange = viewModel::setAllowAllTools
+                        )
+                    }
+                }
+            }
+
+            item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(14.dp),

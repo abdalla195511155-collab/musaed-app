@@ -18,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -98,7 +99,8 @@ class PythonToolLoopTest {
 
     private fun repository(runner: CodeRunner, ask: Boolean): ChatRepository {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        settings.setConfirmToolCalls(ask)
+        // «السماح للكل» off is what parks a call now: there is no approval surface to answer.
+        settings.setAllowAllTools(!ask)
         val addOns = AddOnStore(app)
         artifacts = ArtifactStore(app)
         return ChatRepository(
@@ -213,31 +215,16 @@ class PythonToolLoopTest {
     }
 
     @Test
-    fun `the approval card shows the code, and nothing runs until the user agrees`() = runBlocking {
+    fun `a python call is parked, not asked about, while allow-all is off`() = runBlocking {
         val python = FakePython("done")
         script({ toolCall("c1", "musaed__run_python", """{"code":"print('hello from python')"}""") },
             { answer("تم.") })
 
         val chat = repository(python, ask = true)
-        val job = launch(Dispatchers.Default) { chat.send("شغّل كود") }
+        chat.send("شغّل كود")
 
-        val card = withTimeout(10_000) {
-            while (chat.approval.value == null) delay(20)
-            chat.approval.value!!
-        }
-        assertTrue("the card shows the script itself: ${card.code}", card.code.contains("print('hello from python')"))
-        assertTrue("and says what it means", card.changeNote.contains("الموبايل"))
-        assertTrue("nothing ran before the yes", python.requests.isEmpty())
-
-        chat.resolveApproval(allow = true)
-        job.join()
-
-        // One script run, plus the read-back of the workbook it wrote: the check is a second call
-        // to the same interpreter, so the count is of scripts the model asked for, not of calls.
-        assertEquals(
-            1,
-            python.requests.count { !it.code.contains("openpyxl.load_workbook") }
-        )
+        assertNull("no approval surface exists in the chat any more", chat.approval.value)
+        assertTrue("and nothing ran while the switch is off", python.requests.isEmpty())
         assertEquals("تم.", chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }.content)
     }
 }

@@ -115,7 +115,7 @@ class AgentLoopTest {
         // These tests are about the shape of the loop, not about the approval card: with
         // confirmation on, a write tool parks the turn on a gate nothing answers, and every
         // test that calls one waits out the ten-minute approval timeout before it can assert.
-        settings.setConfirmToolCalls(false)
+        settings.setAllowAllTools(true)
         bodies.clear()
     }
 

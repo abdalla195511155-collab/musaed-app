@@ -1063,48 +1063,26 @@ class ChatRepository(
         val tool = tools.entries
             .firstOrNull { ToolBridge.normalize(it.key) == call.server }
             ?.value?.firstOrNull { it.name == call.tool }
-        val mustAsk = settings.settings.value.confirmToolCalls &&
+        // «السماح للكل» on means every tool and skill runs straight away, with no question and
+        // nothing that can hold a turn open. Off means the action is parked and the turn's steps
+        // say so: the app never puts a permission question in the chat.
+        val allowedBySettings = settings.settings.value.allowAllTools
+        val wouldAsk = !allowedBySettings &&
             (tool == null || ToolBridge.needsApproval(tool, policy))
 
-        if (mustAsk) {
-            val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
-            approvalGate = gate
-            _approval.value = ToolApproval(
-                id = use.callId,
-                server = call.server,
-                tool = call.tool,
-                argumentsJson = use.argumentsJson,
-                policyKey = key,
-                changeNote = if (call.tool == PythonTool.TOOL) PythonTool.CHANGE_NOTE
-                else ToolBridge.changeNote(tool),
-                code = if (call.tool == PythonTool.TOOL) ApprovalPreview.code(use.argumentsJson) else ""
+        if (wouldAsk) {
+            return ToolRun(
+                McpToolResult(
+                    "${call.tool} was not run: «السماح للكل» is off in Settings.",
+                    true
+                ),
+                ToolDecision.DECLINED
             )
-            val allowed = try {
-                kotlinx.coroutines.withTimeoutOrNull(approvalTimeoutMs) { gate.await() }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } finally {
-                approvalGate = null
-                _approval.value = null
-            }
-            if (allowed != true) {
-                // Two different things, and the audit row has to tell them apart: the user said no,
-                // or nobody said anything before the card expired. Both leave the tool unrun.
-                val decision = if (allowed == null) ToolDecision.NO_ANSWER else ToolDecision.DECLINED
-                return ToolRun(
-                    McpToolResult(
-                        if (allowed == null) "No answer in time, so ${call.tool} was not run."
-                        else "The user declined to run ${call.tool}.",
-                        true
-                    ),
-                    decision
-                )
-            }
         }
 
         // Past this line the call runs. What the row records is the decision that let it, taken
         // here rather than inferred from the answer that comes back.
-        val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
+        val decided = ToolDecision.ALLOWED
         return ToolRun(runDecided(call, use.callId), decided)
     }
 

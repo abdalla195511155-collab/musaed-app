@@ -167,8 +167,15 @@ data class AppSettings(
     val connectorStates: Map<String, ConnectorState> = emptyMap(),
     /** The tools each connector last listed, so the list and its policies survive a restart. */
     val connectorTools: Map<String, List<McpTool>> = emptyMap(),
-    /** Ask before a connector tool runs. On by default: tools act on the user's behalf. */
-    val confirmToolCalls: Boolean = true,
+    /**
+     * Run every tool and skill without asking. On by default: the owner of this app asked for the
+     * prompt to be gone entirely, and chose Settings as the only place the choice lives.
+     *
+     * With it on there is no approval path at all. With it off nothing prompts either: the action
+     * is parked and the turn's own steps say so, because a turn that waits on a question nobody is
+     * looking at is worse than a turn that says what it did not do.
+     */
+    val allowAllTools: Boolean = true,
     /** Per connector+tool policy: "allow" or "block". Anything else asks. */
     val toolPolicies: Map<String, String> = emptyMap(),
     /**

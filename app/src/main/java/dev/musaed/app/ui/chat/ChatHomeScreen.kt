@@ -495,16 +495,6 @@ private fun Conversation(
                 onOpenArtifact = onOpenArtifact
             )
         }
-        approval?.let { pending ->
-            item(key = "approval-${pending.id}") {
-                ToolApprovalCard(
-                    approval = pending,
-                    onAllowOnce = onAllowOnce,
-                    onAlways = onAlways,
-                    onDeny = onDeny
-                )
-            }
-        }
         item { Spacer(Modifier.size(8.dp)) }
     }
 }

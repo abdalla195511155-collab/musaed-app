@@ -147,7 +147,7 @@ class SettingsStore(
     fun extensionSecret(name: String): String? =
         _settings.value.extensionSecrets[name]?.takeIf { it.isNotBlank() }
 
-    fun setConfirmToolCalls(enabled: Boolean) = update { it.copy(confirmToolCalls = enabled) }
+    fun setAllowAllTools(enabled: Boolean) = update { it.copy(allowAllTools = enabled) }
 
     fun setThemeMode(mode: String) = update { it.copy(themeMode = mode) }
 
