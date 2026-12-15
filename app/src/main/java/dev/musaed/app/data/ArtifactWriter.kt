@@ -44,6 +44,35 @@ object ArtifactWriter {
             listOf(12.0, 14.0, 14.0, 14.0, 14.0, 16.0, 16.0, 16.0, 16.0, 60.0)
     )
 
+    /**
+     * The shape a workbook is written in.
+     *
+     * It used to be decided by matching the sheet's own Arabic name, which meant a workbook that
+     * happened to use one of the reconciliation's names was laid out as if it were one, and every
+     * other workbook got no layout at all. The shape is now the caller's choice: the reconciliation
+     * tool asks for the reference's widths and merged notes, and anything the model writes measures
+     * its own content.
+     */
+    data class WorkbookStyle(
+        val widths: Map<String, List<Double>> = emptyMap(),
+        /** The sheet whose note lines are merged across the first three columns. Empty for none. */
+        val mergeNotesOn: String = "",
+        /** Which rows those notes are, clamped to what the sheet really holds. */
+        val noteRows: IntRange = 34..39
+    ) {
+        companion object {
+            /** Every column measured from its own content. What a skill's own workbook gets. */
+            val CONTENT = WorkbookStyle()
+
+            /** The reconciliation workbook, held to the reference a finance person reads. */
+            val RECONCILIATION = WorkbookStyle(
+                widths = RECONCILIATION_WIDTHS,
+                mergeNotesOn = "التسوية البنكية",
+                noteRows = 34..39
+            )
+        }
+    }
+
     val declaration = McpTool(
         name = TOOL,
         description = "Write a file the user can open and share, such as a reconciliation " +
@@ -51,7 +80,13 @@ object ArtifactWriter {
             "Use format csv for plain rows, or xlsx for a workbook. In an xlsx body, a line " +
             "starting with \"## \" opens a new sheet named after the rest of the line, lines " +
             "starting with \"@ label: value\" before the header row are the sheet's title block, " +
-            "and a line starting with \"==\" is a coloured section band across the sheet.",
+            "a line starting with \"==\" is a coloured section band across the sheet, and a line " +
+            "starting with \"!!\" is a total row: bold, with its amounts in the money format. " +
+            "Write numbers without thousands separators (1234.50, not 1,234.50) unless the field " +
+            "is quoted, because a comma inside a cell splits it in two. A dash, \"-\", is read as " +
+            "nothing and shown as a dash in an amount column; leave a cell empty rather than " +
+            "writing a word for zero. A figure that is derived can be written as a formula, such " +
+            "as =SUM(C2:C40), and the workbook stores its value as well.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +
@@ -93,7 +128,9 @@ object ArtifactWriter {
          * The tool call that is writing this file. The store stamps it on the record, so the turn
          * that ran the call can show the exact file it produced, not one of the same name.
          */
-        callId: String = ""
+        callId: String = "",
+        /** The shape the workbook is written in; the content measures itself by default. */
+        style: WorkbookStyle = WorkbookStyle.CONTENT
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX) {
@@ -134,7 +171,7 @@ object ArtifactWriter {
             )
         }
 
-        val sheets = sheetsOf(content)
+        val sheets = sheetsOf(content, style)
         if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
         }
@@ -166,7 +203,10 @@ object ArtifactWriter {
      *
      * A body with no "## " marker is one sheet, which is what every older call produces.
      */
-    internal fun sheetsOf(content: String): List<WorkbookWriter.Sheet> {
+    internal fun sheetsOf(
+        content: String,
+        style: WorkbookStyle = WorkbookStyle.CONTENT
+    ): List<WorkbookWriter.Sheet> {
         val blocks = ArrayList<Pair<String?, MutableList<String>>>()
         for (line in content.trim('\n').lines()) {
             val trimmed = line.trim()
@@ -198,7 +238,7 @@ object ArtifactWriter {
                 .filterNot { row -> row.size == 1 && row[0].isBlank() }
             if (parsed.isEmpty()) return@forEachIndexed
             val header = parsed.first()
-            val data = parsed.drop(1)
+            val data = joinSplitNumbers(parsed.drop(1), header.size)
             val columns = header.mapIndexed { column, label ->
                 WorkbookWriter.Column(
                     header = label.trim(),
@@ -210,10 +250,19 @@ object ArtifactWriter {
             }
             val rows = data.map { row ->
                 val first = row.firstOrNull()?.trim().orEmpty()
-                if (first.startsWith("==")) {
-                    WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
-                } else {
-                    WorkbookWriter.Row(row)
+                when {
+                    first.startsWith("==") ->
+                        WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
+
+                    // A total row: the label in the first cell, the amounts where they belong, and
+                    // the writer's own total style. Without a marker a total is an ordinary row,
+                    // and a total is the one row of a table that must not look like the others.
+                    first.startsWith("!!") -> WorkbookWriter.Row(
+                        listOf(first.removePrefix("!!").trim()) + row.drop(1),
+                        WorkbookWriter.RowKind.TOTAL
+                    )
+
+                    else -> WorkbookWriter.Row(row)
                 }
             }
             val sheetTitle = name ?: "Sheet${index + 1}"
@@ -222,13 +271,15 @@ object ArtifactWriter {
                 columns = columns,
                 rows = rows,
                 title = title,
-                widths = RECONCILIATION_WIDTHS[sheetTitle.trim()].orEmpty(),
-                // The summary is a page of sections, not a table: the reference leaves it unfrozen,
-                // and merges each of its note rows across the three columns so the sentence reads
-                // as one line rather than being cut at the column edge.
-                freezeHeader = sheetTitle.trim() != "التسوية البنكية",
-                merges = if (sheetTitle.trim() == "التسوية البنكية") {
-                    (34..39).map { "A$it:C$it" }
+                widths = style.widths[sheetTitle.trim()].orEmpty(),
+                // The reference's summary is a page of sections, not a table: it is left unfrozen,
+                // and each of its note rows is merged across the three columns so the sentence
+                // reads as one line rather than being cut at the column edge. The rows are clamped
+                // to what the sheet holds, so a shorter summary does not merge empty space.
+                freezeHeader = style.mergeNotesOn.trim() != sheetTitle.trim(),
+                merges = if (style.mergeNotesOn.trim() == sheetTitle.trim()) {
+                    val lastRow = title.size + 1 + 1 + rows.size
+                    style.noteRows.filter { it <= lastRow }.map { "A$it:C$it" }
                 } else {
                     emptyList()
                 }
@@ -236,6 +287,37 @@ object ArtifactWriter {
         }
         return sheets
     }
+
+    /**
+     * Joins a number the model wrote with thousands separators back into one cell.
+     *
+     * `1,234.50` in a comma-separated body is two cells, not one: the row arrives a column longer
+     * than its header and every value after it shifts, which is a table a person cannot read. A
+     * cell of one to three digits followed by a cell of exactly three digits (with or without a
+     * decimal part) is the one shape that can only be a split number, so it is joined and the money
+     * parser then reads it. It is applied only to rows that are already longer than the header.
+     */
+    internal fun joinSplitNumbers(rows: List<List<String>>, width: Int): List<List<String>> {
+        if (width <= 0) return rows
+        return rows.map { row ->
+            if (row.size <= width) return@map row
+            val cells = row.toMutableList()
+            var index = 0
+            while (index < cells.size - 1) {
+                val left = cells[index].trim()
+                val right = cells[index + 1].trim()
+                if (SPLIT_HEAD.matches(left) && SPLIT_TAIL.matches(right)) {
+                    cells[index] = "$left,$right"
+                    cells.removeAt(index + 1)
+                }
+                index++
+            }
+            cells
+        }
+    }
+
+    private val SPLIT_HEAD = Regex("""^-?\d{1,3}$""")
+    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?$""")
 
     /** "matched pairs (12)" is the sheet "matched pairs": the count belongs in the sheet, not its name. */
     private fun sheetTitle(raw: String): String =

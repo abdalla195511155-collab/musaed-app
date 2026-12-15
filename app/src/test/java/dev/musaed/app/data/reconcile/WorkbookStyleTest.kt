@@ -1,6 +1,7 @@
 package dev.musaed.app.data.reconcile
 
 import dev.musaed.app.data.ArtifactWriter
+import dev.musaed.app.data.ArtifactWriter.WorkbookStyle
 import dev.musaed.app.data.extract.WorkbookWriter
 import java.util.zip.ZipInputStream
 import org.junit.Assert.assertEquals
@@ -125,7 +126,7 @@ class WorkbookStyleTest {
             windowDays = 3
         ).text
         val content = text.substring(text.indexOf("\n## ") + 1)
-        return WorkbookWriter.write(ArtifactWriter.sheetsOf(content))
+        return WorkbookWriter.write(ArtifactWriter.sheetsOf(content, WorkbookStyle.RECONCILIATION))
     }
 
     private fun parts(bytes: ByteArray): Map<String, String> {

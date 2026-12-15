@@ -116,7 +116,11 @@ object ReconcileTool {
             name = name,
             format = ArtifactWriter.FORMAT_XLSX,
             content = content,
-            callId = callId
+            callId = callId,
+            // This is the one workbook held to the reference a finance person reads: its widths and
+            // its merged note lines are the reference's own, and the style is asked for by name
+            // here instead of being guessed from the sheet's title inside the writer.
+            style = ArtifactWriter.WorkbookStyle.RECONCILIATION
         )
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
         // The workbook exists from here on, so the model is told to report it, not to build it.
