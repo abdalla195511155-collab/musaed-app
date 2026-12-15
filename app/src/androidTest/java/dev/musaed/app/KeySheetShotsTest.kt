@@ -1,5 +1,7 @@
 package dev.musaed.app
 
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
@@ -19,6 +21,10 @@ class KeySheetShotsTest : AppUiTest() {
 
     override fun onBeforeLaunch() {
         skipOnboarding()
+        // The owner's phone is dark, and a picture taken in the emulator's default light mode is
+        // not a picture of what he will see. The app follows the system theme, so the theme is set
+        // here rather than left to whichever mode the runner booted in.
+        Graph.settings.setThemeMode("dark")
         seedKey(
             label = "NVIDIA",
             baseUrl = "https://integrate.api.nvidia.com/v1",
@@ -57,5 +63,10 @@ class KeySheetShotsTest : AppUiTest() {
         tap("nemotron 3 ultra 550b a55b")
         waitForText("تعديل المفتاح")
         capture("03-model-chosen")
+
+        // The prices live below the fold; the earlier pictures could not show whether their values
+        // are clipped, which is half of what the owner reported.
+        compose.onNodeWithText("سعر المليون دخل").performScrollTo()
+        capture("04-prices")
     }
 }
