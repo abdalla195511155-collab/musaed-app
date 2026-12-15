@@ -279,6 +279,68 @@ fun SettingsScreen(
             }
 
             item {
+                // One field for the search provider, shaped like the API-key sheet: pick a company,
+                // paste its key. Empty means the keyless provider answers, which needs no account.
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("البحث في الويب", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = if (settings.searchKey.isBlank()) {
+                                "دلوقتي بيبحث من غير مفتاح (DuckDuckGo). لو حطيت مفتاح، المزوّد ده هو اللي هيجاوب."
+                            } else {
+                                "المزوّد الشغال: ${settings.searchProvider} · لو المفتاح اترفض بيرجع للي من غير مفتاح."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "keyless" to "من غير مفتاح",
+                                "brave" to "Brave",
+                                "tavily" to "Tavily",
+                                "google_cse" to "Google CSE"
+                            ).forEach { (id, name) ->
+                                FilterChip(
+                                    selected = settings.searchProvider == id,
+                                    onClick = { viewModel.setSearchProvider(id, settings.searchKey) },
+                                    label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        if (settings.searchProvider != "keyless") {
+                            Spacer(Modifier.height(8.dp))
+                            var searchKey by remember(settings.searchKey) {
+                                mutableStateOf(settings.searchKey)
+                            }
+                            OutlinedTextField(
+                                value = searchKey,
+                                onValueChange = { searchKey = it },
+                                label = {
+                                    Text(
+                                        if (settings.searchProvider == "google_cse") "المفتاح:cx"
+                                        else "مفتاح ${settings.searchProvider}"
+                                    )
+                                },
+                                singleLine = true,
+                                textStyle = dev.musaed.app.ui.ltrStyle(
+                                    MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            TextButton(
+                                onClick = { viewModel.setSearchProvider(settings.searchProvider, searchKey.trim()) }
+                            ) { Text("حفظ المفتاح") }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(14.dp),
