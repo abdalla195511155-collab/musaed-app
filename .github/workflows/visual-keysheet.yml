@@ -1,0 +1,95 @@
+name: Visual shots — key sheet and model list
+
+# Pictures of the app itself, for a change whose whole point is how it looks. Its own workflow
+# because it must not carry the release patch chain: this branch already holds that code, and
+# applying the patches on top of it fails before the emulator boots.
+on:
+  workflow_dispatch:
+    inputs:
+      test_class:
+        description: 'Test class to drive and photograph'
+        required: false
+        default: 'dev.musaed.app.KeySheetShotsTest'
+
+concurrency:
+  group: visual-keysheet-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TEST_CLASS: ${{ github.event.inputs.test_class || 'dev.musaed.app.KeySheetShotsTest' }}
+      NUM_SHARDS: '1'
+      SHARD_INDEX: '0'
+      TEST_TIMEOUT_MSEC: '600000'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0'
+
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          df -h / | tail -1
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Take the pictures
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          profile: pixel_5
+          target: default
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/run-instrumented.sh
+
+      - name: Say what was photographed
+        if: always()
+        run: |
+          echo "=== screenshots pulled"
+          ls -la screenshots 2>/dev/null || echo "none"
+          echo "=== shoot lines from logcat"
+          adb logcat -b main -d -v raw -s MusaedUi:I 2>/dev/null | tail -20 || true
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keysheet-shots-${{ github.sha }}
+          path: screenshots
+          retention-days: 7
+          if-no-files-found: warn
