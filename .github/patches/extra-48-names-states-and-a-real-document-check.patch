@@ -521,7 +521,7 @@ index 679877c..608bf92 100644
          try {
              // The card asks which app first, and the sheet lists the apps this phone really has.
 diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-index 6d819ea..66446b4 100644
+index 6d819ea..a1e6cfb 100644
 --- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 @@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
@@ -544,7 +544,7 @@ index 6d819ea..66446b4 100644
      }
 
      protected fun skipOnboarding() {
-@@ -212,6 +218,73 @@ abstract class AppUiTest {
+@@ -212,6 +218,98 @@ abstract class AppUiTest {
          return reached && hasText(text)
      }
 
@@ -607,9 +607,34 @@ index 6d819ea..66446b4 100644
 +                screenText().split(" | ").filter(trace).forEach { seen.add(it.take(80)) }
 +                jumps++
 +            }
++            if (shown()) break
 +            index++
 +        }
 +        if (!shown()) return false
++        val listIndex = minOf(index, scrollables - 1)
++        // "Displayed" means some part of the row is visible. A click lands on the centre, so a row
++        // that is cut by the bottom edge takes the tap somewhere that is not the row (the install
++        // button had the same trouble). The row is moved until it is wholly inside, with a margin.
++        val height = runCatching { compose.onRoot().fetchSemanticsNode().size.height }.getOrDefault(2000)
++        var settled = 0
++        while (settled < 12) {
++            val bounds = compose.onAllNodes(matcher).onFirst().fetchSemanticsNode().boundsInRoot
++            val dy = when {
++                bounds.bottom > height - 250f -> 250f
++                bounds.top < 250f -> -250f
++                else -> 0f
++            }
++            if (dy == 0f) break
++            runCatching {
++                compose.onAllNodes(hasScrollAction())[listIndex].performSemanticsAction(
++                    SemanticsActions.ScrollBy
++                ) { it(0f, dy) }
++            }
++            if (manualClock) compose.mainClock.advanceTimeBy(150)
++            settled++
++        }
++        val at = compose.onAllNodes(matcher).onFirst().fetchSemanticsNode().boundsInRoot
++        Log.i("MusaedUi", "tapping the matched row at ${at.left},${at.top}..${at.right},${at.bottom} in a window ${height} high")
 +        compose.onAllNodes(matcher).onFirst().performClick()
 +        settle()
 +        return true
@@ -618,7 +643,7 @@ index 6d819ea..66446b4 100644
      /** True when a node's whole text equals this, not merely contains it. */
      protected fun hasExactText(text: String): Boolean =
          compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
-@@ -320,11 +393,18 @@ abstract class AppUiTest {
+@@ -320,11 +418,18 @@ abstract class AppUiTest {
          val staged = File(app.filesDir, "artifacts/$name")
          staged.parentFile?.mkdirs()
          staged.writeBytes(bytes)
@@ -639,7 +664,7 @@ index 6d819ea..66446b4 100644
      }
 
      /**
-@@ -566,19 +646,34 @@ abstract class AppUiTest {
+@@ -566,19 +671,34 @@ abstract class AppUiTest {
       * the end runs with the clock back on.
       */
      protected fun openSettings() {
