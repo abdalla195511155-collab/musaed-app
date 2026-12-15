@@ -492,6 +492,7 @@ private fun Conversation(
                 turnProgress = progress.takeIf {
                     message.role == ChatMessage.Role.ASSISTANT && message.id == turnMessageId
                 },
+                isLastAssistant = message.id == turnMessageId,
                 artifacts = artifacts,
                 onSaveCode = onSaveCode,
                 onVerify = onVerify,
@@ -507,6 +508,7 @@ private fun Conversation(
 private fun MessageRow(
     message: ChatMessage,
     turnProgress: TurnProgress? = null,
+    isLastAssistant: Boolean = false,
     artifacts: List<dev.musaed.app.data.Artifact>,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
@@ -733,7 +735,7 @@ private fun MessageRow(
                     }
                     // The answer is not always the one worth keeping: running the same question
                     // again replaces it rather than stacking a second answer under the first.
-                    if (message.id == messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id) {
+                    if (isLastAssistant) {
                         TextButton(onClick = onRegenerate) {
                             Text("إعادة توليد", style = MaterialTheme.typography.labelSmall)
                         }
