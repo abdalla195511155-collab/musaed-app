@@ -1,5 +1,9 @@
 package dev.musaed.app
 
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import java.io.File
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -23,20 +27,35 @@ class KeySheetShotsTest : AppUiTest() {
         )
     }
 
+    /**
+     * The whole screen, not the Compose root.
+     *
+     * A dialog is its own window: capturing the activity's root photographs the settings list
+     * behind the sheet, which is exactly what the first attempt produced - three identical pictures
+     * of the screen underneath. The device's own screenshot is what a person sees.
+     */
+    private fun capture(name: String) {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "screenshots")
+            .apply { mkdirs() }
+        val file = File(dir, "$name.png")
+        assertTrue("the picture $name was not taken", device.takeScreenshot(file))
+    }
+
     @Test
     fun theKeySheetShowsItsWholeValuesAndOffersTheModels() {
         waitForText("المفاتيح والموديل")
         tapDesc("تعديل")
         waitForText("تعديل المفتاح")
         // The whole base URL and the whole model id have to be on screen here: that is the defect.
-        shoot("01-key-sheet")
+        capture("01-key-sheet")
 
         tapDesc("اختَر الموديل")
         waitForText("مش في القائمة؟ اكتبه")
-        shoot("02-model-list")
+        capture("02-model-list")
 
         tap("nemotron 3 ultra 550b a55b")
         waitForText("تعديل المفتاح")
-        shoot("03-model-chosen")
+        capture("03-model-chosen")
     }
 }
