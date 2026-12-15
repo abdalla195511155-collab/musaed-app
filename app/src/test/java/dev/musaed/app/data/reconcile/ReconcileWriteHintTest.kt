@@ -55,7 +55,7 @@ class ReconcileWriteHintTest {
         )
         assertTrue(
             "and that the model reports the name the tool gave",
-            DEFAULT_SYSTEM_PROMPT.contains("report that name")
+            DEFAULT_SYSTEM_PROMPT.contains("only when a successful")
         )
     }
 

@@ -1039,7 +1039,12 @@ internal fun Composer(
 private fun AttachmentChip(
     attachment: Attachment,
     onRemove: (() -> Unit)?,
-    onSave: (() -> Unit)? = null
+    onSave: (() -> Unit)? = null,
+    /**
+     * In the composer the chip owns its row: the whole file name on one line, because a name cut
+     * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
+     */
+    fullWidth: Boolean = false
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -1070,7 +1075,7 @@ private fun AttachmentChip(
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 150.dp)
+                modifier = if (fullWidth) Modifier.weight(1f) else Modifier.widthIn(max = 150.dp)
             )
             // The kind pill the Claude composer shows under a file name, said in the file's own
             // extension so nothing has to be guessed from the name alone.

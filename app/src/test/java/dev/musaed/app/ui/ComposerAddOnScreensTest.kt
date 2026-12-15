@@ -110,11 +110,11 @@ class ComposerAddOnScreensTest {
         compose.onNodeWithText("إضافة للمحادثة").assertExists()
 
         // Files still goes straight to the picker: one attach path, not two.
-        compose.onNodeWithText("إرفاق أو إضافة ملفات").performClick()
+        compose.onNodeWithText("إرفاق ملف أو صورة").performClick()
         assertEquals("files", route)
 
         // Add-ons now opens in place, and management is the row at the bottom of that list.
-        compose.onNodeWithText("الإضافات").performClick()
+        compose.onNodeWithText("المهارات والإضافات").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
         assertEquals("addons", route)

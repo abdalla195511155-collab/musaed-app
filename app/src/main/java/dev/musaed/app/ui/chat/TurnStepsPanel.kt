@@ -68,7 +68,7 @@ private fun StepRow(step: TurnStep, glyph: String) {
     // A row says what happened in one line; tapping it opens the answer further in, and tapping
     // it again closes it. The line is never replaced by the body, so the list stays a list.
     var open by remember(step.id) { mutableStateOf(false) }
-    val canOpen = step.more.isNotBlank()
+    val canOpen = step.facts.isNotEmpty()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -119,15 +119,28 @@ private fun StepRow(step: TurnStep, glyph: String) {
                 )
             }
             if (open && canOpen) {
-                Text(
-                    text = step.more,
-                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.labelSmall),
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 12,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
+                Column(Modifier.padding(top = 2.dp)) {
+                    step.facts.forEach { fact ->
+                        Text(
+                            text = "· $fact",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    // A count read out of the answer's words is not a count the app checked
+                    // against the files, and the row says which it is looking at.
+                    if (!step.factsVerified) {
+                        Text(
+                            text = "الأرقام دي من نص نتيجة الأداة، مش من بيانات منظمة",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
             }
         }
     }

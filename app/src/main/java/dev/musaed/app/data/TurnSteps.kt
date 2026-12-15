@@ -15,10 +15,16 @@ data class TurnStep(
     val title: String,
     val detail: String = "",
     /**
-     * What the row shows when it is opened: the same answer, further in. The line is what the
-     * panel draws while it is closed, and the whole answer stays in the transcript.
+     * What the row shows when it is opened: short labels built from the step itself - what it did,
+     * how long it took and the counts the answer states - never the answer's own text. The whole
+     * answer stays in the transcript.
      */
-    val more: String = "",
+    val facts: List<String> = emptyList(),
+    /**
+     * True when every fact above came from structured tool metadata. A count read out of the
+     * answer's own words is not verified against the inputs, and the panel says so.
+     */
+    val factsVerified: Boolean = true,
     val status: StepStatus = StepStatus.PENDING,
     val source: StepSource = StepSource.TOOL,
     val startedAt: Long = 0L,
@@ -71,8 +77,11 @@ object TurnSteps {
     /** The most of a tool's answer the panel shows. The whole answer is in the transcript. */
     const val DETAIL_CHARS = 140
 
-    /** The most an opened row shows, so a two-hundred-thousand-character answer stays readable. */
-    const val OPENED_CHARS = 1200
+    /** How many labels an opened row shows. */
+    const val OPENED_LINES = 4
+
+    /** How long one of those lines may be. */
+    const val OPENED_LINE_CHARS = 120
 
     /** Opens a row for a tool call that is about to run. */
     fun begin(steps: List<TurnStep>, title: String, now: Long): Pair<List<TurnStep>, TurnStep> {
@@ -92,7 +101,11 @@ object TurnSteps {
             else step.copy(
                 status = if (ok) StepStatus.DONE else StepStatus.FAILED,
                 detail = line(resultText),
-                more = if (resultText.length > DETAIL_CHARS) resultText.take(OPENED_CHARS) else "",
+                facts = factsOf(resultText, ok, endedAt = now, startedAt = step.startedAt),
+                // Everything available today is read out of the answer's text, so it is unverified
+                // against the files. The duration and the failure state are the only facts the app
+                // measured itself, which is why this stays false until a tool hands over counts.
+                factsVerified = false,
                 endedAt = now
             )
         }
@@ -112,6 +125,40 @@ object TurnSteps {
             )
         }
         return placed + kept
+    }
+
+    /**
+     * The labels an opened row shows.
+     *
+     * Built from what the step was and what its answer said in numbers: a duration, a page count,
+     * a row count, matched-of, exceptions. Nothing of the answer's own wording is copied in, so a
+     * two-hundred-thousand-character result cannot spill into the panel, and a number that is not
+     * there is not invented.
+     */
+    fun factsOf(
+        resultText: String,
+        ok: Boolean,
+        endedAt: Long = 0L,
+        startedAt: Long = 0L,
+        /** Counts a tool reported as data, when it has any. Those are the verified ones. */
+        structured: List<String> = emptyList()
+    ): List<String> {
+        val facts = mutableListOf<String>()
+        if (structured.isNotEmpty()) return (structured + (if (!ok) listOf("فشلت") else emptyList())).take(OPENED_LINES)
+        if (!ok) facts += "فشلت"
+        if (endedAt > startedAt && startedAt > 0L) {
+            val seconds = (endedAt - startedAt) / 1000.0
+            facts += "استغرقت " + (if (seconds < 10) String.format(java.util.Locale.US, "%.1f", seconds) else seconds.toInt().toString()) + " ث"
+        }
+        Regex("""(\d+)\s+pages?""").find(resultText)?.let { facts += "قرأت ${it.groupValues[1]} صفحة" }
+        Regex("""(\d+)\s+rows?""").find(resultText)?.let { facts += "${it.groupValues[1]} سطر" }
+        Regex("""matched\s+(\d+)\s+of\s+(\d+)""", RegexOption.IGNORE_CASE).find(resultText)?.let {
+            facts += "طابقت ${it.groupValues[1]} من ${it.groupValues[2]}"
+        }
+        Regex("""(\d+)\s+exceptions?""", RegexOption.IGNORE_CASE).find(resultText)?.let {
+            facts += "${it.groupValues[1]} استثناء"
+        }
+        return facts.take(OPENED_LINES)
     }
 
     /** One line, no newlines, short enough for the panel. */

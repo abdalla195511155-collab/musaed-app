@@ -227,9 +227,9 @@ const val LEGACY_BLOCKS_SENTENCE =
 
 const val CURRENT_TOOL_SENTENCE =
     "reconcile_files matches the attached documents in code and writes the workbook itself, " +
-        "with real numbers, real dates and one sheet per block; when it returns, the file " +
-        "exists and its name is in the result, so report that name and do not call write_file " +
-        "to build it again, and never claim a file this tool did not name."
+        "with real numbers, real dates and four sheets. Report a saved file only when a successful " +
+        "tool result explicitly confirms the save and names the file; otherwise report the failure. " +
+        "Do not call write_file again for a workbook it already saved."
 
 /**
  * A stored prompt with the old instruction replaced by the current one. Any other text the user
@@ -248,10 +248,7 @@ const val DEFAULT_SYSTEM_PROMPT =
         // hundred and twenty lines, and no workbook, where the app ships two tools that do the
         // job in two calls. What a tool is for has to be said, or the biggest tool wins.
         "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the " +
-        "tools built for it, not code. reconcile_files matches the attached documents in code and " +
-        "writes the workbook itself, with real numbers, real dates and one sheet per block; when " +
-        "it returns, the file exists and its name is in the result, so report that name and do " +
-        "not call write_file to build it again, and never claim a file this tool did not name. " +
+        "tools built for it, not code. " + CURRENT_TOOL_SENTENCE + " " +
         "write_file with format xlsx is for a file the reconciliation did not produce. " +
         "run_python is for " +
         "looking at a file whose shape you do not know yet - print the first rows, the page " +

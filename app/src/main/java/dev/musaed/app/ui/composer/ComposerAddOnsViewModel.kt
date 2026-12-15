@@ -48,6 +48,8 @@ class ComposerAddOnsViewModel(
                 componentName = component.name
             )
         )
-        chat.insertIntoComposer("/" + SkillSelection.token(skill.name) + " ")
+        // The skill is the conversation's now, and the composer shows it as a chip the person can
+        // remove. A `/skill` token in the box made the choice look like text they had to keep
+        // right, and left two ways to say the same thing.
     }
 }

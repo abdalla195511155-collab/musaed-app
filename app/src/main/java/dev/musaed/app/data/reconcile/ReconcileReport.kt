@@ -171,10 +171,9 @@ object ReconcileReport {
         summary.append(row(period, "", "")).append('\n')
         summary.append(row("", "", "")).append('\n')
 
-        // The formulas below point at rows on the sheets this report writes, so the last row of
-        // each is needed before the summary is built: the ledger sheet is its header plus one row
-        // per pair, the daily sheet its header plus one row per day that had any activity.
-        val ledgerLastRow = 1 + result.pairs.size
+        // The summary needs both matched and unmatched ledger postings. The ledger sheet holds
+        // all of them so its totals equal the attached GL and its rows can still be audited.
+        val ledgerLastRow = 1 + ledger.rows.size
         val dailyLastRow = 1 + (statement.rows.map { it.date } + ledger.rows.map { it.date })
             .distinct()
             .count { day ->
@@ -323,30 +322,28 @@ object ReconcileReport {
 
         blocks += summary.toString()
 
-        // 2. The pairs themselves, one row per pair, in the reference workbook's thirteen columns:
-        //    the row's own number, the sheet row it came from, the date, the journal number, the
-        //    document number, the type, the description, the two money sides, the net, the match
-        //    status, the statement row it paired with, and how many days apart they are. The three
-        //    reference columns are read out of the ledger file; when a file does not carry them the
-        //    cells are empty rather than filled with something invented.
+        // 2. All posted ledger lines, in source order. Match metadata is present only when a
+        // pair actually exists. The summary sums this complete ledger, not just matched lines.
+        val pairsByLedger = result.pairs.associateBy { it.ledger.index }
         blocks += "## دفتر الأستاذ\n" +
             "م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع,البيان,مدين (قبض)," +
             "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)\n" +
-            result.pairs.joinToString("\n") { pair ->
+            ledger.rows.joinToString("\n") { posting ->
+                val pair = pairsByLedger[posting.index]
                 row(
-                    pair.ledger.index.toString(),
-                    pair.ledger.sheetRow.toString(),
-                    pair.ledger.date,
-                    pair.ledger.journal,
-                    pair.ledger.document,
-                    pair.ledger.type,
-                    pair.ledger.description,
-                    Money.format(pair.ledger.debit),
-                    Money.format(pair.ledger.credit),
-                    Money.format(pair.ledger.signed),
-                    "مطابق 1:1",
-                    pair.bank.index.toString(),
-                    pair.dayGap.toString()
+                    posting.index.toString(),
+                    posting.sheetRow.toString(),
+                    posting.date,
+                    posting.journal,
+                    posting.document,
+                    posting.type,
+                    posting.description,
+                    Money.format(posting.debit),
+                    Money.format(posting.credit),
+                    Money.format(posting.signed),
+                    if (pair == null) "غير مطابق" else "مطابق 1:1",
+                    pair?.bank?.index?.toString().orEmpty(),
+                    pair?.dayGap?.toString().orEmpty()
                 )
             } + "\n"
 
