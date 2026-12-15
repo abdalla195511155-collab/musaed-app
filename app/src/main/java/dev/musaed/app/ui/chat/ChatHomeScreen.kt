@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material.icons.Icons
@@ -717,6 +719,14 @@ private fun MessageRow(
                     color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.padding(top = 2.dp)
                 )
+            }
+            // Copy is the thing a person reaches for first after reading an answer, and it was
+            // missing from the message itself: only code blocks inside it could be copied.
+            if (!message.streaming && message.content.isNotBlank()) {
+                val clipboard = LocalClipboardManager.current
+                TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
+                    Text("نسخ", style = MaterialTheme.typography.labelSmall)
+                }
             }
             if (message.verificationOf == null && !message.streaming && message.error == null &&
                 message.content.isNotBlank() && message.servedBy != null
