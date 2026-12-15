@@ -1,0 +1,42 @@
+package dev.musaed.app
+
+import org.junit.Test
+
+/**
+ * Pictures of the two things the owner reported on his own key sheet: values clipped on their
+ * leading side by the right-to-left layout, and the model being typed instead of chosen.
+ *
+ * Nothing here asserts pixels. It drives the real screens and saves a PNG of each, so the claim
+ * "fixed" arrives with a picture of the app rather than a description of one.
+ */
+class KeySheetShotsTest : AppUiTest() {
+
+    override val startRoute: String get() = "settings"
+
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+        seedKey(
+            label = "NVIDIA",
+            baseUrl = "https://integrate.api.nvidia.com/v1",
+            model = "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            apiKey = "nvapi-instrumented-test"
+        )
+    }
+
+    @Test
+    fun theKeySheetShowsItsWholeValuesAndOffersTheModels() {
+        waitForText("المفاتيح والموديل")
+        tapDesc("تعديل")
+        waitForText("تعديل المفتاح")
+        // The whole base URL and the whole model id have to be on screen here: that is the defect.
+        shoot("01-key-sheet")
+
+        tapDesc("اختَر الموديل")
+        waitForText("مش في القائمة؟ اكتبه")
+        shoot("02-model-list")
+
+        tap("nemotron 3 ultra 550b a55b")
+        waitForText("تعديل المفتاح")
+        shoot("03-model-chosen")
+    }
+}

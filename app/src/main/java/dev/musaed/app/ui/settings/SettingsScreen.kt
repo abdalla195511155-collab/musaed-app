@@ -58,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -736,6 +738,9 @@ internal fun KeyEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { pickerOpen = true }
+                            // Named so a test can open the list the way a person does, and so a
+                            // screen reader says what the row does instead of reading two lines.
+                            .semantics { contentDescription = "اختَر الموديل" }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
