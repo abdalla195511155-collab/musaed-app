@@ -497,7 +497,8 @@ private fun Conversation(
                 onSaveCode = onSaveCode,
                 onVerify = onVerify,
                 onSaveAttachment = onSaveAttachment,
-                onOpenArtifact = onOpenArtifact
+                onOpenArtifact = onOpenArtifact,
+                onRegenerate = onRegenerate
             )
         }
         item { Spacer(Modifier.size(8.dp)) }
