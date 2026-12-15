@@ -190,10 +190,17 @@ index a70515e..c232c98 100644
      /**
       * The app said something back: an error banner, or its own refusal of the repository.
 diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
-index 31bc035..61937b4 100644
+index 31bc035..2a5480d 100644
 --- a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
-@@ -17,16 +17,35 @@ class AddOnsSharedReviewTest : AppUiTest() {
+@@ -1,5 +1,6 @@
+ package dev.musaed.app
+
++import androidx.compose.ui.semantics.getOrNull
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+@@ -17,16 +18,35 @@ class AddOnsSharedReviewTest : AppUiTest() {
          if (token.isNotBlank()) Graph.settings.setGithubToken(token)
      }
 
@@ -231,7 +238,7 @@ index 31bc035..61937b4 100644
          assertTrue("The component review was not visible", scrollToExactText("الفحص قبل التثبيت"))
          assertEquals("Do not create a legacy add-on", legacyBefore, Graph.addOns.addOns.value.size)
          assertEquals("Do not install before confirmation", componentsBefore, Graph.extensions.records.value.size)
-@@ -37,14 +56,25 @@ class AddOnsSharedReviewTest : AppUiTest() {
+@@ -37,14 +57,34 @@ class AddOnsSharedReviewTest : AppUiTest() {
          val legacyBefore = Graph.addOns.addOns.value.size
          val componentsBefore = Graph.extensions.records.value.size
          preview("https://github.com/anthropics/knowledge-work-plugins.git")
@@ -256,10 +263,19 @@ index 31bc035..61937b4 100644
 -        tap(if (hasText("التمويل")) "التمويل" else if (hasText("Finance")) "Finance" else "finance")
 +        // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
 +        // looking for "Finance" here waited on a word this screen never shows.
-+        val tapped = listOf("التمويل", "Finance", "finance").firstOrNull { name ->
-+            runCatching { jumpToAndTap(name, 200, exact = true); true }.getOrDefault(false)
++        // Any text of the row that is the plugin's name, whatever its case or spacing: the catalog
++        // prints the marketplace's own display name, which this test never saw.
++        val isFinance = { t: String ->
++            val name = t.trim()
++            name.equals("finance", ignoreCase = true) || name == "التمويل"
 +        }
-+        assertTrue("Finance is missing from the catalog; the end of the list shows: ${screenText().take(700)}", tapped != null)
++        val rowMatcher = androidx.compose.ui.test.SemanticsMatcher("the finance row") { node ->
++            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
++                ?.any { isFinance(it.text) } == true
++        }
++        val seen = linkedSetOf<String>()
++        val tapped = jumpToAndTapMatching(rowMatcher, { it.contains("inanc", true) || it.contains("تمويل") }, seen)
++        assertTrue("Finance is missing from the catalog; lines with finance in them: $seen", tapped)
          verifyReviewWithoutInstall(legacyBefore, componentsBefore)
      }
 
@@ -505,7 +521,7 @@ index 679877c..608bf92 100644
          try {
              // The card asks which app first, and the sheet lists the apps this phone really has.
 diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-index 6d819ea..9ce95c1 100644
+index 6d819ea..66446b4 100644
 --- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 @@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
@@ -528,7 +544,7 @@ index 6d819ea..9ce95c1 100644
      }
 
      protected fun skipOnboarding() {
-@@ -212,6 +218,37 @@ abstract class AppUiTest {
+@@ -212,6 +218,73 @@ abstract class AppUiTest {
          return reached && hasText(text)
      }
 
@@ -563,10 +579,46 @@ index 6d819ea..9ce95c1 100644
 +        settle()
 +    }
 +
++    /**
++     * Jumps a long list until a node accepted by [matcher] is on screen, taps it, and returns
++     * what it passed on the way (every on-screen line that [trace] accepts), so a miss can say what
++     * the list really held instead of guessing at the name.
++     */
++    protected fun jumpToAndTapMatching(
++        matcher: androidx.compose.ui.test.SemanticsMatcher,
++        trace: (String) -> Boolean,
++        seen: MutableSet<String>,
++        maxJumps: Int = 200
++    ): Boolean {
++        fun shown(): Boolean = runCatching {
++            compose.onAllNodes(matcher).onFirst().isDisplayed()
++        }.getOrDefault(false)
++        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
++        var index = 0
++        while (index < scrollables && !shown()) {
++            var jumps = 0
++            while (jumps < maxJumps && !shown()) {
++                runCatching {
++                    compose.onAllNodes(hasScrollAction())[index].performSemanticsAction(
++                        SemanticsActions.ScrollBy
++                    ) { it(0f, 400f) }
++                }
++                if (manualClock) compose.mainClock.advanceTimeBy(150)
++                screenText().split(" | ").filter(trace).forEach { seen.add(it.take(80)) }
++                jumps++
++            }
++            index++
++        }
++        if (!shown()) return false
++        compose.onAllNodes(matcher).onFirst().performClick()
++        settle()
++        return true
++    }
++
      /** True when a node's whole text equals this, not merely contains it. */
      protected fun hasExactText(text: String): Boolean =
          compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
-@@ -320,11 +357,18 @@ abstract class AppUiTest {
+@@ -320,11 +393,18 @@ abstract class AppUiTest {
          val staged = File(app.filesDir, "artifacts/$name")
          staged.parentFile?.mkdirs()
          staged.writeBytes(bytes)
@@ -587,7 +639,7 @@ index 6d819ea..9ce95c1 100644
      }
 
      /**
-@@ -566,19 +610,34 @@ abstract class AppUiTest {
+@@ -566,19 +646,34 @@ abstract class AppUiTest {
       * the end runs with the clock back on.
       */
      protected fun openSettings() {
