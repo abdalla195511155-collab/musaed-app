@@ -49,6 +49,13 @@ class KeySheetShotsTest : AppUiTest() {
     }
 
     @Test
+    fun theSearchProviderSectionIsOnTheSettingsScreen() {
+        waitForText("المفاتيح والموديل")
+        compose.onNodeWithText("البحث في الويب").performScrollTo()
+        capture("05-search-provider")
+    }
+
+    @Test
     fun theKeySheetShowsItsWholeValuesAndOffersTheModels() {
         waitForText("المفاتيح والموديل")
         tapDesc("تعديل")
