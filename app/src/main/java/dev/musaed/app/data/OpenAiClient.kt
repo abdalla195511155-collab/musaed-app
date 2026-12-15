@@ -136,6 +136,20 @@ class OpenAiClient {
 
                 when (key.provider) {
                     Provider.OPENAI -> {
+                        // An include_usage stream ends with a chunk that carries the count instead of
+                        // a delta: prompt and completion tokens as the provider measured them.
+                        runCatching { chunk["usage"]?.jsonObject }.getOrNull()?.let { usage ->
+                            val prompt = runCatching {
+                                usage["prompt_tokens"]?.jsonPrimitive?.content?.toIntOrNull()
+                            }.getOrNull()
+                            val completion = runCatching {
+                                usage["completion_tokens"]?.jsonPrimitive?.content?.toIntOrNull()
+                            }.getOrNull()
+                            if (prompt != null && completion != null) {
+                                emit(StreamEvent.Usage(prompt, completion))
+                            }
+                        }
+
                         val delta = runCatching {
                             chunk["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject
                         }.getOrNull()

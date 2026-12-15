@@ -365,6 +365,13 @@ sealed interface StreamEvent {
      * Anthropic. It is not part of the answer and is never appended to [Delta] text.
      */
     data class Reasoning(val text: String) : StreamEvent
+    /**
+     * The provider's own count of what the request and the reply cost, when the stream carries it.
+     *
+     * The app asks for it (`stream_options.include_usage`) because a count worked out from the
+     * characters that arrived is an estimate, and the bill is not an estimate.
+     */
+    data class Usage(val promptTokens: Int, val completionTokens: Int) : StreamEvent
     /** The key in use failed and the app is moving to another one. */
     data class Switching(val from: String, val to: String, val reason: String) : StreamEvent
     data class Done(val servedBy: String) : StreamEvent

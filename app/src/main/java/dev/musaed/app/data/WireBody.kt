@@ -98,6 +98,9 @@ object WireBody {
     ): JsonObject = buildJsonObject {
         put("model", model)
         put("stream", true)
+        // The provider's own usage figure, in the last chunk of the stream. Without it the app can
+        // only estimate from the characters it saw, and an estimate is not what the user paid.
+        putJsonObject("stream_options") { put("include_usage", true) }
         put("temperature", 0.7)
         put("max_tokens", maxTokens)
         if (reasoning.thinking != null) {

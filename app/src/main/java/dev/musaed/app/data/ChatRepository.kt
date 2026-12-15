@@ -639,6 +639,7 @@ class ChatRepository(
                         Timings.mark("turn:request", key.label)
                         var firstTokenSeen = false
                         var thinkingFrom = 0L
+                        var realUsage: StreamEvent.Usage? = null
                         client.stream(
                             key,
                             systemPrompt,
@@ -665,6 +666,7 @@ class ChatRepository(
                                     streamedThinking.add(event.text)?.let { appendToThinking(it) }
                                 }
 
+                                is StreamEvent.Usage -> realUsage = event
                                 is StreamEvent.ToolUse -> toolUses += event
                                 is StreamEvent.Truncated -> truncated = event
                                 else -> Unit
@@ -707,8 +709,11 @@ class ChatRepository(
                                 updateMessage(assistantForRound) { it.copy(content = note) }
                             }
                             val promptChars = history.sumOf { it.content.length + it.toolCalls.sumOf { call -> call.argumentsJson.length } }
-                            val inTokens = (promptChars / 4.0).toInt()
-                            val outTokens = ((answer.length + thinking.length) / 4.0).toInt()
+                            // The provider's own count when the stream carried one, and only the
+                            // character estimate when it did not.
+                            val inTokens = realUsage?.promptTokens ?: (promptChars / 4.0).toInt()
+                            val outTokens = realUsage?.completionTokens
+                                ?: ((answer.length + thinking.length) / 4.0).toInt()
                             val cost = key.estimateCost(inTokens, outTokens)
                             val thoughtFor = if (thinkingFrom > 0L) {
                                 (System.currentTimeMillis() - thinkingFrom).coerceAtLeast(0L)
