@@ -190,7 +190,7 @@ index a70515e..c232c98 100644
      /**
       * The app said something back: an error banner, or its own refusal of the repository.
 diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
-index 31bc035..b0aee03 100644
+index 31bc035..cfbec7a 100644
 --- a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 @@ -17,16 +17,35 @@ class AddOnsSharedReviewTest : AppUiTest() {
@@ -231,11 +231,13 @@ index 31bc035..b0aee03 100644
          assertTrue("The component review was not visible", scrollToExactText("الفحص قبل التثبيت"))
          assertEquals("Do not create a legacy add-on", legacyBefore, Graph.addOns.addOns.value.size)
          assertEquals("Do not install before confirmation", componentsBefore, Graph.extensions.records.value.size)
-@@ -37,7 +56,19 @@ class AddOnsSharedReviewTest : AppUiTest() {
+@@ -37,14 +56,25 @@ class AddOnsSharedReviewTest : AppUiTest() {
          val legacyBefore = Graph.addOns.addOns.value.size
          val componentsBefore = Graph.extensions.records.value.size
          preview("https://github.com/anthropics/knowledge-work-plugins.git")
 -        awaitTrue(90_000) { hasText("البلجنات اللي في الريبو") }
+-        // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
+-        // looking for "Finance" here waited on a word this screen never shows.
 +        // The whole repository, which is the point of this test: the catalog comes back with every
 +        // component in it, and one of them is the finance plugin. Ninety seconds is a scan that is
 +        // still working; beyond that it is stuck, and the ceiling should say so rather than the
@@ -244,14 +246,23 @@ index 31bc035..b0aee03 100644
 +        val catalogFailure = runCatching {
 +            awaitTrue(180_000) { hasText("البلجنات اللي في الريبو") }
 +        }.exceptionOrNull()
-+        assertTrue(
+         assertTrue(
+-            "Finance is missing from the catalog",
+-            scrollToText("التمويل") || scrollToText("Finance") || scrollToText("finance")
 +            "the catalog of the whole repository was not listed within 180s " +
 +                "(${since(catalogFrom)}s): ${catalogFailure?.message}",
 +            catalogFailure == null
-+        )
-         // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
-         // looking for "Finance" here waited on a word this screen never shows.
-         assertTrue(
+         )
+-        tap(if (hasText("التمويل")) "التمويل" else if (hasText("Finance")) "Finance" else "finance")
++        // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
++        // looking for "Finance" here waited on a word this screen never shows.
++        val tapped = listOf("التمويل", "Finance", "finance").firstOrNull { name ->
++            runCatching { jumpToAndTap(name, 40); true }.getOrDefault(false)
++        }
++        assertTrue("Finance is missing from the catalog", tapped != null)
+         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
+     }
+
 diff --git a/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt b/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
 index 2adbe4c..0115936 100644
 --- a/app/src/androidTest/java/dev/musaed/app/ApprovalCardTest.kt
@@ -389,7 +400,7 @@ index 44648e8..0395c89 100644
          const val PROMPT = "طابق كشف البنك مع دفتر الأستاذ المرفق"
          const val FILE_NAME = "reconciliation-gl.xlsx"
 diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
-index 679877c..956c892 100644
+index 679877c..608bf92 100644
 --- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
 @@ -3,6 +3,8 @@ package dev.musaed.app
@@ -471,11 +482,41 @@ index 679877c..956c892 100644
          }
          assertFalse("The response showed pipe markup rather than cells", hasText("| البيان |"))
          assertNoWireOrRawToolText()
+@@ -288,7 +313,20 @@ class FinanceChatFlowTest : AppUiTest() {
+         waitForText("التسوية خلصت", 20_000)
+         assertTrue("File card was lost on reopening the conversation", scrollToExactText(file.name))
+         capture("04-file-card-after-reopen")
+-        tapExact("فتح باستخدام")
++        // The sheet is a window of its own and composes from its enter animation: with the clock
++        // frozen the first tap's frames never ran and the screenshot showed the card with no sheet.
++        // The clock is advanced until the sheet's own last row is on the device, and the tap is
++        // made again once if it still is not.
++        val sheetRow = By.text("فتح باستخدام تطبيق آخر")
++        for (attempt in 1..2) {
++            tapExact("فتح باستخدام")
++            repeat(10) {
++                compose.mainClock.advanceTimeBy(300)
++                if (device.hasObject(sheetRow)) return@repeat
++                Thread.sleep(300)
++            }
++            if (device.hasObject(sheetRow)) break
++        }
+         val receiverPackage = "dev.musaed.app.test"
+         try {
+             // The card asks which app first, and the sheet lists the apps this phone really has.
 diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-index 6d819ea..45ae459 100644
+index 6d819ea..424823e 100644
 --- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-@@ -166,6 +166,11 @@ abstract class AppUiTest {
+@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
+ import androidx.compose.ui.test.hasScrollAction
+ import androidx.compose.ui.test.hasSetTextAction
+ import androidx.compose.ui.test.isDialog
++import androidx.compose.ui.test.isDisplayed
+ import androidx.compose.ui.test.isRoot
+ import androidx.compose.ui.test.onLast
+ import androidx.compose.ui.test.onRoot
+@@ -166,6 +167,11 @@ abstract class AppUiTest {
          Graph.chat.conversations.value.map { it.id }.forEach { Graph.chat.deleteChat(it) }
          Graph.skills.all().forEach { Graph.skills.setEnabled(it, true) }
          Graph.fileRecords.all().map { it.id }.forEach { Graph.fileRecords.delete(it) }
@@ -487,40 +528,42 @@ index 6d819ea..45ae459 100644
      }
 
      protected fun skipOnboarding() {
-@@ -198,18 +203,23 @@ abstract class AppUiTest {
-      */
-     protected fun scrollToText(text: String): Boolean {
-         if (hasText(text)) return true
--        var reached = false
-+        // ScrollBy is a synchronous jump and the clock is advanced by hand between jumps. The
-+        // old performScrollToNode animates and waits for idle, which with a frozen clock never
-+        // returns: the whole-repository catalog test sat in runOnMainSync until its ceiling.
-         val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
-         for (index in 0 until scrollables) {
--            if (reached) break
--            reached = runCatching {
--                compose.onAllNodes(hasScrollAction())[index]
--                    .performScrollToNode(hasText(text, substring = true))
--                true
--            }.getOrDefault(false)
-+            repeat(30) {
-+                if (hasText(text)) return true
+@@ -212,6 +218,34 @@ abstract class AppUiTest {
+         return reached && hasText(text)
+     }
+
++    /**
++     * Brings a node whose text contains this fully on screen and taps it, without any animated
++     * scroll. performScrollTo and performScrollToNode animate and wait for idle, and with the
++     * clock driven by hand that never returns: the catalog test sat in performScrollTo (the tap
++     * helper) until its ceiling. ScrollBy is a synchronous jump; the clock is advanced between
++     * jumps. Used where a long list is scrolled with a frozen clock.
++     */
++    protected fun jumpToAndTap(text: String, maxJumps: Int = 80) {
++        fun shown(): Boolean = runCatching {
++            compose.onAllNodesWithText(text, substring = true).onFirst().isDisplayed()
++        }.getOrDefault(false)
++        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
++        outer@ for (index in 0 until scrollables) {
++            repeat(maxJumps) {
++                if (shown()) break@outer
 +                runCatching {
 +                    compose.onAllNodes(hasScrollAction())[index].performSemanticsAction(
 +                        SemanticsActions.ScrollBy
-+                    ) { it(0f, 1_000f) }
++                    ) { it(0f, 400f) }
 +                }
 +                if (manualClock) compose.mainClock.advanceTimeBy(150)
 +            }
-+            if (hasText(text)) return true
-         }
--        compose.waitForIdle()
--        return reached && hasText(text)
-+        return hasText(text)
-     }
-
++        }
++        assertTrue("$text never came on screen by jumping the list", shown())
++        compose.onAllNodesWithText(text, substring = true).onFirst().performClick()
++        settle()
++    }
++
      /** True when a node's whole text equals this, not merely contains it. */
-@@ -320,11 +330,18 @@ abstract class AppUiTest {
+     protected fun hasExactText(text: String): Boolean =
+         compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
+@@ -320,11 +354,18 @@ abstract class AppUiTest {
          val staged = File(app.filesDir, "artifacts/$name")
          staged.parentFile?.mkdirs()
          staged.writeBytes(bytes)
@@ -541,7 +584,7 @@ index 6d819ea..45ae459 100644
      }
 
      /**
-@@ -566,19 +583,34 @@ abstract class AppUiTest {
+@@ -566,19 +607,34 @@ abstract class AppUiTest {
       * the end runs with the clock back on.
       */
      protected fun openSettings() {
