@@ -178,8 +178,40 @@ jobs:
       # Debug-signed on purpose: an unsigned APK cannot be installed, and this build exists to be
       # put on a phone. -Parm64Only keeps the emulator's ABI out, so it is the size a phone
       # actually downloads.
+      # The signing config the release workflow proves out: an explicit `pinned` config that both
+      # build types point at, appended to the module's build file at build time. AGP's own debug
+      # lookup generates a fresh throwaway key on every runner, which is why the first attempts
+      # signed with a different certificate each run.
+      - name: Pin the signing config to the restored keystore
+        run: |
+          set -euo pipefail
+          cat >> app/build.gradle.kts <<'KTS'
+
+          // Pinned preview signing: one keystore, stated explicitly, so the runner's debug default cannot take over.
+          android {
+              signingConfigs {
+                  create("pinned") {
+                      val store = File(System.getenv("PREVIEW_KEYSTORE") ?: (System.getProperty("user.home") + "/.android/debug.keystore"))
+                      require(store.exists()) { "the pinned keystore is not at $store" }
+                      storeFile = store
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+              buildTypes {
+                  getByName("debug") {
+                      signingConfig = signingConfigs.getByName("pinned")
+                  }
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("pinned")
+                  }
+              }
+          }
+          KTS
+
       - name: Build the arm64-only release APK
-        run: bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only -PdebugSign -PversionCode=30640 -PversionName=1.49.640 --no-daemon --stacktrace
+        run: PREVIEW_KEYSTORE="$HOME/.android/debug.keystore" bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only -PdebugSign -PversionCode=30640 -PversionName=1.49.640 --no-daemon --stacktrace
 
       - name: Measure it
         run: |
