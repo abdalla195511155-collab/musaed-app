@@ -472,7 +472,7 @@ index 679877c..956c892 100644
          assertFalse("The response showed pipe markup rather than cells", hasText("| البيان |"))
          assertNoWireOrRawToolText()
 diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-index 6d819ea..a273376 100644
+index 6d819ea..45ae459 100644
 --- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 @@ -166,6 +166,11 @@ abstract class AppUiTest {
@@ -487,7 +487,61 @@ index 6d819ea..a273376 100644
      }
 
      protected fun skipOnboarding() {
-@@ -566,19 +571,34 @@ abstract class AppUiTest {
+@@ -198,18 +203,23 @@ abstract class AppUiTest {
+      */
+     protected fun scrollToText(text: String): Boolean {
+         if (hasText(text)) return true
+-        var reached = false
++        // ScrollBy is a synchronous jump and the clock is advanced by hand between jumps. The
++        // old performScrollToNode animates and waits for idle, which with a frozen clock never
++        // returns: the whole-repository catalog test sat in runOnMainSync until its ceiling.
+         val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+         for (index in 0 until scrollables) {
+-            if (reached) break
+-            reached = runCatching {
+-                compose.onAllNodes(hasScrollAction())[index]
+-                    .performScrollToNode(hasText(text, substring = true))
+-                true
+-            }.getOrDefault(false)
++            repeat(30) {
++                if (hasText(text)) return true
++                runCatching {
++                    compose.onAllNodes(hasScrollAction())[index].performSemanticsAction(
++                        SemanticsActions.ScrollBy
++                    ) { it(0f, 1_000f) }
++                }
++                if (manualClock) compose.mainClock.advanceTimeBy(150)
++            }
++            if (hasText(text)) return true
+         }
+-        compose.waitForIdle()
+-        return reached && hasText(text)
++        return hasText(text)
+     }
+
+     /** True when a node's whole text equals this, not merely contains it. */
+@@ -320,11 +330,18 @@ abstract class AppUiTest {
+         val staged = File(app.filesDir, "artifacts/$name")
+         staged.parentFile?.mkdirs()
+         staged.writeBytes(bytes)
+-        TestEntryPoint.seedAttachments(listOf(staged.absolutePath))
+-        awaitTrue(timeoutMs) {
++        val attached = {
+             hasText(name) && compose.onAllNodesWithContentDescription("شيل المرفق", substring = true)
+                 .fetchSemanticsNodes().size >= expected
+         }
++        TestEntryPoint.seedAttachments(listOf(staged.absolutePath))
++        // A seed handed over while the composer was not the screen in front can go unnoticed on a
++        // busy runner (the failing run had the drawer over it). Hand it over once more before
++        // calling it lost.
++        val first = runCatching { awaitTrue(timeoutMs / 3) { attached() } }.isSuccess
++        if (first) return
++        TestEntryPoint.seedAttachments(listOf(staged.absolutePath))
++        awaitTrue(timeoutMs - timeoutMs / 3) { attached() }
+     }
+
+     /**
+@@ -566,19 +583,34 @@ abstract class AppUiTest {
       * the end runs with the clock back on.
       */
      protected fun openSettings() {
