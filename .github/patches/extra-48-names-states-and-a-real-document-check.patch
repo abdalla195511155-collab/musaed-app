@@ -505,7 +505,7 @@ index 679877c..608bf92 100644
          try {
              // The card asks which app first, and the sheet lists the apps this phone really has.
 diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-index 6d819ea..424823e 100644
+index 6d819ea..717af94 100644
 --- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 @@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
@@ -528,7 +528,7 @@ index 6d819ea..424823e 100644
      }
 
      protected fun skipOnboarding() {
-@@ -212,6 +218,34 @@ abstract class AppUiTest {
+@@ -212,6 +218,37 @@ abstract class AppUiTest {
          return reached && hasText(text)
      }
 
@@ -544,16 +544,19 @@ index 6d819ea..424823e 100644
 +            compose.onAllNodesWithText(text, substring = true).onFirst().isDisplayed()
 +        }.getOrDefault(false)
 +        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
-+        outer@ for (index in 0 until scrollables) {
-+            repeat(maxJumps) {
-+                if (shown()) break@outer
++        var index = 0
++        while (index < scrollables && !shown()) {
++            var jumps = 0
++            while (jumps < maxJumps && !shown()) {
 +                runCatching {
 +                    compose.onAllNodes(hasScrollAction())[index].performSemanticsAction(
 +                        SemanticsActions.ScrollBy
 +                    ) { it(0f, 400f) }
 +                }
 +                if (manualClock) compose.mainClock.advanceTimeBy(150)
++                jumps++
 +            }
++            index++
 +        }
 +        assertTrue("$text never came on screen by jumping the list", shown())
 +        compose.onAllNodesWithText(text, substring = true).onFirst().performClick()
@@ -563,7 +566,7 @@ index 6d819ea..424823e 100644
      /** True when a node's whole text equals this, not merely contains it. */
      protected fun hasExactText(text: String): Boolean =
          compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
-@@ -320,11 +354,18 @@ abstract class AppUiTest {
+@@ -320,11 +357,18 @@ abstract class AppUiTest {
          val staged = File(app.filesDir, "artifacts/$name")
          staged.parentFile?.mkdirs()
          staged.writeBytes(bytes)
@@ -584,7 +587,7 @@ index 6d819ea..424823e 100644
      }
 
      /**
-@@ -566,19 +607,34 @@ abstract class AppUiTest {
+@@ -566,19 +610,34 @@ abstract class AppUiTest {
       * the end runs with the clock back on.
       */
      protected fun openSettings() {
