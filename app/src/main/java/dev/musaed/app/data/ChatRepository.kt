@@ -193,6 +193,25 @@ class ChatRepository(
         persist()
     }
 
+    /**
+     * Runs the last question again.
+     *
+     * The answer and everything the turn added after it are dropped first, so the transcript holds
+     * one answer to that question rather than two, and the request goes out with the same history
+     * the first attempt had. The user's own message is not duplicated: it is already there.
+     */
+    suspend fun regenerate() {
+        if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
+        val messages = _messages.value
+        val lastAssistant = messages.indexOfLast { it.role == ChatMessage.Role.ASSISTANT }
+        if (lastAssistant < 0) return
+        val lastUser = messages.take(lastAssistant).indexOfLast { it.role == ChatMessage.Role.USER }
+        if (lastUser < 0) return
+        val question = messages[lastUser]
+        setMessages(messages.take(lastUser))
+        send(question.content, question.attachments, appendUser = false)
+    }
+
     fun newChat(projectId: String? = null) {
         stop()
         val current = _conversations.value.firstOrNull { it.id == _currentId.value }
@@ -441,7 +460,12 @@ class ChatRepository(
         settle("وقفت الدور")
     }
 
-    suspend fun send(text: String, attachments: List<Attachment> = emptyList()) {
+    suspend fun send(
+        text: String,
+        attachments: List<Attachment> = emptyList(),
+        /** False when the turn is being run again for a message that is already in the transcript. */
+        appendUser: Boolean = true
+    ) {
         val raw = text.trim()
         if (raw.isEmpty() && attachments.isEmpty()) return
         if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
@@ -477,7 +501,7 @@ class ChatRepository(
         )
         val assistantId = java.util.UUID.randomUUID().toString()
         setMessages(
-            _messages.value + userMessage + ChatMessage(
+            (if (appendUser) _messages.value + userMessage else _messages.value) + ChatMessage(
                 id = assistantId,
                 role = ChatMessage.Role.ASSISTANT,
                 content = "",

@@ -219,6 +219,7 @@ fun ChatHomeScreen(
                     onSaveCode = { language, code -> viewModel.saveArtifact(language, code) },
                     onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
                     onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
+                    onRegenerate = viewModel::regenerate,
                     onOpenArtifact = { artifact ->
                         val file = viewModel.fileFor(artifact)
                         if (file == null) {
@@ -468,6 +469,7 @@ private fun Conversation(
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
     onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
+    onRegenerate: () -> Unit,
     onAllowOnce: () -> Unit,
     onAlways: () -> Unit,
     onDeny: () -> Unit,
@@ -509,7 +511,8 @@ private fun MessageRow(
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
-    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit
+    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
+    onRegenerate: () -> Unit
 ) {
     when (message.role) {
         ChatMessage.Role.SYSTEM -> Text(
@@ -724,8 +727,17 @@ private fun MessageRow(
             // missing from the message itself: only code blocks inside it could be copied.
             if (!message.streaming && message.content.isNotBlank()) {
                 val clipboard = LocalClipboardManager.current
-                TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
-                    Text("نسخ", style = MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
+                        Text("نسخ", style = MaterialTheme.typography.labelSmall)
+                    }
+                    // The answer is not always the one worth keeping: running the same question
+                    // again replaces it rather than stacking a second answer under the first.
+                    if (message.id == messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id) {
+                        TextButton(onClick = onRegenerate) {
+                            Text("إعادة توليد", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
             if (message.verificationOf == null && !message.streaming && message.error == null &&

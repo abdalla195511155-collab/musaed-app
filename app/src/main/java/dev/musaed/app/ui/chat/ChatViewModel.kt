@@ -157,6 +157,11 @@ class ChatViewModel(
 
     fun stop() = chat.stop()
 
+    /** Runs the last question again, replacing the answer it got. */
+    fun regenerate() {
+        viewModelScope.launch { chat.regenerate() }
+    }
+
     fun verifyWithAnotherKey(messageId: String) {
         viewModelScope.launch { chat.verifyWithAnotherKey(messageId) }
     }
