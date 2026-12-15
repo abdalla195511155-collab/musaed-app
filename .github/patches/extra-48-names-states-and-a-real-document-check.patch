@@ -190,7 +190,7 @@ index a70515e..c232c98 100644
      /**
       * The app said something back: an error banner, or its own refusal of the repository.
 diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
-index 31bc035..b79fa0f 100644
+index 31bc035..61937b4 100644
 --- a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 @@ -17,16 +17,35 @@ class AddOnsSharedReviewTest : AppUiTest() {
@@ -257,9 +257,9 @@ index 31bc035..b79fa0f 100644
 +        // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
 +        // looking for "Finance" here waited on a word this screen never shows.
 +        val tapped = listOf("التمويل", "Finance", "finance").firstOrNull { name ->
-+            runCatching { jumpToAndTap(name, 40, exact = true); true }.getOrDefault(false)
++            runCatching { jumpToAndTap(name, 200, exact = true); true }.getOrDefault(false)
 +        }
-+        assertTrue("Finance is missing from the catalog", tapped != null)
++        assertTrue("Finance is missing from the catalog; the end of the list shows: ${screenText().take(700)}", tapped != null)
          verifyReviewWithoutInstall(legacyBefore, componentsBefore)
      }
 
