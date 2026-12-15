@@ -54,6 +54,15 @@ class TranscriptWriter(
     private val scheduled = AtomicBoolean(false)
     private val lock = Any()
 
+    /**
+     * The order the caller last handed the list in.
+     *
+     * The snapshot has to open on the list the app was showing. Sorting it by `updatedAt` puts
+     * conversations written in the same millisecond in an order nobody chose, and the screen and
+     * the file would disagree from one launch to the next.
+     */
+    private var order: List<String> = emptyList()
+
     /** What was last seen, so a save that changes nothing writes nothing. */
     private val lastSeen = HashMap<String, Long>()
 
@@ -69,6 +78,7 @@ class TranscriptWriter(
     fun save(conversations: List<Conversation>) {
         val changed = synchronized(lock) {
             var any = false
+            order = conversations.map { it.id }
             conversations.forEach { conversation ->
                 latest[conversation.id] = conversation
                 // A streaming message changes its conversation on every frame and its updatedAt
@@ -135,7 +145,11 @@ class TranscriptWriter(
 
     /** Rewrites the snapshot and empties the journal: the journal is a delta, not the record. */
     private fun compact() {
-        val snapshot = synchronized(lock) { latest.values.sortedByDescending { it.updatedAt } }
+        val snapshot = synchronized(lock) {
+            val listed = order.mapNotNull { latest[it] }
+            // A conversation the last list did not mention still has a place, after the ones it did.
+            listed + latest.values.filterNot { it.id in order }
+        }
         if (snapshot.isEmpty()) return
         val text = runCatching { json.encodeToString(serializer, snapshot) }.getOrNull()
         if (text == null || !JsonFile.writeAtomic(storeFile, text)) {
