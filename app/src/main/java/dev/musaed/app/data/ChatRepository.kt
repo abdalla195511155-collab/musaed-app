@@ -582,6 +582,8 @@ class ChatRepository(
                         // Searching is a tool of the app's own, keyless by default, so the model can
                         // check something current instead of answering from memory.
                         add(WebSearch.declaration)
+                        // A skill's own script can be run, not only read.
+                        add(SkillScripts.declaration)
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
@@ -1217,6 +1219,13 @@ class ChatRepository(
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
+            if (call.tool == SkillScripts.TOOL) {
+                return SkillScripts.run(
+                    root = File(appContext.filesDir, "skills"),
+                    argumentsJson = call.arguments.toString(),
+                    runner = codeRunner
+                )
+            }
             if (call.tool == WebSearch.TOOL) {
                 val query = runCatching {
                     (call.arguments as? kotlinx.serialization.json.JsonObject)

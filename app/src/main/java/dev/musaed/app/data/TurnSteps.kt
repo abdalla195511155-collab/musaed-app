@@ -201,6 +201,7 @@ object TurnSteps {
             tool == PlanSteps.TOOL -> "ترتيب خطوات الدور"
             tool == ArtifactWriter.TOOL -> "كتابة الملف" + suffix(nameIn(argumentsJson))
             tool == SkillFiles.TOOL -> "قراءة ملف المهارة" + suffix(pathIn(argumentsJson))
+            tool == SkillScripts.TOOL -> "تشغيل سكربت المهارة" + suffix(pathIn(argumentsJson))
             tool == "reconcile_files" -> "مطابقة الكشف مع دفتر الأستاذ" + suffix(pairIn(argumentsJson))
             tool == dev.musaed.app.data.python.PythonTool.TOOL -> "تشغيل كود بايثون" + suffix(codeLines(argumentsJson))
             server.isBlank() -> tool
