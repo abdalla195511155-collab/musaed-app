@@ -53,6 +53,8 @@ class KeySheetShotsTest : AppUiTest() {
         waitForText("المفاتيح والموديل")
         compose.onNodeWithText("البحث في الويب").performScrollTo()
         capture("05-search-provider")
+        compose.onNodeWithText("الأداء").performScrollTo()
+        capture("06-performance")
     }
 
     @Test
