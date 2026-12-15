@@ -250,6 +250,8 @@ class AddOnDetailScreensTest {
                         value = "/reconciliation طابق كشف البنك مع دفتر الأستاذ",
                         busy = false,
                         modelLabel = "gpt-4o-mini",
+                    effortLabel = "تفكير: افتراضي",
+                    onEffort = {},
                         pending = listOf(attachment),
                         readingFiles = false,
                         selectedSkill = SelectedSkill("s6", "reconciliation", "Finance"),
