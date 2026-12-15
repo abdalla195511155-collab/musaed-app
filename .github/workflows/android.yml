@@ -149,6 +149,24 @@ jobs:
         with:
           cache-read-only: false
 
+      # The phone already runs a build signed with the pinned preview key, so an APK signed with
+      # the runner's throwaway debug key would refuse to install over it. The same keystore the
+      # release workflow restores is restored here, and the fingerprint is printed so the run says
+      # which key it actually signed with.
+      - name: Restore the pinned preview keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.PREVIEW_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::error::PREVIEW_DEBUG_KEYSTORE_B64 is not set"
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf "%s" "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA256:" || echo "(no fingerprint)"
+
       # Debug-signed on purpose: an unsigned APK cannot be installed, and this build exists to be
       # put on a phone. -Parm64Only keeps the emulator's ABI out, so it is the size a phone
       # actually downloads.
