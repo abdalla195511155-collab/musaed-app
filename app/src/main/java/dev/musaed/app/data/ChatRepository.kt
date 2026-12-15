@@ -247,6 +247,19 @@ class ChatRepository(
      * It is stored on the conversation, so switching chats switches skills with it, and it
      * survives a restart. The composer shows it and can clear it; nothing else may change it.
      */
+    /**
+     * How hard the model should think on the turns that follow.
+     *
+     * It is stored on the active key, where the request already reads it, so the choice applies to
+     * every chat using that key and survives a restart. "default" clears it and lets the provider
+     * decide, which is what an unconfigured key does.
+     */
+    fun setReasoningEffort(effort: String) {
+        val state = settings.settings.value
+        val active = state.keys.firstOrNull { it.id == state.activeKeyId } ?: return
+        settings.upsertKey(active.copy(reasoningEffort = effort))
+    }
+
     fun selectSkill(skill: SelectedSkill?) {
         val id = _currentId.value
         _conversations.value = ConversationSkill.with(_conversations.value, id, skill)

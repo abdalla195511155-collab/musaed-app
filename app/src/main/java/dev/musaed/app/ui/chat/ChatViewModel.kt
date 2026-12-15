@@ -157,6 +157,9 @@ class ChatViewModel(
 
     fun stop() = chat.stop()
 
+    /** How hard the model thinks: "", "low", "medium" or "high". */
+    fun setReasoningEffort(effort: String) = chat.setReasoningEffort(effort)
+
     /** Runs the last question again, replacing the answer it got. */
     fun regenerate() {
         viewModelScope.launch { chat.regenerate() }

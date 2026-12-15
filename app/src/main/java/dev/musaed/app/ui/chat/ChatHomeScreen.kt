@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -133,6 +134,7 @@ fun ChatHomeScreen(
     val activeKey = keys.firstOrNull { it.id == settings.activeKeyId } ?: keys.firstOrNull()
 
     var showModels by remember { mutableStateOf(false) }
+    var showEffort by remember { mutableStateOf(false) }
     var showProjects by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
@@ -255,6 +257,45 @@ fun ChatHomeScreen(
                 )
             }
 
+            if (showEffort) {
+                // Three levels and a default. The choice is stored on the active key, so it holds
+                // for every chat that key answers and survives a restart.
+                AlertDialog(
+                    onDismissRequest = { showEffort = false },
+                    title = { Text("قوة التفكير") },
+                    text = {
+                        Column {
+                            listOf(
+                                "" to "افتراضي المزوّد",
+                                "low" to "منخفض",
+                                "medium" to "متوسط",
+                                "high" to "عالي"
+                            ).forEach { (level, name) ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.setReasoningEffort(level)
+                                            showEffort = false
+                                        }
+                                        .padding(vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        if (activeKey?.reasoningEffort.orEmpty() == level) "✓" else " ",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.width(18.dp)
+                                    )
+                                    Text(name, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showEffort = false }) { Text("إغلاق") } }
+                )
+            }
+
             dev.musaed.app.ui.DamagedDataBanner(
                 report = conversationsDamage,
                 onDismiss = viewModel::dismissConversationsDamage
@@ -266,6 +307,13 @@ fun ChatHomeScreen(
                 value = input,
                 busy = status is ChatStatus.Thinking || status is ChatStatus.RunningTool,
                 modelLabel = activeKey?.let { "${it.model}" } ?: "مفيش موديل",
+                effortLabel = "تفكير: " + when (activeKey?.reasoningEffort.orEmpty()) {
+                    "low" -> "منخفض"
+                    "medium" -> "متوسط"
+                    "high" -> "عالي"
+                    else -> "افتراضي"
+                },
+                onEffort = { showEffort = true },
                 onValueChange = { value ->
                     viewModel.onInputChange(value)
                     if (value == "/" || value.endsWith(" /")) showSkills = true
@@ -903,6 +951,7 @@ internal fun Composer(
     value: String,
     busy: Boolean,
     modelLabel: String,
+    effortLabel: String,
     pending: List<Attachment>,
     readingFiles: Boolean,
     selectedSkill: SelectedSkill?,
@@ -919,6 +968,7 @@ internal fun Composer(
     onVoice: () -> Unit,
     onSkills: () -> Unit,
     onModels: () -> Unit,
+    onEffort: () -> Unit,
     onProjects: () -> Unit,
     onAddMenu: () -> Unit
 ) {
@@ -954,6 +1004,10 @@ internal fun Composer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Chip(text = modelLabel, onClick = onModels)
+                Spacer(Modifier.width(6.dp))
+                // How hard the model thinks, where the turn is written rather than three screens
+                // away: the level is stored on the active key and applies to the turns that follow.
+                Chip(text = effortLabel, onClick = onEffort)
                 Spacer(Modifier.width(6.dp))
                 Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
             }
