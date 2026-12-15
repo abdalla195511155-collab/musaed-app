@@ -57,8 +57,13 @@ class TranscriptWriter(
     /** What was last seen, so a save that changes nothing writes nothing. */
     private val lastSeen = HashMap<String, Long>()
 
-    /** The newest state of every conversation the writer has been shown. */
-    private val latest = HashMap<String, Conversation>()
+    /**
+     * The newest state of every conversation the writer has been shown.
+     *
+     * Insertion-ordered: conversations written in the same millisecond tie on `updatedAt`, and a
+     * hash map would then hand them back in a different order on every run.
+     */
+    private val latest = LinkedHashMap<String, Conversation>()
 
     /** Takes the snapshot now, and hands the encode and the write to the writer thread. */
     fun save(conversations: List<Conversation>) {
@@ -114,6 +119,13 @@ class TranscriptWriter(
             journalFile.appendText(text)
         }.isSuccess
         if (!ok) {
+            failed()
+            return
+        }
+        // The journal went in, but the file it is a delta over is not a file any more: the
+        // snapshot can never be written, so the transcript is living on borrowed time and the
+        // user is told now rather than after the app closes.
+        if (storeFile.exists() && !storeFile.isFile) {
             failed()
             return
         }

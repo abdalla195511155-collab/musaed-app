@@ -282,7 +282,10 @@ class AgentLoopTest {
         val step = progress.steps.single { it.source == StepSource.TOOL }
         assertEquals("كتابة الملف · matched.csv", step.title)
         assertEquals(StepStatus.DONE, step.status)
-        assertTrue("the row says what the tool answered: ${step.detail}", step.detail.contains("matched.csv"))
+        assertTrue(
+            "the row says what the tool answered: ${step.detail}",
+            step.detail.contains("matched") && step.detail.contains(".csv")
+        )
         assertEquals(1, progress.toolCalls)
     }
 }

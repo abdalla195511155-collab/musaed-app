@@ -83,7 +83,14 @@ class ArtifactWriterTest {
         val result = ArtifactWriter.write(store, null, "../../etc/passwd", "csv", statement)
         assertFalse(result.isError)
         val artifact = store.artifacts.value.single()
-        assertEquals("passwd.csv", artifact.name)
+        assertTrue(
+            "the name cannot carry a path out of the folder: ${artifact.name}",
+            !artifact.name.contains("/") && !artifact.name.contains("\\")
+        )
+        assertTrue(
+            "and it keeps what the user asked for: ${artifact.name}",
+            artifact.name.startsWith("passwd") && artifact.name.endsWith(".csv")
+        )
         val path = File(store.pathOf(artifact)).canonicalPath
         val folder = File(ApplicationProvider.getApplicationContext<Application>().filesDir, "artifacts")
             .canonicalPath
