@@ -70,6 +70,8 @@ class ChatRepository(
     private val artifacts: ArtifactStore = ArtifactStore(context),
     /** The files the user brought in, which is where reconcile_files reads its two sides from. */
     private val fileRecords: FileRecordStore = FileRecordStore(context),
+    /** What the app keeps between turns and between chats, and the tools that write to it. */
+    private val memory: MemoryStore = MemoryStore(context),
     /** How many times the model may be asked in one turn before it is asked to wrap up. */
     private val maxToolRounds: Int = MAX_TOOL_ROUNDS,
     /** How long a turn may run before it is asked to wrap up. Not a kill switch: see [send]. */
@@ -584,6 +586,8 @@ class ChatRepository(
                         add(WebSearch.declaration)
                         // A skill's own script can be run, not only read.
                         add(SkillScripts.declaration)
+                        // What the user told the app to keep, so it can be written from the chat.
+                        MemoryTools.declarations.forEach { add(it) }
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
@@ -1219,6 +1223,28 @@ class ChatRepository(
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
+            if (call.tool == MemoryTools.REMEMBER) {
+                val text = runCatching {
+                    call.arguments["text"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull().orEmpty()
+                val scope = runCatching {
+                    call.arguments["scope"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: _currentId.value ?: MemoryStore.EVERYWHERE
+                val note = memory.remember(text, scope = scope, source = "model")
+                    ?: return McpToolResult("مفيش حاجة تتخزن: النص فاضي.", true)
+                return McpToolResult("محفوظ: ${note.text}", false)
+            }
+            if (call.tool == MemoryTools.FORGET) {
+                val key = runCatching {
+                    call.arguments["id"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull().orEmpty()
+                val gone = memory.forget(key)
+                return McpToolResult(
+                    if (gone) "اتشال من الذاكرة." else "مفيش سطر بالوصف ده في الذاكرة.",
+                    !gone
+                )
+            }
             if (call.tool == SkillScripts.TOOL) {
                 return SkillScripts.run(
                     root = File(appContext.filesDir, "skills"),
@@ -1358,6 +1384,11 @@ class ChatRepository(
                 parts += "## Project: ${project.name}\n${project.instructions}"
             }
         }
+
+        // What the user asked the app to keep, put back in front of the model before the request.
+        // A chat's own notes and the ones that follow him everywhere, and nothing else.
+        memory.promptBlock(_currentId.value ?: MemoryStore.EVERYWHERE)
+            .takeIf { it.isNotBlank() }?.let { parts += it }
 
         val catalog = buildList {
             skills.catalog().takeIf { it.isNotBlank() }?.let { add(it) }
