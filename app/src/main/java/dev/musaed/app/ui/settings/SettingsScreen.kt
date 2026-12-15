@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.ApiKey
+import dev.musaed.app.data.CatalogModel
+import dev.musaed.app.data.ModelCatalog
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.KeyHealth
 import dev.musaed.app.data.Provider
@@ -612,6 +615,19 @@ internal fun KeyEditorDialog(
     var priceIn by remember { mutableStateOf(if (initial.priceInPerMillion > 0) initial.priceInPerMillion.toString() else "") }
     var priceOut by remember { mutableStateOf(if (initial.priceOutPerMillion > 0) initial.priceOutPerMillion.toString() else "") }
     var thinking by remember { mutableStateOf(initial.thinking) }
+    // The model is picked from what the endpoint actually serves; typing one is the last row of
+    // that list, not the way in. `manual` is true only after the person chose that last row.
+    var manual by remember { mutableStateOf(false) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var models by remember { mutableStateOf(ModelCatalog.bundled(initial.provider, initial.baseUrl)) }
+    var search by remember { mutableStateOf("") }
+    LaunchedEffect(provider, baseUrl, apiKey) {
+        if (baseUrl.isBlank() || apiKey.isBlank()) return@LaunchedEffect
+        val live = ModelCatalog.live(
+            ApiKey(label = label, baseUrl = baseUrl, apiKey = apiKey, model = model, provider = provider)
+        )
+        if (live.isNotEmpty()) models = live
+    }
     var effort by remember { mutableStateOf(initial.reasoningEffort) }
     var maxOut by remember {
         mutableStateOf(if (initial.maxOutputTokens > 0) initial.maxOutputTokens.toString() else "")
@@ -684,7 +700,9 @@ internal fun KeyEditorDialog(
                     label = { Text("الرابط الأساسي") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    textStyle = dev.musaed.app.ui.ltrStyle(
+                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (dev.musaed.app.data.NetSafety.isPublicPlainHttp(baseUrl)) {
@@ -696,14 +714,52 @@ internal fun KeyEditorDialog(
                     Spacer(Modifier.height(8.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("الموديل") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (manual) {
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text("الموديل") },
+                        singleLine = true,
+                        // The value is an id, not a sentence: laid out LTR so its beginning is on
+                        // screen instead of being clipped by the sheet's right-to-left flow.
+                        textStyle = dev.musaed.app.ui.ltrStyle(
+                            MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                        ),
+                        trailingIcon = {
+                            TextButton(onClick = { manual = false }) { Text("القائمة") }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { pickerOpen = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "الموديل",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (model.isBlank()) "اختَر موديل" else model,
+                                    style = dev.musaed.app.ui.ltrStyle(
+                                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text("▾", style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = apiKey,
@@ -713,7 +769,9 @@ internal fun KeyEditorDialog(
                     visualTransformation = if (visible) VisualTransformation.None
                     else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    textStyle = dev.musaed.app.ui.ltrStyle(
+                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                    ),
                     trailingIcon = {
                         IconButton(onClick = { visible = !visible }) {
                             Icon(
@@ -786,7 +844,7 @@ internal fun KeyEditorDialog(
                         label = { Text("سعر المليون دخل") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = MaterialTheme.typography.bodyMedium,
+                        textStyle = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodyMedium),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -795,7 +853,7 @@ internal fun KeyEditorDialog(
                         label = { Text("سعر المليون خرج") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = MaterialTheme.typography.bodyMedium,
+                        textStyle = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodyMedium),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -830,6 +888,85 @@ internal fun KeyEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
+
+    if (pickerOpen) {
+        val shown = remember(models, search) {
+            if (search.isBlank()) models
+            else models.filter {
+                it.id.contains(search.trim(), ignoreCase = true) ||
+                    it.name.contains(search.trim(), ignoreCase = true)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pickerOpen = false },
+            title = { Text("اختَر الموديل") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        label = { Text("دوّر على موديل") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        shown.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        model = entry.id
+                                        manual = false
+                                        pickerOpen = false
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = if (entry.id == model) "✓" else " ",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.width(18.dp)
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                    Text(
+                                        text = entry.id,
+                                        style = dev.musaed.app.ui.ltrStyle(
+                                            MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        // Typing an id is the last row of the list, not the way in: a model that is
+                        // not served yet still has to be reachable, and this says so.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    manual = true
+                                    pickerOpen = false
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Text(
+                                "مش في القائمة؟ اكتبه",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickerOpen = false }) { Text("إغلاق") } }
+        )
+    }
 }
 
 private fun humanBytes(bytes: Long): String = when {
