@@ -1,7 +1,9 @@
 package dev.musaed.app
 
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
@@ -51,9 +53,11 @@ class KeySheetShotsTest : AppUiTest() {
     @Test
     fun theSearchProviderSectionIsOnTheSettingsScreen() {
         waitForText("المفاتيح والموديل")
-        compose.onNodeWithText("البحث في الويب").performScrollTo()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("البحث في الويب"))
+        compose.waitForIdle()
         capture("05-search-provider")
-        compose.onNodeWithText("الأداء").performScrollTo()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("الأداء"))
+        compose.waitForIdle()
         capture("06-performance")
     }
 
@@ -66,7 +70,11 @@ class KeySheetShotsTest : AppUiTest() {
         Graph.memory.remember("بيسلّم التقارير بصيغة PDF", source = "user")
         Graph.memory.remember("دفتر الأستاذ بتاع شركة النور", scope = "chat-demo")
         waitForText("المفاتيح والموديل")
-        compose.onNodeWithText("اللي التطبيق فاكره عنك").performScrollTo()
+        // The section lives below the fold in a lazy list: its rows do not exist until the list
+        // has scrolled to them, so performScrollTo on the text itself has nothing to hold. Scroll
+        // the list to the node instead, then let the frame settle before taking the picture.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("اللي التطبيق فاكره عنك"))
+        compose.waitForIdle()
         capture("07-memory")
     }
 
@@ -88,7 +96,8 @@ class KeySheetShotsTest : AppUiTest() {
 
         // The prices live below the fold; the earlier pictures could not show whether their values
         // are clipped, which is half of what the owner reported.
-        compose.onNodeWithText("سعر المليون دخل").performScrollTo()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("سعر المليون دخل"))
+        compose.waitForIdle()
         capture("04-prices")
     }
 }
