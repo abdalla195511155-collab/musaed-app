@@ -80,6 +80,8 @@ import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.ErrorText
 import dev.musaed.app.data.ToolApproval
+import dev.musaed.app.data.TurnProgress
+import dev.musaed.app.data.TurnStep
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
 import dev.musaed.app.data.composer.SelectedSkill
@@ -208,6 +210,7 @@ fun ChatHomeScreen(
             } else {
                 Conversation(
                     messages = messages,
+                    progress = progress,
                     artifacts = artifacts,
                     listState = listState,
                     approval = approval,
@@ -253,8 +256,6 @@ fun ChatHomeScreen(
                 report = conversationsDamage,
                 onDismiss = viewModel::dismissConversationsDamage
             )
-
-            TurnStepsPanel(progress = progress)
 
             StatusLine(status = status)
 
@@ -457,6 +458,7 @@ private fun Greeting(
 @Composable
 private fun Conversation(
     messages: List<ChatMessage>,
+    progress: TurnProgress,
     artifacts: List<dev.musaed.app.data.Artifact>,
     listState: androidx.compose.foundation.lazy.LazyListState,
     approval: ToolApproval?,
@@ -477,9 +479,15 @@ private fun Conversation(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Spacer(Modifier.size(6.dp)) }
+        // The turn in flight is the last assistant message, so that is the one block that shows
+        // the steps: an older turn keeps its reasoning and never borrows the running turn's steps.
+        val turnMessageId = messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id
         items(messages, key = { it.id }) { message ->
             MessageRow(
                 message = message,
+                turnProgress = progress.takeIf {
+                    message.role == ChatMessage.Role.ASSISTANT && message.id == turnMessageId
+                },
                 artifacts = artifacts,
                 onSaveCode = onSaveCode,
                 onVerify = onVerify,
@@ -504,6 +512,7 @@ private fun Conversation(
 @Composable
 private fun MessageRow(
     message: ChatMessage,
+    turnProgress: TurnProgress? = null,
     artifacts: List<dev.musaed.app.data.Artifact>,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
@@ -639,10 +648,24 @@ private fun MessageRow(
                     }
                 }
             }
-            // One block per turn: the thinking is carried onto the last message of the turn, so a
-            // turn with three tool rounds still shows one block and never a stack of them.
-            if (message.thinking.isNotBlank()) {
-                ThinkingBlock(text = message.thinking, live = message.streaming, thoughtMs = message.thinkingMs)
+            // One block per turn: the reasoning and the steps of the turn in the same place, above
+            // the reply. The thinking is carried onto the last message of the turn, so a turn with
+            // three tool rounds still shows one block and never a stack of them.
+            val stopReason = turnProgress?.stoppedBy.orEmpty()
+            val noReply = !message.streaming && message.content.isBlank() &&
+                (stopReason.isNotBlank() || message.error != null)
+            if (message.thinking.isNotBlank() || turnProgress != null) {
+                ThinkingTurnBlock(
+                    id = message.id,
+                    text = message.thinking,
+                    live = message.streaming,
+                    thoughtMs = message.thinkingMs,
+                    steps = turnProgress?.steps.orEmpty(),
+                    noReply = noReply,
+                    stopReason = stopReason.ifBlank {
+                        message.error?.let { ErrorText.arabic(it) }.orEmpty()
+                    }
+                )
             }
             if (message.content.isNotBlank()) {
                 MarkdownText(text = message.content, onSaveCode = onSaveCode)
@@ -716,20 +739,34 @@ private fun MessageRow(
 }
 
 /**
- * The model's own reasoning, folded away above the answer.
+ * One block per turn, above the reply: the model's own reasoning and the steps the turn ran.
  *
- * Open while the reply is still thinking, because that is the only thing on screen that says the
- * turn is alive, and folded once the answer arrives: the reasoning is how the answer was reached,
- * not the answer. A tap opens it again, and the choice sticks for that block.
+ * Open while the turn is thinking, because that is the only thing on screen that says the turn is
+ * alive and what it is doing; folded to a single line the moment the reply starts, because the
+ * reasoning is how the answer was reached and not the answer. A tap decides it after that, and the
+ * choice sticks for that block. A turn that ends with nothing to show stays open: then the block is
+ * the whole of what the user has, and it says why the turn stopped.
  */
 @Composable
-private fun ThinkingBlock(text: String, live: Boolean, thoughtMs: Long) {
-    // Open while the turn is thinking, closed the moment it is not, and a tap decides it after
-    // that. It can never be left open by the end of a turn: `live` is the message's own streaming
-    // state, and the turn clears it before anything else is drawn.
-    var opened by remember { mutableStateOf<Boolean?>(null) }
-    val open = opened ?: live
+private fun ThinkingTurnBlock(
+    id: String,
+    text: String,
+    live: Boolean,
+    thoughtMs: Long,
+    steps: List<TurnStep>,
+    noReply: Boolean,
+    stopReason: String
+) {
+    var opened by remember(id) { mutableStateOf<Boolean?>(null) }
+    val open = opened ?: (live || noReply)
     val seconds = if (thoughtMs > 0L) thoughtMs / 1000 else 0L
+    val header = when {
+        live -> "بيفكّر…"
+        steps.isNotEmpty() && seconds >= 1 -> "فكّر $seconds ثواني · ${steps.size} خطوات"
+        steps.isNotEmpty() -> "${steps.size} خطوات"
+        seconds >= 1 -> "فكّر $seconds ثواني"
+        else -> "التفكير"
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         shape = RoundedCornerShape(12.dp),
@@ -751,22 +788,54 @@ private fun ThinkingBlock(text: String, live: Boolean, thoughtMs: Long) {
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = when {
-                        live -> "بيفكّر…"
-                        seconds >= 1 -> "فكّر ${seconds} ثانية"
-                        else -> "التفكير"
-                    },
+                    text = header,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (open) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+                if (text.isNotBlank()) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                // The steps of the turn, in the order they happened: the one running is marked and
+                // the ones still to come are greyed, so the list says where the turn is.
+                if (steps.isNotEmpty()) {
+                    Column(Modifier.padding(top = 6.dp)) {
+                        steps.forEach { step -> StepRow(step = step, glyph = glyphOf(step)) }
+                    }
+                }
+                if (noReply) {
+                    // Nothing came back: the last thing the model said is the last thing there is,
+                    // and the turn's own reason for stopping goes next to it in red.
+                    val lastLine = text.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
+                    if (lastLine.isNotBlank()) {
+                        Text(
+                            text = lastLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    if (stopReason.isNotBlank()) {
+                        Text(
+                            text = stopReason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = "الدور خلص من غير رد",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
         }
     }

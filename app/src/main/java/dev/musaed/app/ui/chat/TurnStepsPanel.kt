@@ -61,7 +61,7 @@ internal fun TurnStepsPanel(progress: TurnProgress, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun StepRow(step: TurnStep, glyph: String) {
+internal fun StepRow(step: TurnStep, glyph: String) {
     val title = step.title
     val detail = step.detail
     val status = step.status
@@ -146,7 +146,7 @@ private fun StepRow(step: TurnStep, glyph: String) {
     }
 }
 
-private fun glyphOf(step: TurnStep): String = when (step.status) {
+internal fun glyphOf(step: TurnStep): String = when (step.status) {
     StepStatus.DONE -> "✓"
     StepStatus.FAILED -> "✕"
     StepStatus.RUNNING -> "›"
