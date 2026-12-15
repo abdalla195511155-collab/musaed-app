@@ -24,7 +24,7 @@ class SkillScriptsTest {
 
     private class RecordingRunner : CodeRunner {
         var last: CodeRequest? = null
-        override suspend fun run(request: CodeRequest): CodeOutcome {
+        override fun run(request: CodeRequest): CodeOutcome {
             last = request
             return CodeOutcome(stdout = "done", durationMs = 5)
         }
