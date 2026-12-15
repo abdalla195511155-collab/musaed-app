@@ -655,11 +655,22 @@ private fun MessageRow(
             val noReply = !message.streaming && message.content.isBlank() &&
                 (stopReason.isNotBlank() || message.error != null)
             if (message.thinking.isNotBlank() || turnProgress != null) {
+                // What the turn has spent so far. While it streams there is no usage figure from
+                // the provider yet, so the count is what has actually arrived, divided the way the
+                // app has always estimated; the moment the turn ends the settled figure replaces it.
+                val settledTokens = message.inputTokens + message.outputTokens
+                val spentTokens = if (settledTokens > 0) {
+                    settledTokens
+                } else {
+                    (message.content.length + message.thinking.length) / 4
+                }
                 ThinkingTurnBlock(
                     id = message.id,
                     text = message.thinking,
                     live = message.streaming,
                     thoughtMs = message.thinkingMs,
+                    tokens = spentTokens,
+                    tokensEstimated = settledTokens == 0,
                     steps = turnProgress?.steps.orEmpty(),
                     noReply = noReply,
                     stopReason = stopReason.ifBlank {
@@ -753,6 +764,8 @@ private fun ThinkingTurnBlock(
     text: String,
     live: Boolean,
     thoughtMs: Long,
+    tokens: Int,
+    tokensEstimated: Boolean,
     steps: List<TurnStep>,
     noReply: Boolean,
     stopReason: String
@@ -760,12 +773,20 @@ private fun ThinkingTurnBlock(
     var opened by remember(id) { mutableStateOf<Boolean?>(null) }
     val open = opened ?: (live || noReply)
     val seconds = if (thoughtMs > 0L) thoughtMs / 1000 else 0L
-    val header = when {
+    val base = when {
         live -> "بيفكّر…"
         steps.isNotEmpty() && seconds >= 1 -> "فكّر $seconds ثواني · ${steps.size} خطوات"
         steps.isNotEmpty() -> "${steps.size} خطوات"
         seconds >= 1 -> "فكّر $seconds ثواني"
         else -> "التفكير"
+    }
+    // The tokens the turn has spent, beside the thinking it is spending them on. A count that has
+    // not been pinned to a settled figure yet says so with the approximation sign, because a number
+    // the app worked out from what arrived is not the same as the provider's own.
+    val header = if (tokens > 0) {
+        base + if (tokensEstimated) " · ≈ $tokens توكن" else " · $tokens توكن"
+    } else {
+        base
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
