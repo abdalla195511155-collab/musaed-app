@@ -176,6 +176,13 @@ data class AppSettings(
      * looking at is worse than a turn that says what it did not do.
      */
     val allowAllTools: Boolean = true,
+    /**
+     * Which web search provider answers: "keyless" (DuckDuckGo, no account) by default, or
+     * "brave", "tavily" or "google_cse" once a key is entered. One tool either way.
+     */
+    val searchProvider: String = "keyless",
+    /** That provider's key. Empty means the keyless provider runs, and a refused key falls back. */
+    val searchKey: String = "",
     /** Per connector+tool policy: "allow" or "block". Anything else asks. */
     val toolPolicies: Map<String, String> = emptyMap(),
     /**

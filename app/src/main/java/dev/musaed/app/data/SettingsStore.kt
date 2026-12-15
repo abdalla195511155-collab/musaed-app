@@ -149,6 +149,10 @@ class SettingsStore(
 
     fun setAllowAllTools(enabled: Boolean) = update { it.copy(allowAllTools = enabled) }
 
+    /** The search provider and its key. An empty key leaves the keyless provider in charge. */
+    fun setSearchProvider(provider: String, key: String) =
+        update { it.copy(searchProvider = provider, searchKey = key) }
+
     fun setThemeMode(mode: String) = update { it.copy(themeMode = mode) }
 
     /** Adds an estimated cost to today's running total, resetting when the date changes. */

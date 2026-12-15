@@ -542,6 +542,9 @@ class ChatRepository(
                 mapOf(
                     SkillFiles.SERVER to buildList {
                         add(SkillFiles.declaration)
+                        // Searching is a tool of the app's own, keyless by default, so the model can
+                        // check something current instead of answering from memory.
+                        add(WebSearch.declaration)
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
@@ -1161,6 +1164,22 @@ class ChatRepository(
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
+            if (call.tool == WebSearch.TOOL) {
+                val query = runCatching {
+                    (call.arguments as? kotlinx.serialization.json.JsonObject)
+                        ?.get("query")?.jsonPrimitive?.content
+                }.getOrNull().orEmpty()
+                if (query.isBlank()) return McpToolResult("web_search needs a query.", true)
+                val live = settings.settings.value
+                val answer = WebSearch.search(query, live.searchProvider, live.searchKey)
+                    ?: return McpToolResult(WebSearch.NOTHING_ANSWERED, true)
+                // The first pages are read too: a snippet is a claim about a page, and the page is
+                // what the answer gets checked against.
+                val pages = answer.hits.take(WebSearch.PAGES_READ).mapNotNull { hit ->
+                    WebSearch.fetchPage(hit.url)?.let { hit.url to it }
+                }
+                return McpToolResult(WebSearch.report(answer, pages), false)
+            }
             if (call.tool == PythonTool.TOOL) {
                 return PythonTool.runOffThread(
                     files = fileRecords,
