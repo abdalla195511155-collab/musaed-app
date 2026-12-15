@@ -293,7 +293,9 @@ data class ChatMessage(
      * chat can show it folded away, and so a reply that ended inside the thinking still has
      * something to show instead of an empty bubble.
      */
-    val thinking: String = ""
+    val thinking: String = "",
+    /** How long the model spent thinking before it answered, for the one line that stays. */
+    val thinkingMs: Long = 0L
 ) {
     enum class Role(val wire: String) {
         USER("user"), ASSISTANT("assistant"), SYSTEM("system"), TOOL("tool")

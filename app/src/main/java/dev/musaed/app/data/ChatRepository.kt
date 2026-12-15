@@ -638,6 +638,7 @@ class ChatRepository(
                         }
                         Timings.mark("turn:request", key.label)
                         var firstTokenSeen = false
+                        var thinkingFrom = 0L
                         client.stream(
                             key,
                             systemPrompt,
@@ -656,6 +657,7 @@ class ChatRepository(
                                 }
 
                                 is StreamEvent.Reasoning -> {
+                                    if (thinkingFrom == 0L) thinkingFrom = System.currentTimeMillis()
                                     if (!firstTokenSeen) {
                                         firstTokenSeen = true
                                         Timings.mark("turn:firstThinking", key.label)
@@ -708,13 +710,17 @@ class ChatRepository(
                             val inTokens = (promptChars / 4.0).toInt()
                             val outTokens = ((answer.length + thinking.length) / 4.0).toInt()
                             val cost = key.estimateCost(inTokens, outTokens)
+                            val thoughtFor = if (thinkingFrom > 0L) {
+                                (System.currentTimeMillis() - thinkingFrom).coerceAtLeast(0L)
+                            } else 0L
                             updateMessage(assistantForRound) {
                                 it.copy(
                                     streaming = false,
                                     servedBy = key.label,
                                     inputTokens = inTokens,
                                     outputTokens = outTokens,
-                                    costUsd = cost
+                                    costUsd = cost,
+                                    thinkingMs = thoughtFor
                                 )
                             }
                             settings.recordSpend(cost)
@@ -796,16 +802,30 @@ class ChatRepository(
                         round += 1
                         _progress.value = _progress.value.copy(rounds = round)
 
+                        // The turn keeps one thinking block, not one per round: what the model
+                        // thought before the first tool call belongs to the same turn as what it
+                        // thought after it, and a stack of blocks under each other is what the
+                        // screen showed instead.
+                        val carried = _messages.value.firstOrNull { it.id == assistantForRound }
+                            ?.let { it.thinking to it.thinkingMs }
+                            ?: ("" to 0L)
+                        val carriedFrom = if (carried.second > 0L) {
+                            System.currentTimeMillis() - carried.second
+                        } else thinkingFrom
                         assistantForRound = java.util.UUID.randomUUID().toString()
                         setMessages(
-                            _messages.value + ChatMessage(
-                                id = assistantForRound,
-                                role = ChatMessage.Role.ASSISTANT,
-                                content = "",
-                                streaming = true,
-                                at = System.currentTimeMillis()
-                            )
+                            _messages.value.map { if (it.thinking.isEmpty()) it else it.copy(thinking = "", thinkingMs = 0L) } +
+                                ChatMessage(
+                                    id = assistantForRound,
+                                    role = ChatMessage.Role.ASSISTANT,
+                                    content = "",
+                                    streaming = true,
+                                    at = System.currentTimeMillis(),
+                                    thinking = carried.first,
+                                    thinkingMs = if (carriedFrom > 0L) System.currentTimeMillis() - carriedFrom else 0L
+                                )
                         )
+                        thinkingFrom = carriedFrom
                         _status.value = ChatStatus.Thinking(key.label)
                     }
                 } catch (failure: KeyFailureException) {

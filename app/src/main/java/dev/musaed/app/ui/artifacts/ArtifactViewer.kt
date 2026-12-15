@@ -305,8 +305,10 @@ internal fun ArtifactRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // What it is, when it was made, and how big: a row that says only "مستند · 7 ك.ب"
+                // is the same row for every file in the list.
                 Text(
-                    text = "${label(artifact.kind)} · ${human(artifact.sizeBytes)}",
+                    text = "${typeLabel(artifact)} · ${human(artifact.sizeBytes)} · ${when_(artifact.createdAt)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -316,6 +318,28 @@ internal fun ArtifactRow(
             }
         }
     }
+}
+
+/** What the file is, by its own extension, because "مستند" says nothing about an xlsx. */
+internal fun typeLabel(artifact: Artifact): String {
+    val extension = artifact.name.substringAfterLast('.', "").lowercase()
+    return when (extension) {
+        "xlsx", "xls" -> "إكسل"
+        "csv" -> "CSV"
+        "pdf" -> "PDF"
+        "docx", "doc" -> "وورد"
+        "pptx" -> "عرض"
+        "md", "txt" -> "نص"
+        "py", "kt", "json", "js", "html" -> "كود"
+        "png", "jpg", "jpeg", "webp" -> "صورة"
+        else -> label(artifact.kind)
+    }
+}
+
+/** "15/12 · 22:14" in the phone's clock. */
+internal fun when_(at: Long): String {
+    if (at <= 0L) return ""
+    return java.text.SimpleDateFormat("d/M · HH:mm", java.util.Locale.US).format(java.util.Date(at))
 }
 
 internal fun label(kind: ArtifactKind): String = when (kind) {

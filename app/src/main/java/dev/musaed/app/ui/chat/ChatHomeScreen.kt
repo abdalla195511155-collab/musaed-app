@@ -639,8 +639,10 @@ private fun MessageRow(
                     }
                 }
             }
+            // One block per turn: the thinking is carried onto the last message of the turn, so a
+            // turn with three tool rounds still shows one block and never a stack of them.
             if (message.thinking.isNotBlank()) {
-                ThinkingBlock(text = message.thinking, live = message.streaming)
+                ThinkingBlock(text = message.thinking, live = message.streaming, thoughtMs = message.thinkingMs)
             }
             if (message.content.isNotBlank()) {
                 MarkdownText(text = message.content, onSaveCode = onSaveCode)
@@ -721,9 +723,13 @@ private fun MessageRow(
  * not the answer. A tap opens it again, and the choice sticks for that block.
  */
 @Composable
-private fun ThinkingBlock(text: String, live: Boolean) {
+private fun ThinkingBlock(text: String, live: Boolean, thoughtMs: Long) {
+    // Open while the turn is thinking, closed the moment it is not, and a tap decides it after
+    // that. It can never be left open by the end of a turn: `live` is the message's own streaming
+    // state, and the turn clears it before anything else is drawn.
     var opened by remember { mutableStateOf<Boolean?>(null) }
     val open = opened ?: live
+    val seconds = if (thoughtMs > 0L) thoughtMs / 1000 else 0L
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         shape = RoundedCornerShape(12.dp),
@@ -745,7 +751,11 @@ private fun ThinkingBlock(text: String, live: Boolean) {
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (live) "بيفكّر…" else "التفكير · ${text.length} حرف",
+                    text = when {
+                        live -> "بيفكّر…"
+                        seconds >= 1 -> "فكّر ${seconds} ثانية"
+                        else -> "التفكير"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

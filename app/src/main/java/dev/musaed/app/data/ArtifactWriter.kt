@@ -99,16 +99,37 @@ object ArtifactWriter {
      * A bare file name: no folder, no traversal, no leading dot, and the format's extension on the
      * end. The store sanitises again, so this only has to be right about intent, not safety.
      */
-    fun safeName(raw: String, format: String): String {
+    fun safeName(raw: String, format: String, fallback: String = ""): String {
         val base = raw.trim()
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .trim()
             .trimStart('.')
-            .ifBlank { "output" }
-        val withoutExtension = base.substringBeforeLast('.', base).ifBlank { "output" }
-        return (withoutExtension.take(50) + "." + format)
+        val withoutExtension = base.substringBeforeLast('.', base).ifBlank { fallback }
+        // A name the model built out of ids - `cuid-masaref-1-2026-11-pro`, or anything carrying a
+        // UUID - is not a name a person can read in a list. The sheet's own title is.
+        val machine = UUID_IN_NAME.containsMatchIn(withoutExtension) ||
+            CUID_IN_NAME.containsMatchIn(withoutExtension)
+        val stem = (if (machine) fallback.ifBlank { "ملف" } else withoutExtension)
+            .replace(DOUBLED_EXTENSION, "")
+            .replace(WHITESPACE_RUN, " ")
+            .trim()
+            .trim('-', '_', '.')
+            .ifBlank { fallback.ifBlank { "ملف" } }
+        // The date is what tells two runs of the same skill apart in the list.
+        val dated = if (YEAR_IN_NAME.containsMatchIn(stem)) stem else "$stem-${today()}"
+        return (dated.take(60) + "." + format)
     }
+
+    /** Today, as the file list prints it. */
+    private fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        .format(java.util.Date())
+
+    private val UUID_IN_NAME = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4,8}(-[0-9a-fA-F]{4,8})*\b""")
+    private val CUID_IN_NAME = Regex("""\bcuid[-_][a-z0-9_-]+""", RegexOption.IGNORE_CASE)
+    private val DOUBLED_EXTENSION = Regex("""\.(xlsx|csv|docx|pdf|txt)$""", RegexOption.IGNORE_CASE)
+    private val YEAR_IN_NAME = Regex("""\b(19|20)\d{2}\b""")
+    private val WHITESPACE_RUN = Regex("""\s+""")
 
     /** The rows of a CSV body, as the sheet will hold them. */
     private fun rows(content: String): List<List<String>> =
@@ -146,9 +167,10 @@ object ArtifactWriter {
                 true
             )
         }
-        val fileName = safeName(name, cleanFormat)
         val rowCount = rows(content).size
         if (cleanFormat == FORMAT_CSV) {
+            // A CSV has no sheet title to fall back on, so the name is cleaned on its own.
+            val fileName = safeName(name, cleanFormat)
             val body = if (content.endsWith("\n")) content else content + "\n"
             ensureWriteNotInterrupted()
             val artifact = store.save(
@@ -175,6 +197,9 @@ object ArtifactWriter {
         if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
         }
+        // The sheet's own title is a name a person can read, and it is what stands in when the
+        // model's name is a row of ids.
+        val fileName = safeName(name, cleanFormat, fallback = sheets.first().name)
         val bytes = WorkbookWriter.write(sheets)
         ensureWriteNotInterrupted()
         val artifact = store.saveBytes(
@@ -234,7 +259,22 @@ object ArtifactWriter {
                     table += line
                 }
             }
-            val parsed = Csv.parse(table.joinToString("\n").trim('\n'), ',').rows
+            // A body written as a markdown table is a table, not one column of pipes: the model
+            // writes `| a | b |` when it has just written a table in the answer, and read as CSV
+            // that is a single cell per row - the sheet a person cannot read in the screenshot.
+            val pipeTable = table.firstOrNull { it.isNotBlank() }?.trim()?.let { line ->
+                line.startsWith("|") && line.count { it == '|' } >= 2
+            } ?: false
+            val parsed = (if (pipeTable) markdownRows(table) else {
+                Csv.parse(table.joinToString("\n").trim('\n'), ',').rows
+            })
+                // Ids and file names are not data: a cell carrying a UUID is noise the model
+                // copied from a file list, and it is stripped before it lands in a sheet. The
+                // reconciliation workbook is built by code and is left exactly as computed.
+                .let { rows ->
+                    if (style === WorkbookStyle.CONTENT) rows.map { row -> row.map { cleanCell(it) } }
+                    else rows
+                }
                 .filterNot { row -> row.size == 1 && row[0].isBlank() }
             if (parsed.isEmpty()) return@forEachIndexed
             val header = parsed.first()
@@ -315,6 +355,29 @@ object ArtifactWriter {
             cells
         }
     }
+
+    /** A markdown table's rows: the pipes are delimiters and the dash row is not data. */
+    private fun markdownRows(lines: List<String>): List<List<String>> =
+        lines.filter { it.isNotBlank() }
+            .map { line -> line.trim().trim('|').split('|').map { it.trim() } }
+            .filterNot { cells -> cells.isNotEmpty() && cells.all { SEPARATOR_CELL.matches(it) } }
+
+    /**
+     * A cell without the machine noise: a UUID, a `cuid-` handle, or a doubled extension copied
+     * out of a file list. The words around them are left exactly as they were.
+     */
+    internal fun cleanCell(value: String): String {
+        if (value.isBlank()) return value
+        val cleaned = value
+            .replace(UUID_IN_NAME, " ")
+            .replace(CUID_IN_NAME, " ")
+            .replace(DOUBLED_EXTENSION, "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+        return cleaned.ifBlank { value }
+    }
+
+    private val SEPARATOR_CELL = Regex("""^:?-{2,}:?$""")
 
     private val SPLIT_HEAD = Regex("""^-?\d{1,3}$""")
     private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?$""")
