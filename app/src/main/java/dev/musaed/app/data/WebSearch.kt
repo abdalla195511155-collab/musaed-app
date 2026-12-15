@@ -5,8 +5,10 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** One result the search returned, with the URL it came from. */
 data class SearchHit(val title: String, val url: String, val snippet: String)
@@ -71,7 +73,7 @@ object WebSearch {
         client: OkHttpClient = http
     ): SearchAnswer? = withContext(Dispatchers.IO) {
         val chosen = provider.lowercase()
-        val attempts = buildList {
+        val attempts = buildList<Pair<String, suspend () -> List<SearchHit>>> {
             if (key.isNotBlank()) {
                 when (chosen) {
                     "brave" -> add("brave" to { brave(query, key, client) })
@@ -83,7 +85,12 @@ object WebSearch {
             add("duckduckgo lite" to { duckDuckGoLite(query, client) })
         }
         for ((name, call) in attempts) {
-            val hits = runCatching { call() }.getOrDefault(emptyList())
+            // A provider that throws is a provider that refused: the next one gets the question.
+            val hits = try {
+                call()
+            } catch (e: Exception) {
+                emptyList()
+            }
             if (hits.isNotEmpty()) return@withContext SearchAnswer(name, hits.take(MAX_RESULTS))
         }
         null
@@ -174,7 +181,7 @@ object WebSearch {
         val request = Request.Builder()
             .url("https://api.tavily.com/search")
             .header("Content-Type", "application/json")
-            .post(okhttp3.RequestBody.create("application/json".toMediaType(), payload))
+            .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
         val body = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return emptyList()
@@ -319,8 +326,6 @@ object WebSearch {
 
     private fun kotlinx.serialization.json.JsonElement.jsonText(): String =
         (this as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-
-    private fun String.toMediaType() = okhttp3.MediaType.Companion.toMediaType(this)
 
     private const val AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36"
