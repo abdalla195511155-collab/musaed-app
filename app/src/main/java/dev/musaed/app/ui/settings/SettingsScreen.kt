@@ -826,7 +826,13 @@ internal fun KeyEditorDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text("▾", style = MaterialTheme.typography.bodyLarge)
+                            // The chevron needs its own space: without it the LTR model id starts
+                            // right against it and reads as if the arrow were part of the id.
+                            Text(
+                                "▾",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 10.dp)
+                            )
                         }
                     }
                 }
