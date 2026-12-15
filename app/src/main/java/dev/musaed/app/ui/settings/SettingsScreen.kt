@@ -700,7 +700,10 @@ internal fun KeyEditorDialog(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     label = { Text("الرابط الأساسي") },
-                    singleLine = true,
+                    // A base URL is longer than the sheet is wide: wrapped, the whole value is on
+                    // screen; on one line its tail was cut and the reader could not check it.
+                    singleLine = false,
+                    maxLines = 3,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     textStyle = dev.musaed.app.ui.ltrStyle(
                         MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)

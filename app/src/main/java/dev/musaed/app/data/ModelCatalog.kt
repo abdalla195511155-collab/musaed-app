@@ -63,8 +63,12 @@ object ModelCatalog {
     /** True for a model that can hold a conversation; the rest of a catalogue cannot. */
     fun isChatModel(id: String): Boolean {
         val lower = id.lowercase()
-        return listOf("embed", "safety", "guard", "rerank", "retrieval", "topic-control", "clip")
-            .none { lower.contains(it) }
+        return listOf(
+            "embed", "safety", "guard", "rerank", "retrieval", "topic-control", "clip",
+            // Served by the same key, and none of them answers a chat turn: a calibration model,
+            // a detector, and the speech ones.
+            "calibration", "detector", "asr", "tts", "whisper"
+        ).none { lower.contains(it) }
     }
 
     /**
@@ -80,8 +84,21 @@ object ModelCatalog {
     }
 
     /**
+     * The company an endpoint belongs to, which is what the list is grouped by: a key is one
+     * company's key, and the sheet shows that company's models and nobody else's.
+     */
+    fun vendorOf(baseUrl: String): String? = when {
+        baseUrl.contains("nvidia.com", ignoreCase = true) -> "nvidia"
+        baseUrl.contains("anthropic.com", ignoreCase = true) -> "anthropic"
+        else -> null
+    }
+
+    /**
      * What this key reaches right now, from the provider itself. Empty when the call fails, which
      * is not an error the caller has to show: the bundled list is already on screen.
+     *
+     * One endpoint serves several companies' models, so the answer is narrowed to the endpoint's
+     * own company: an NVIDIA key lists NVIDIA models, never the other vendors sharing the host.
      */
     suspend fun live(key: ApiKey): List<CatalogModel> = withContext(Dispatchers.IO) {
         if (key.apiKey.isBlank() || key.baseUrl.isBlank()) return@withContext emptyList()
@@ -98,10 +115,14 @@ object ModelCatalog {
                 val body = response.body?.string().orEmpty()
                 val data = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray
                     ?: return@use emptyList()
+                val vendor = vendorOf(key.baseUrl)
                 data.mapNotNull { element ->
                     val id = runCatching { element.jsonObject["id"]?.jsonPrimitive?.content }
                         .getOrNull() ?: return@mapNotNull null
                     if (id.isBlank() || !isChatModel(id)) return@mapNotNull null
+                    if (vendor != null && vendor != "anthropic" && !id.startsWith("$vendor/")) {
+                        return@mapNotNull null
+                    }
                     CatalogModel(id = id, name = readable(id))
                 }
             }
