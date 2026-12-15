@@ -346,6 +346,17 @@ jobs:
       # green ones included, and printed "the sources declare 58 tests and none ran" while the
       # shards were passing. Only the small XML reports go up here: the pictures and the workbook
       # stay in the log as base64, which is what kept the artifact store from filling.
+      # The pictures are pulled to ./screenshots by the runner script; without this step they stay
+      # on a machine that is deleted at the end of the run, which is the same as not taking them.
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ github.sha }}-shard${{ matrix.shard }}
+          path: screenshots
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Upload the shard's report
         if: always()
         uses: actions/upload-artifact@v4
