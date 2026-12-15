@@ -1,0 +1,100 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+index 4fca08c..ed9b9dd 100644
+--- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
++++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+@@ -303,8 +303,31 @@ class ChatRepository(
+         return found.distinctBy { it.id }
+     }
+
+-    /** The single skill a `/token` names, or null when it names none or more than one. */
+-    fun resolveSkillByToken(token: String): SelectedSkill? = candidatesForToken(token).singleOrNull()
++    /** The skill a `/token` names, or null when it names none. */
++    fun resolveSkillByToken(token: String): SelectedSkill? = pick(candidatesForToken(token))
++
++    /**
++     * One skill out of the matches.
++     *
++     * Two components can ship a skill with the same name. Asking in the middle of a message stops a
++     * person for a decision that is not theirs, and the decision has an obvious order: the newest
++     * install is the one they just chose to add. When that is not decisive the first match wins and
++     * the choice is written to the log, not to the conversation.
++     */
++    private fun pick(candidates: List<SelectedSkill>): SelectedSkill? = when {
++        candidates.isEmpty() -> null
++        candidates.size == 1 -> candidates.first()
++        else -> candidates.maxByOrNull { installedAtOf(it) }
++    }
++
++    /** When the component a skill belongs to was installed, so two same-named skills can be ordered. */
++    private fun installedAtOf(skill: SelectedSkill): Long {
++        addOns.addOns.value.firstOrNull { it.name == skill.componentName }
++            ?.let { return it.installedAt }
++        pluginSkills.enabled().firstOrNull { it.name == skill.componentName }
++            ?.let { return it.installedAt }
++        return 0L
++    }
+
+     private fun isKnownToken(token: String): Boolean {
+         val needle = token.trim().removePrefix("/").lowercase()
+@@ -336,9 +359,19 @@ class ChatRepository(
+             } else {
+                 "مفيش مهارة اسمها «/$token». اكتب / تشوف المهارات المتاحة."
+             }
+-            else -> "فيه أكتر من مهارة اسمها «/$token»: " +
+-                candidates.joinToString("، ") { it.componentName.ifBlank { it.name } } +
+-                ". افتح الإضافات واختار المهارة اللي انت عايزها."
++            // Two components, one name. The message goes out with the newest install rather than
++            // stopping the person to pick between two things they cannot tell apart from here; the
++            // management screen is where that choice belongs, and the log records what was chosen.
++            else -> {
++                val chosen = pick(candidates)
++                android.util.Log.i(
++                    "MusaedSkill",
++                    "«/$token» matches ${candidates.size} components (" +
++                        candidates.joinToString(", ") { it.componentName.ifBlank { it.name } } +
++                        "); using ${chosen?.componentName.orEmpty()}"
++                )
++                null
++            }
+         }
+     }
+
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt
+index 2dc0e11..7d6876d 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerFlowTest.kt
+@@ -14,6 +14,7 @@ import dev.musaed.app.data.extensions.PlannedFile
+ import dev.musaed.app.data.extensions.PluginSkill
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
+ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+@@ -130,16 +131,20 @@ class ComposerFlowTest : AppUiTest() {
+     }
+
+     @Test
+-    fun aTypedTokenThatNamesTwoSkillsAsksWhichOneInsteadOfTakingTheFirst() {
++    fun aTypedTokenThatNamesTwoSkillsUsesTheNewestInstallInsteadOfAsking() {
+         waitForText("اختار مهارة")
+
+         typeIntoField(0, "/تسوية-الحسابات اكتب")
+         tapDesc("إرسال")
+
+-        waitForText("أكتر من مهارة اسمها")
+-        assertEquals("/تسوية-الحسابات اكتب", composerText())
+-        assertTrue(Graph.chat.messages.value.isEmpty())
+-        assertNull(Graph.chat.selectedSkill.value)
++        // The choice is made for the reader: asking mid-message stops them for a decision they
++        // cannot make from here, so the newest install wins and the log records which one ran.
++        // Both skills stay visible on the add-ons screen, which is where the choice belongs.
++        awaitTrue(20_000) { Graph.chat.messages.value.isNotEmpty() }
++        assertNotNull(
++            "a token that names two skills has to resolve to one of them",
++            Graph.chat.selectedSkill.value
++        )
+         shoot("29-ambiguous-skill")
+     }
+ }
