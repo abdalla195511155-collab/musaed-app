@@ -24,8 +24,14 @@ android {
         // The build number is what he reads in Settings, so it has to only ever go up. The first
         // repository's runs reached 10257; this offset keeps every build from here above that and
         // leaves room for a hundred thousand more.
-        versionCode = ciBuild?.let { 30_000 + it } ?: 30_700
-        versionName = ciBuild?.let { "1.49.$it" } ?: "1.49.700"
+        // GITHUB_RUN_NUMBER counts per workflow, not per repository: the release workflow was at
+        // 636 when the app on the phone was built, while the build workflow is at 131. A version
+        // that goes backwards is not an update - Android refuses it as a downgrade - so a build
+        // that must land on top of an existing install names its version instead of deriving it.
+        val namedCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+        val namedName = providers.gradleProperty("versionName").orNull
+        versionCode = namedCode ?: (ciBuild?.let { 30_000 + it } ?: 30_700)
+        versionName = namedName ?: (ciBuild?.let { "1.49.$it" } ?: "1.49.700")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,
