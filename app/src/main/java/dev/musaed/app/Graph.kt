@@ -4,6 +4,7 @@ import android.content.Context
 import dev.musaed.app.data.AddOnInstaller
 import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.MemoryStore
 import dev.musaed.app.data.AuditStore
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.ContentStore

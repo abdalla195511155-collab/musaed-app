@@ -73,6 +73,7 @@ import dev.musaed.app.data.ModelCatalog
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.KeyHealth
 import dev.musaed.app.data.Provider
+import dev.musaed.app.data.MemoryStore
 import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
 
 private data class Preset(
@@ -102,8 +103,8 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val storageError by viewModel.storageError.collectAsState()
     val artifacts by dev.musaed.app.Graph.artifacts.artifacts.collectAsState()
-    val memory = dev.musaed.app.Graph.memory
-    val memories by memory.notes.collectAsState()
+    val memoryStore: MemoryStore = dev.musaed.app.Graph.memory
+    val memories by memoryStore.notes.collectAsState()
     val storageUsed = artifacts.sumOf { it.sizeBytes }
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -530,11 +531,11 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f)
                                 )
-                                TextButton(onClick = { memory.forget(note.id) }) { Text("امسح") }
+                                TextButton(onClick = { memoryStore.forget(note.id) }) { Text("امسح") }
                             }
                         }
                         if (memories.isNotEmpty()) {
-                            TextButton(onClick = { memory.clear() }) { Text("امسح الكل") }
+                            TextButton(onClick = { memoryStore.clear() }) { Text("امسح الكل") }
                         }
                     }
                 }
