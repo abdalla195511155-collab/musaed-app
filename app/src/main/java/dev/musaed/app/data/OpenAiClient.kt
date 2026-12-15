@@ -267,6 +267,9 @@ class OpenAiClient {
     }.flowOn(Dispatchers.IO)
 
     private fun request(key: ApiKey, payload: String): Request {
+        // The size of what actually went over the wire, recorded so a claim about a request
+        // getting smaller is a number on the phone rather than an argument.
+        Timings.mark("turn:requestBytes", "${payload.toByteArray().size} bytes")
         val builder = Request.Builder()
             .addHeader("Content-Type", "application/json")
             .addHeader("Accept", "text/event-stream")

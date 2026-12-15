@@ -279,6 +279,43 @@ fun SettingsScreen(
             }
 
             item {
+                // What the phone itself measured on the last turn, not what a development machine
+                // measured once: first token, the whole turn, the request size, the tools that ran.
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("الأداء", style = MaterialTheme.typography.bodyLarge)
+                        val numbers = remember { dev.musaed.app.data.Timings.lastTurn() }
+                        if (numbers.isEmpty()) {
+                            Text(
+                                "لسه مفيش دور اتسجل على الجهاز ده. أول ما تبعت رسالة، الأرقام الحقيقية هتظهر هنا.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            numbers.forEach { (label, value) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        value,
+                                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodyMedium)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 // One field for the search provider, shaped like the API-key sheet: pick a company,
                 // paste its key. Empty means the keyless provider answers, which needs no account.
                 Card(
@@ -351,7 +388,7 @@ fun SettingsScreen(
                     Column(Modifier.padding(14.dp)) {
                         Text("الكونكتورز", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "سيرفرات MCP وأدواتها، وصلاحيات كل أداة: اسأل أو اسمح أو امنع.",
+                            "سيرفرات MCP وأدواتها. الأدوات بتشتغل على طول؛ التحكم في السماح من «السماح للكل» فوق.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
