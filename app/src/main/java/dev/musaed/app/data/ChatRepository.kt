@@ -522,6 +522,9 @@ class ChatRepository(
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
                         add(PythonTool.declaration)
+                        // An add-on skill's body is in the app's storage, so it is read on request
+                        // instead of being pasted in every turn. Offered only when there is one.
+                        if (AddOnSkills.names(addOns).isNotEmpty()) add(AddOnSkills.declaration)
                         // Offered only when a skill actually asked to run in its own context, so a
                         // tool the app cannot serve is never dangled in front of the model.
                         if (pluginSkills.forked().isNotEmpty()) add(ForkedSkill.declaration)
@@ -599,6 +602,16 @@ class ChatRepository(
                                 current.copy(content = current.content + text, servedBy = key.label)
                             }
                         }
+                        // The thinking is buffered on its own channel and shown as it arrives: a
+                        // reasoning reply can spend minutes before its first word of answer, and
+                        // silence for that long is indistinguishable from a hang.
+                        val streamedThinking = StreamBuffer()
+                        fun appendToThinking(text: String) {
+                            if (text.isEmpty()) return
+                            updateMessage(assistantForRound) { current ->
+                                current.copy(thinking = current.thinking + text, servedBy = key.label)
+                            }
+                        }
                         client.stream(
                             key,
                             systemPrompt,
@@ -612,6 +625,9 @@ class ChatRepository(
                                     streamed.add(event.text)?.let { appendToAnswer(it) }
                                 }
 
+                                is StreamEvent.Reasoning ->
+                                    streamedThinking.add(event.text)?.let { appendToThinking(it) }
+
                                 is StreamEvent.ToolUse -> toolUses += event
                                 is StreamEvent.Truncated -> truncated = event
                                 else -> Unit
@@ -619,6 +635,7 @@ class ChatRepository(
                         }
                         // Whatever the buffer still holds goes in before the turn looks at the answer.
                         appendToAnswer(streamed.take())
+                        appendToThinking(streamedThinking.take())
 
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
@@ -636,10 +653,25 @@ class ChatRepository(
                         }
 
                         if (toolUses.isEmpty() || closing) {
-                            val answer = _messages.value.firstOrNull { it.id == assistantForRound }?.content.orEmpty()
+                            val finished = _messages.value.firstOrNull { it.id == assistantForRound }
+                            val answer = finished?.content.orEmpty()
+                            val thinking = finished?.thinking.orEmpty()
+                            // A reasoning reply that ran out of room inside its thinking comes back
+                            // with no answer at all, and a blank bubble reads as a broken app. The
+                            // two ways out are both said plainly: the thinking itself, or a line
+                            // naming what happened.
+                            if (answer.isBlank() && truncated == null) {
+                                val note = if (thinking.isNotBlank()) {
+                                    "الموديل خلّص ميزانية الرد وهو لسه بيفكر، فمفيش إجابة نهائية. " +
+                                        "التفكير كامل تحت، أو جرّب تاني بميزانية أكبر."
+                                } else {
+                                    "الرد رجع فاضي من المزوّد. جرّب تاني، ولو اتكرر بص على إعدادات المفتاح والموديل."
+                                }
+                                updateMessage(assistantForRound) { it.copy(content = note) }
+                            }
                             val promptChars = history.sumOf { it.content.length + it.toolCalls.sumOf { call -> call.argumentsJson.length } }
                             val inTokens = (promptChars / 4.0).toInt()
-                            val outTokens = (answer.length / 4.0).toInt()
+                            val outTokens = ((answer.length + thinking.length) / 4.0).toInt()
                             val cost = key.estimateCost(inTokens, outTokens)
                             updateMessage(assistantForRound) {
                                 it.copy(
@@ -1045,6 +1077,21 @@ class ChatRepository(
             // words, and it never reaches the network.
             if (call.tool == ForkedSkill.TOOL) {
                 return runForkedSkill(call.arguments.toString())
+            }
+            if (call.tool == AddOnSkills.TOOL) {
+                val name = runCatching {
+                    call.arguments["name"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+                if (name.isNullOrBlank()) {
+                    return McpToolResult("read_addon_skill needs the skill's name.", true)
+                }
+                val body = AddOnSkills.body(addOns, name)
+                    ?: return McpToolResult(
+                        "مفيش مهارة إضافة بالاسم ده. الأسماء المتاحة: " +
+                            AddOnSkills.names(addOns).joinToString("، "),
+                        true
+                    )
+                return McpToolResult("## Skill: ${name.trim()}\n$body", false)
             }
             if (call.tool == PlanSteps.TOOL) {
                 val items = PlanSteps.parse(call.arguments.toString())

@@ -114,8 +114,13 @@ class AddOnStore(context: Context) {
                 }
             }
         if (lines.isEmpty()) return ""
+        // An add-on's body is in the app's storage, not on disk, so the line names the tool that
+        // hands it over. Without it the model knew a skill existed and had no way to read it, and
+        // the only way in was the user typing the skill's name.
         fun render(describe: (String) -> String): String =
-            lines.joinToString("\n") { "- ${it[0]}: ${describe(it[1])}" }
+            lines.joinToString("\n") {
+                "- ${it[0]}: ${describe(it[1])} (read: ${AddOnSkills.qualifiedName()})"
+            }
         val full = render { it }
         if (full.length <= maxChars) return full
         val firstSentence = render { text ->
