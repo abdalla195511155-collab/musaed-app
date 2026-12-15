@@ -20,9 +20,62 @@ data class ApiKey(
     val enabled: Boolean = true,
     /** What the provider charges per million tokens, in USD. 0 means "not set", never a guess. */
     val priceInPerMillion: Double = 0.0,
-    val priceOutPerMillion: Double = 0.0
+    val priceOutPerMillion: Double = 0.0,
+    /**
+     * What to ask the provider about its own reasoning: [THINKING_UNSET] sends nothing,
+     * [THINKING_ON] and [THINKING_OFF] send `chat_template_kwargs.enable_thinking`.
+     *
+     * It is opt-in and per key on purpose. `chat_template_kwargs` and `reasoning_effort` are not
+     * part of the OpenAI schema: a server that does not know them rejects the whole request, so a
+     * key that never asked for reasoning control must not carry the fields.
+     */
+    val thinking: String = THINKING_UNSET,
+    /** `low`, `medium` or `high`; empty sends nothing. Only read when the key opted in. */
+    val reasoningEffort: String = "",
+    /**
+     * The reply's output ceiling. 0 means "the default for this key's mode": a reasoning reply
+     * spends the same budget on its thinking before it writes a word, so it needs more room than
+     * an ordinary one, and 8192 was cutting real answers off inside the thinking.
+     */
+    val maxOutputTokens: Int = 0
 ) {
     val hasPrice: Boolean get() = priceInPerMillion > 0.0 || priceOutPerMillion > 0.0
+
+    /** What this key asks the provider for, in the shape the wire body takes. */
+    val reasoning: ReasoningRequest
+        get() = ReasoningRequest(
+            thinking = when (thinking) {
+                THINKING_ON -> true
+                THINKING_OFF -> false
+                else -> null
+            },
+            effort = reasoningEffort.trim().lowercase()
+        )
+
+    /** The ceiling the request carries: what the key set, or the default for its mode. */
+    val outputCeiling: Int
+        get() = when {
+            maxOutputTokens > 0 -> maxOutputTokens
+            thinking == THINKING_ON -> REASONING_OUTPUT_TOKENS
+            else -> DEFAULT_OUTPUT_TOKENS
+        }
+
+    companion object {
+        const val THINKING_UNSET = ""
+        const val THINKING_ON = "on"
+        const val THINKING_OFF = "off"
+
+        /** The ceiling an ordinary reply gets, unchanged from what every build has sent. */
+        const val DEFAULT_OUTPUT_TOKENS = 8192
+
+        /**
+         * What a reasoning reply gets when the key did not name a ceiling. NVIDIA's own guide for
+         * a reasoning model says the thinking counts against `max_tokens` and that a small budget
+         * ends the reply inside the thinking with no answer at all; 16k is the first size where a
+         * long tool call still fits after the thinking.
+         */
+        const val REASONING_OUTPUT_TOKENS = 16_384
+    }
 
     /** Estimated cost of one message, in USD. Estimates only: tokens are approximated. */
     fun estimateCost(inputTokens: Int, outputTokens: Int): Double =
@@ -226,7 +279,16 @@ data class ChatMessage(
     val costUsd: Double = 0.0,
     /** Set when this answer is a second provider's take on another message. */
     val verificationOf: String? = null,
-    val crossCheckNote: String = ""
+    val crossCheckNote: String = "",
+    /**
+     * The model's own reasoning, when the provider streams it on its own channel.
+     *
+     * It is kept apart from [content] because it is not the answer: the user asked for an answer,
+     * and a reasoning trace shown as if it were one reads as a broken reply. It is stored so the
+     * chat can show it folded away, and so a reply that ended inside the thinking still has
+     * something to show instead of an empty bubble.
+     */
+    val thinking: String = ""
 ) {
     enum class Role(val wire: String) {
         USER("user"), ASSISTANT("assistant"), SYSTEM("system"), TOOL("tool")
@@ -293,6 +355,12 @@ data class Conversation(
 /** One step of the streaming response. */
 sealed interface StreamEvent {
     data class Delta(val text: String) : StreamEvent
+    /**
+     * A piece of the model's reasoning, on the channel providers keep it on: `delta.reasoning` on
+     * vLLM and NVIDIA's servers (it used to be `reasoning_content`), `thinking_delta` on
+     * Anthropic. It is not part of the answer and is never appended to [Delta] text.
+     */
+    data class Reasoning(val text: String) : StreamEvent
     /** The key in use failed and the app is moving to another one. */
     data class Switching(val from: String, val to: String, val reason: String) : StreamEvent
     data class Done(val servedBy: String) : StreamEvent

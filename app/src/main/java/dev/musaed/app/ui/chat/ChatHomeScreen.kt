@@ -636,6 +636,9 @@ private fun MessageRow(
                     }
                 }
             }
+            if (message.thinking.isNotBlank()) {
+                ThinkingBlock(text = message.thinking, live = message.streaming)
+            }
             if (message.content.isNotBlank()) {
                 MarkdownText(text = message.content, onSaveCode = onSaveCode)
             }
@@ -702,6 +705,55 @@ private fun MessageRow(
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The model's own reasoning, folded away above the answer.
+ *
+ * Open while the reply is still thinking, because that is the only thing on screen that says the
+ * turn is alive, and folded once the answer arrives: the reasoning is how the answer was reached,
+ * not the answer. A tap opens it again, and the choice sticks for that block.
+ */
+@Composable
+private fun ThinkingBlock(text: String, live: Boolean) {
+    var opened by remember { mutableStateOf<Boolean?>(null) }
+    val open = opened ?: live
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { opened = !open }
+            ) {
+                Text(
+                    text = if (open) "▾" else "▸",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (live) "بيفكّر…" else "التفكير · ${text.length} حرف",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (open) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
     }

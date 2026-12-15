@@ -577,6 +577,11 @@ internal fun KeyEditorDialog(
     var visible by remember { mutableStateOf(false) }
     var priceIn by remember { mutableStateOf(if (initial.priceInPerMillion > 0) initial.priceInPerMillion.toString() else "") }
     var priceOut by remember { mutableStateOf(if (initial.priceOutPerMillion > 0) initial.priceOutPerMillion.toString() else "") }
+    var thinking by remember { mutableStateOf(initial.thinking) }
+    var effort by remember { mutableStateOf(initial.reasoningEffort) }
+    var maxOut by remember {
+        mutableStateOf(if (initial.maxOutputTokens > 0) initial.maxOutputTokens.toString() else "")
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -686,6 +691,60 @@ internal fun KeyEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    "التفكير",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // Off by default: these two fields are outside the OpenAI schema, so a server that
+                // has never heard of them rejects the whole request. A key that says nothing here
+                // sends exactly the body every earlier build sent.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = thinking == ApiKey.THINKING_UNSET,
+                        onClick = { thinking = ApiKey.THINKING_UNSET },
+                        label = { Text("افتراضي المزوّد", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    FilterChip(
+                        selected = thinking == ApiKey.THINKING_ON,
+                        onClick = { thinking = ApiKey.THINKING_ON },
+                        label = { Text("مفعّل", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    FilterChip(
+                        selected = thinking == ApiKey.THINKING_OFF,
+                        onClick = { thinking = ApiKey.THINKING_OFF },
+                        label = { Text("مقفول", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = effort.isBlank(),
+                        onClick = { effort = "" },
+                        label = { Text("جهد افتراضي", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    listOf("low" to "منخفض", "medium" to "متوسط", "high" to "عالي").forEach { (value, name) ->
+                        FilterChip(
+                            selected = effort == value,
+                            onClick = { effort = value },
+                            label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = maxOut,
+                    onValueChange = { maxOut = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("أقصى توكنات المخرجات") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "سيبها فاضية تبقى 8192، و16384 لما التفكير مفعّل: التفكير بيتحسب من نفس الميزانية.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = priceIn,
@@ -725,7 +784,10 @@ internal fun KeyEditorDialog(
                             apiKey = apiKey.trim(),
                             provider = provider,
                             priceInPerMillion = priceIn.toDoubleOrNull() ?: 0.0,
-                            priceOutPerMillion = priceOut.toDoubleOrNull() ?: 0.0
+                            priceOutPerMillion = priceOut.toDoubleOrNull() ?: 0.0,
+                            thinking = thinking,
+                            reasoningEffort = effort,
+                            maxOutputTokens = maxOut.toIntOrNull() ?: 0
                         )
                     )
                 },

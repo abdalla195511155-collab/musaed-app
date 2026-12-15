@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -66,8 +67,22 @@ class OpenAiClient {
         }
 
         val body: JsonObject = when (key.provider) {
-            Provider.OPENAI -> WireBody.openAi(model ?: key.model, systemPrompt, history, tools)
-            Provider.ANTHROPIC -> WireBody.anthropic(model ?: key.model, systemPrompt, history, tools)
+            Provider.OPENAI -> WireBody.openAi(
+                model = model ?: key.model,
+                systemPrompt = systemPrompt,
+                messages = history,
+                tools = tools,
+                maxTokens = key.outputCeiling,
+                reasoning = key.reasoning
+            )
+
+            Provider.ANTHROPIC -> WireBody.anthropic(
+                model ?: key.model,
+                systemPrompt,
+                history,
+                tools,
+                maxTokens = key.outputCeiling
+            )
         }
         val request = request(key, body.toString())
 
@@ -127,6 +142,14 @@ class OpenAiClient {
 
                         val text = runCatching { delta?.get("content")?.jsonPrimitive?.content }.getOrNull()
                         if (!text.isNullOrEmpty()) emit(StreamEvent.Delta(text))
+
+                        // The model's thinking arrives on its own channel, and the answer only
+                        // starts after it closes. vLLM and NVIDIA's servers call it `reasoning`
+                        // (it was `reasoning_content`), and neither is part of the OpenAI schema,
+                        // so both are read and neither is guessed at.
+                        val reasoning = stringField(delta, "reasoning")
+                            ?: stringField(delta, "reasoning_content")
+                        if (!reasoning.isNullOrEmpty()) emit(StreamEvent.Reasoning(reasoning))
 
                         val finish = runCatching {
                             chunk["choices"]?.jsonArray?.firstOrNull()?.jsonObject
@@ -189,6 +212,14 @@ class OpenAiClient {
                                         .getOrNull()?.let { piece ->
                                             toolArgs.getOrPut(index) { StringBuilder() }.append(piece)
                                         }
+                                }
+
+                                // Anthropic streams an extended-thinking block the same way it
+                                // streams text, in its own block, so it is read as thinking and
+                                // never appended to the answer.
+                                "thinking_delta" -> {
+                                    val piece = stringField(delta, "thinking")
+                                    if (!piece.isNullOrEmpty()) emit(StreamEvent.Reasoning(piece))
                                 }
                             }
                         }
@@ -295,5 +326,14 @@ class OpenAiClient {
 
     private companion object {
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        /**
+         * A string field of a delta, or null when the field is absent or not a string.
+         *
+         * `jsonPrimitive` on a JSON null would answer the text "null", and a chunk with
+         * `"reasoning": null` is exactly what a provider sends before it starts thinking.
+         */
+        fun stringField(container: JsonObject?, key: String): String? =
+            (container?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     }
 }
