@@ -652,11 +652,27 @@ class ChatRepository(
                         }
                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
                         var truncated: StreamEvent.Truncated? = null
-                        val history = forWire(
-                            _messages.value.filter {
-                                it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
-                            }
+                        val window = WireHistory.fit(
+                            forWire(
+                                _messages.value.filter {
+                                    it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
+                                }
+                            )
                         )
+                        val history = window.messages
+                        if (window.leftOut > 0 && window.note.isNotBlank()) {
+                            // The model is told what it is no longer reading, and the user is told
+                            // once: the transcript on the phone still has every message.
+                            systemPrompt = systemPrompt.trimEnd() + "\n\n" + window.note
+                            if (_messages.value.lastOrNull()?.content != window.note) {
+                                setMessages(
+                                    _messages.value + ChatMessage(
+                                        role = ChatMessage.Role.SYSTEM,
+                                        content = window.note
+                                    )
+                                )
+                            }
+                        }
 
                         // Fragments arrive per token; the list is rebuilt per flush, not per token.
                         val streamed = StreamBuffer()
