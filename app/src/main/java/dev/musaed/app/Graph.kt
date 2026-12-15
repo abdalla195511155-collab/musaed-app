@@ -66,6 +66,8 @@ object Graph {
         )
     }
     val projects: ProjectStore by lazy { ProjectStore(app()) }
+    /** What the app remembers between turns and chats; the chat reads the same instance. */
+    val memory: MemoryStore by lazy { MemoryStore(app()) }
     val artifacts: ArtifactStore by lazy { ArtifactStore(app()) }
     val audit: AuditStore by lazy { AuditStore(app()) }
     val fileRecords: FileRecordStore by lazy { FileRecordStore(app()) }
@@ -84,7 +86,8 @@ object Graph {
             gateway = extensionGateway,
             pluginSkills = extensionSkills,
             artifacts = artifacts,
-            fileRecords = fileRecords
+            fileRecords = fileRecords,
+            memory = memory
         )
     }
 

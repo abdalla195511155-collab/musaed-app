@@ -57,6 +57,19 @@ class KeySheetShotsTest : AppUiTest() {
         capture("06-performance")
     }
 
+    /**
+     * Memory has to be readable, not just written: the section shows every line the app keeps and
+     * a way to drop it, so the picture is of real notes on the real screen.
+     */
+    @Test
+    fun theMemorySectionShowsWhatIsKept() {
+        Graph.memory.remember("بيسلّم التقارير بصيغة PDF", source = "user")
+        Graph.memory.remember("دفتر الأستاذ بتاع شركة النور", scope = "chat-demo")
+        waitForText("المفاتيح والموديل")
+        compose.onNodeWithText("اللي التطبيق فاكره عنك").performScrollTo()
+        capture("07-memory")
+    }
+
     @Test
     fun theKeySheetShowsItsWholeValuesAndOffersTheModels() {
         waitForText("المفاتيح والموديل")

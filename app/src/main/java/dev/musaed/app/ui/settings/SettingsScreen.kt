@@ -102,6 +102,8 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val storageError by viewModel.storageError.collectAsState()
     val artifacts by dev.musaed.app.Graph.artifacts.artifacts.collectAsState()
+    val memory = dev.musaed.app.Graph.memory
+    val memories by memory.notes.collectAsState()
     val storageUsed = artifacts.sumOf { it.sizeBytes }
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -486,6 +488,54 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            item {
+                Text("الذاكرة", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            "اللي التطبيق فاكره عنك",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "بيتحفظ من كلامك في المحادثة، وبيظهر للموديل في أول كل دور. " +
+                                "اللي هنا هو كل اللي محفوظ، وتقدر تمسح أي سطر أو تمسح الكل.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (memories.isEmpty()) {
+                            Text(
+                                "لسه مفيش حاجة محفوظة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                        memories.forEach { note ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) {
+                                Text(
+                                    note.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { memory.forget(note.id) }) { Text("امسح") }
+                            }
+                        }
+                        if (memories.isNotEmpty()) {
+                            TextButton(onClick = { memory.clear() }) { Text("امسح الكل") }
+                        }
                     }
                 }
             }
