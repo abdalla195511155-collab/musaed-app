@@ -1,0 +1,73 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt
+index 52f3b9a..a70515e 100644
+--- a/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/AddOnInstallShotsTest.kt
+@@ -175,14 +175,28 @@ class AddOnInstallShotsTest : AppUiTest() {
+         .fetchSemanticsNodes()
+         .isNotEmpty()
+
+-    /** The app said something back: an error banner, or its own refusal of the repository. */
+-    private fun failedShown() = hasText("رفض") || hasText("خطأ") || hasText("فشل")
++    /**
++     * The app said something back: an error banner, or its own refusal of the repository.
++     *
++     * It used to match the bare words "رفض" and "فشل", and the screen's own standing sentence
++     * ("لو الريبو فيه كود لازم يشتغل، التطبيق بيرفض ويقولك أقرب طريق") contains "رفض". So this
++     * returned true the instant the screen was on, before the scan had said anything at all: the
++     * test reported "a message from the app" and quoted a sentence that is always there, and the
++     * scan it was supposed to judge never got a fair chance. These are the actual surfaces.
++     */
++    private fun failedShown() = hasText("حصل خطأ") ||
++        hasText("الريبو ده فيه") ||
++        hasText("مفيش مكوّن واحد في جذر الريبو") ||
++        hasText("التثبيت فشل")
+
+     /** The sentence the app is showing, so a failure names the app's words and not the test's. */
+     private fun saidSoFar(): String {
+         val onScreen = screenText()
+         val line = onScreen.split(" | ")
+-            .firstOrNull { it.contains("خطأ") || it.contains("رفض") || it.contains("فشل") }
++            .firstOrNull {
++                it.contains("حصل خطأ") || it.contains("الريبو ده فيه") ||
++                    it.contains("مفيش مكوّن") || it.contains("التثبيت فشل")
++            }
+         return line ?: onScreen.take(400)
+     }
+
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
+index f955008..31bc035 100644
+--- a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
+@@ -38,8 +38,13 @@ class AddOnsSharedReviewTest : AppUiTest() {
+         val componentsBefore = Graph.extensions.records.value.size
+         preview("https://github.com/anthropics/knowledge-work-plugins.git")
+         awaitTrue(90_000) { hasText("البلجنات اللي في الريبو") }
+-        assertTrue("Finance is missing from the catalog", scrollToText("Finance") || scrollToText("finance"))
+-        tap(if (hasText("Finance")) "Finance" else "finance")
++        // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
++        // looking for "Finance" here waited on a word this screen never shows.
++        assertTrue(
++            "Finance is missing from the catalog",
++            scrollToText("التمويل") || scrollToText("Finance") || scrollToText("finance")
++        )
++        tap(if (hasText("التمويل")) "التمويل" else if (hasText("Finance")) "Finance" else "finance")
+         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
+     }
+
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+index da19713..44648e8 100644
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -135,6 +135,10 @@ class DesignCaptureTest : AppUiTest() {
+         screen(2, "add-menu") {
+             withManualClock { tapDescExact(ADD_BUTTON) }
+             awaitTrue(20_000) { hasText("إرفاق ملف أو صورة") && hasText("المهارات والإضافات") }
++            // The composer keeps focus when the add button is tapped, so the keyboard stays up
++            // over the bottom of the sheet. The app hides it when the menu opens; this waits for
++            // that to land instead of photographing whatever is on screen a frame later.
++            dismissKeyboard()
+             capture(2, "add-menu", needsPaint = true)
+         }
+
