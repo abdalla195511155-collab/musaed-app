@@ -190,7 +190,7 @@ index a70515e..c232c98 100644
      /**
       * The app said something back: an error banner, or its own refusal of the repository.
 diff --git a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
-index 31bc035..cfbec7a 100644
+index 31bc035..b79fa0f 100644
 --- a/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/AddOnsSharedReviewTest.kt
 @@ -17,16 +17,35 @@ class AddOnsSharedReviewTest : AppUiTest() {
@@ -257,7 +257,7 @@ index 31bc035..cfbec7a 100644
 +        // The list prints the component's Arabic name - the map names "finance" «التمويل» - so
 +        // looking for "Finance" here waited on a word this screen never shows.
 +        val tapped = listOf("التمويل", "Finance", "finance").firstOrNull { name ->
-+            runCatching { jumpToAndTap(name, 40); true }.getOrDefault(false)
++            runCatching { jumpToAndTap(name, 40, exact = true); true }.getOrDefault(false)
 +        }
 +        assertTrue("Finance is missing from the catalog", tapped != null)
          verifyReviewWithoutInstall(legacyBefore, componentsBefore)
@@ -505,7 +505,7 @@ index 679877c..608bf92 100644
          try {
              // The card asks which app first, and the sheet lists the apps this phone really has.
 diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
-index 6d819ea..717af94 100644
+index 6d819ea..9ce95c1 100644
 --- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 +++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
 @@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
@@ -539,9 +539,9 @@ index 6d819ea..717af94 100644
 +     * helper) until its ceiling. ScrollBy is a synchronous jump; the clock is advanced between
 +     * jumps. Used where a long list is scrolled with a frozen clock.
 +     */
-+    protected fun jumpToAndTap(text: String, maxJumps: Int = 80) {
++    protected fun jumpToAndTap(text: String, maxJumps: Int = 80, exact: Boolean = false) {
 +        fun shown(): Boolean = runCatching {
-+            compose.onAllNodesWithText(text, substring = true).onFirst().isDisplayed()
++            compose.onAllNodesWithText(text, substring = !exact).onFirst().isDisplayed()
 +        }.getOrDefault(false)
 +        val scrollables = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
 +        var index = 0
@@ -559,7 +559,7 @@ index 6d819ea..717af94 100644
 +            index++
 +        }
 +        assertTrue("$text never came on screen by jumping the list", shown())
-+        compose.onAllNodesWithText(text, substring = true).onFirst().performClick()
++        compose.onAllNodesWithText(text, substring = !exact).onFirst().performClick()
 +        settle()
 +    }
 +
@@ -631,3 +631,37 @@ index 6d819ea..717af94 100644
      protected fun openConnectorsFromSettings() {
          withManualClock {
              tapDesc("القائمة")
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt
+index b8ce3db..6471724 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ArtifactOpen.kt
+@@ -51,9 +51,14 @@ object ArtifactOpen {
+      * manifest carries a VIEW query for the types the app produces: without it this list would be
+      * empty on a phone that has a perfectly good reader.
+      */
+-    fun viewers(context: Context, artifact: Artifact): List<Viewer> {
++    fun viewers(context: Context, artifact: Artifact, file: File? = null): List<Viewer> {
++        val mime = artifact.mime.ifBlank { "application/octet-stream" }
++        // The intent a reader's filter is matched against has to look like the one that will be
++        // sent: a content uri and a type. A filter that names scheme="content" (which the manifest
++        // query and most readers do) never matches an intent with a type and no uri, so the list
++        // came back empty on a phone that had a perfectly good reader.
+         val intent = Intent(Intent.ACTION_VIEW).apply {
+-            type = artifact.mime.ifBlank { "application/octet-stream" }
++            if (file != null) setDataAndType(uriFor(context, file), mime) else type = mime
+         }
+         val manager = context.packageManager
+         val found = runCatching { manager.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index 33b28e9..4f858b9 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -329,7 +329,7 @@ fun ChatHomeScreen(
+     }
+
+     openWithArtifact?.let { artifact ->
+-        val viewers = remember(artifact.id) { ArtifactOpen.viewers(context, artifact) }
++        val viewers = remember(artifact.id) { ArtifactOpen.viewers(context, artifact, viewModel.fileFor(artifact)) }
+         OpenWithSheet(
+             artifact = artifact,
+             viewers = viewers,
