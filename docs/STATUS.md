@@ -7,10 +7,12 @@ Last updated: 2026-12-16 21:20 UTC+3, when the build changed hands.
 
 ## Where `main` is
 
-- `main` = `5e9a7e3`. Two commits past the release, and both touch one file, `ScanSearchShotsTest.kt`
-  (`c92d4a9`, `5e9a7e3`). No app code differs from 1.54.
-- Green on `5e9a7e3`: `Android build and tests` run `49835691864`, `Android emulator UI tests` run
-  `49835691289`. Counts were not read back out of those two logs, so this line says green, not counted.
+- `main` carries no app-code change since the 1.54 release. The commits after `3143b8f` are
+  `c92d4a9` and `5e9a7e3`, which touch only `ScanSearchShotsTest.kt`, and this board's own docs
+  commits on top of them. For the exact head, read `git log -1`; the code is the released code.
+- Green on `5e9a7e3`, the last code-carrying commit: `Android build and tests` run `49835691864`,
+  `Android emulator UI tests` run `49835691289`. Counts were not read back out of those two logs, so
+  this line says green, not counted.
 
 ## The release that is published
 
