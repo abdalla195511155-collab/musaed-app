@@ -34,6 +34,8 @@ class TurnService : Service() {
         const val LIMIT_MS = 15 * 60 * 1000L
 
         const val LIMIT_TEXT = "لحد 15 دقيقة"
+
+        const val NOTIFICATION_ID = 4101
     }
 
     private var startedAt = 0L
@@ -87,10 +89,6 @@ class TurnService : Service() {
             .setSilent(true)
             .setContentIntent(open)
             .build()
-    }
-
-    private companion object {
-        const val NOTIFICATION_ID = 4101
     }
 }
 

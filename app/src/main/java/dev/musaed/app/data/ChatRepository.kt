@@ -11,6 +11,7 @@ import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ForkedSkill
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.SkillPolicy
+import dev.musaed.app.TurnKeepAlive
 import dev.musaed.app.data.python.CodeRunner
 import dev.musaed.app.data.python.PythonRuntime
 import dev.musaed.app.data.python.PythonTool
