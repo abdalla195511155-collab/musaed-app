@@ -95,7 +95,10 @@ class TurnStepsTest {
             stoppedBy = "وقفت عند حد 40 جولة أدوات"
         )
         val summary = TurnSteps.summary(progress, now = 73_000L)
-        assertEquals("2 خطوات · 1:12 · 1 فشل · وقفت عند حد 40 جولة أدوات", summary)
+        // «2 خطوات» is not Arabic for two: the dual is «خطوتان», and ArabicCount.steps says so.
+        // This expectation was written before that rule existed, which is why the suite was red on
+        // the commit this branch starts from.
+        assertEquals("خطوتان · 1:12 · 1 فشل · وقفت عند حد 40 جولة أدوات", summary)
     }
 
     @Test

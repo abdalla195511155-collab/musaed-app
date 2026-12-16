@@ -44,6 +44,15 @@ Last updated: 2026-12-12 00:00 UTC+3.
 
 ## In flight, not merged
 
+- `file-workspace-search`: the File Workspace's index and search, off `66ed163`. A file's text is
+  read once when it arrives, in the background, from a queue on disk, and kept; a search over the
+  user's files and the assistant's outputs answers from it, folding the Arabic spellings of a word
+  before comparing anything. The viewer draws the kept text instead of reading the file again.
+  Tests: `ArabicSearchTextTest`, `StoredContentTest`, `ExtractionQueueTest`, `FileIndexTest`,
+  `FileWorkspaceTest` (JVM), `FileSearchTest` (emulator). Known limit, written here rather than
+  left unsaid: the reading runs while the app is alive and resumes on the next launch; it does not
+  run while the app is closed, which needs Android's own job scheduler and has not been added.
+
 - `fix-freeze-row`: a sheet with no title block froze its header plus the first data row, and its
   used range was one row too tall. Test added.
 - `fix-connector-silence`: a lookup that came back empty because every connector refused was read

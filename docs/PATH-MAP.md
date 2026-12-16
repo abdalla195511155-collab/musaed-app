@@ -50,6 +50,12 @@ they are corrected below and the tests that were missing were added.
 | How much room the files take | Files screen, above the list | the total, that nothing was deleted, and the delete button as the action | `StoragePressureTest` |
 | Save a file to the phone | row, save | the system save dialog, real bytes, not the preview | `FilesOpenTest` (path), no test of the write itself |
 | Damaged files index | Files screen | banner naming the data, plus the kept copy listed | `DamagedDataTest`, `FilesViewModelTest` |
+| Search every file for a word | Files screen, search box | results from the user's files and the assistant's outputs, with the words around the match; tapping one opens it in the same viewer | `FileWorkspaceTest`, `FileIndexTest`, `FileSearchTest` |
+| A word spelled differently from the file | search box | the same results: the alef, the taa marbuta, the short vowels and the tatweel are folded before anything is compared | `ArabicSearchTextTest`, `FileIndexTest` |
+| A file with no text in it | search box, or the row | the row says why (a picture, a scan, a format not read), and the empty answer says how many files could not be searched | `FileWorkspaceTest`, `FileIndexTest` |
+| Files still being read | Files screen, under the box | the count waiting, the name being read, and a note that the answer is not final | `FileWorkspaceTest` |
+| Open a file after it was read | tap a row | the text kept at ingest, not a second read of the file | `StoredContentTest`, `FileWorkspaceTest` |
+| The app closed while files were waiting | next launch | the queue on disk is picked up where it stopped, and a file that cannot be read is failed aloud after its attempts | `ExtractionQueueTest`, `FileWorkspaceTest` |
 
 ## Workbooks
 
