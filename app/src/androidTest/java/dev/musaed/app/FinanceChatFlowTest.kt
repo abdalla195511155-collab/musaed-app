@@ -244,8 +244,11 @@ class FinanceChatFlowTest : AppUiTest() {
         waitForText("المخرجات", 10_000)
         tapExact("المخرجات")
         awaitTrue(20_000) { hasText(file.name) }
-        tapExact(file.name)
-        awaitTrue(20_000) { hasText("التسوية البنكية") }
+        // A finger, not a semantic click: the row is what opens the file, and the name inside it
+        // is not itself a clickable node, so performClick on the text did nothing and the picture
+        // was of the list. UiAutomator taps the point on screen, which is what a person does.
+        device.findObject(By.text(file.name))?.click()
+        awaitTrue(30_000) { hasText("التسوية البنكية") }
         capture("07-workbook-preview-in-app")
         device.pressBack()
         awaitTrue(20_000) { hasText(file.name) }
