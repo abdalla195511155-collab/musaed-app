@@ -462,7 +462,13 @@ abstract class AppUiTest {
         )
         val node = device.wait(
             androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(text)),
-            10_000
+            5_000
+        ) ?: device.wait(
+            // A row often carries more than its name: "finance (8 مهارة)" is one line of text.
+            androidx.test.uiautomator.Until.findObject(
+                androidx.test.uiautomator.By.textContains(text)
+            ),
+            5_000
         ) ?: throw AssertionError("no row showing «$text»")
         node.click()
         settle()

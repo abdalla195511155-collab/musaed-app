@@ -141,11 +141,14 @@ class AddOnInstallShotsTest : AppUiTest() {
 
     private fun step(name: String) = Log.i("MusaedShots", "step: $name")
 
-    /** The review screen's own button, exactly: "التثبيت فشل" also contains the word as a substring. */
-    private fun reviewShown() = compose
-        .onAllNodesWithText("تثبيت", substring = false)
-        .fetchSemanticsNodes()
-        .isNotEmpty()
+    /**
+     * The review is what the scan produces, and it says so at its top: "الفحص قبل التثبيت".
+     *
+     * This used to look for the install button, which is further down the sheet and only exists
+     * once the sheet is scrolled — so a scan that had worked perfectly was reported as one that
+     * never reached the review.
+     */
+    private fun reviewShown() = hasText("الفحص قبل التثبيت")
 
     /**
      * Whether this emulator can reach GitHub at all, measured here instead of assumed. It runs off
