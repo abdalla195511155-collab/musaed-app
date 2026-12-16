@@ -50,8 +50,11 @@ class ExtensionCommands(
      */
     fun expand(token: String?, arguments: String): String? {
         val (record, command) = find(token) ?: return null
-        val body = readFile(record, command.entryPath) ?: return null
-        return substitute(body, arguments)
+        val raw = readFile(record, command.entryPath) ?: return null
+        // The front matter is the command's own description of itself, not instruction: sending it
+        // put `---`, `description:` and `argument-hint:` into the turn, and into the bubble the
+        // person reads, which is what the first picture of this feature showed.
+        return substitute(FrontMatter.body(raw), arguments)
     }
 
     /** The body of one command of one component, read from the installed copy. */

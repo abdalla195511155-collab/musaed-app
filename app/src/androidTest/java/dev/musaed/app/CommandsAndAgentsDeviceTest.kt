@@ -148,6 +148,10 @@ class CommandsAndAgentsDeviceTest : AppUiTest() {
             "the token itself is not sent as words: $sent",
             !sent.contains("/brainstorm")
         )
+        assertTrue(
+            "the command's front matter is not sent as instruction: $sent",
+            !sent.contains("argument-hint") && !sent.contains("description: Brainstorm")
+        )
     }
 
     @Test

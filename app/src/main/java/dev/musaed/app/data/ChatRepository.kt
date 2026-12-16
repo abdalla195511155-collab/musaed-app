@@ -537,7 +537,10 @@ class ChatRepository(
 
         val userMessage = ChatMessage(
             role = ChatMessage.Role.USER,
-            content = prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
+            // A command's body is the instruction the turn runs, not something the person typed:
+            // the bubble keeps their own words and the model gets the expanded command.
+            content = if (commandBody != null) raw
+            else prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
             attachments = attachments,
             at = System.currentTimeMillis()
         )
