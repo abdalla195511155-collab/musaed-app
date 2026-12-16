@@ -96,7 +96,7 @@ class OcrAccuracyTest {
 
     /** The engine that does read it, on a clean scan, a photo and a bad photo. */
     @Test
-    fun tesseractReadsTheStatementPage() = runBlocking {
+    fun tesseractReadsTheStatementPage() = runBlocking<Unit> {
         val engine = TesseractOcr.open(app)
         try {
             for (name in listOf(clean, photo, hardPhoto)) {
@@ -120,7 +120,7 @@ class OcrAccuracyTest {
      * every page goes through the renderer and then the engine.
      */
     @Test
-    fun aScannedPdfIsReadPageByPageThroughTheRenderer() = runBlocking {
+    fun aScannedPdfIsReadPageByPageThroughTheRenderer() = runBlocking<Unit> {
         val file = copyAsset(pdf)
 
         // The app's own PDF reader, on the same bytes: this is why OCR is needed at all.
