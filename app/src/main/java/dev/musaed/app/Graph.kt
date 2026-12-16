@@ -21,6 +21,8 @@ import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.ExtensionStore
 import dev.musaed.app.data.extensions.HttpToolRunner
+import dev.musaed.app.data.ocr.ScanReader
+import dev.musaed.app.data.ocr.ScannedText
 import dev.musaed.app.data.search.ExtractionQueue
 import dev.musaed.app.data.search.FileIndex
 import dev.musaed.app.data.search.FileWorkspace
@@ -84,7 +86,18 @@ object Graph {
      * the queue, the index and the screen's view of both cannot disagree.
      */
     val fileWorkspace: FileWorkspace by lazy {
-        FileWorkspace(fileRecords, artifacts, fileIndex, extractionQueue)
+        FileWorkspace(
+            records = fileRecords,
+            artifacts = artifacts,
+            index = fileIndex,
+            queue = extractionQueue,
+            // The recognizer is on the device and offline: a scanned statement is read on this
+            // background pass, and what it read lands in the same index as a normal document.
+            scanner = object : ScanReader {
+                override suspend fun read(file: java.io.File, mime: String) =
+                    ScannedText.read(app(), file, mime)
+            }
+        )
     }
     val ingest: FileIngestor by lazy {
         FileIngestor(fileRecords, fileContent) { record -> fileWorkspace.onStored(record) }

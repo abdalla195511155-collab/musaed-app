@@ -5,6 +5,8 @@ import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.extract.TextExtraction
+import dev.musaed.app.data.ocr.ScanReader
+import dev.musaed.app.data.ocr.ScanReading
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +37,11 @@ class FileWorkspace(
     private val artifacts: ArtifactStore,
     private val index: FileIndex,
     private val queue: ExtractionQueue,
+    /**
+     * Reads the files that carry no text of their own: a picture, or a PDF of scanned pages.
+     * Absent in tests that only care about documents, which is why it has a default.
+     */
+    private val scanner: ScanReader? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
 
@@ -143,7 +150,7 @@ class FileWorkspace(
         }
     }
 
-    private fun drain() {
+    private suspend fun drain() {
         val deferred = HashSet<String>()
         while (true) {
             val job = queue.claimNext(deferred) ?: break
@@ -195,7 +202,7 @@ class FileWorkspace(
 
     private data class Outcome(val ok: Boolean, val reason: String, val permanent: Boolean = false)
 
-    private fun read(job: ExtractionJob): Outcome {
+    private suspend fun read(job: ExtractionJob): Outcome {
         val target = targetOf(job) ?: return Outcome(false, missingReason(job), permanent = true)
         if (target.sizeBytes > TextExtraction.MAX_BYTES) {
             return store(job, target, StoredContent.tooLarge())
@@ -203,7 +210,17 @@ class FileWorkspace(
         val bytes = runCatching { File(target.path).readBytes() }.getOrElse {
             return Outcome(false, "مقدرتش أقرا الملف من المخزن: ${it.message ?: "سبب غير معروف"}")
         }
-        return store(job, target, StoredContent.of(target.name, target.mime, bytes))
+        val content = StoredContent.of(target.name, target.mime, bytes)
+        // A document that read its own text is done. A picture, or a PDF of scanned pages, has
+        // nothing yet, and that is where the on-device recognizer comes in. It runs on this same
+        // background pass, so the index is filled the same way whether the text came from the
+        // file or from its pixels.
+        val read = scanner?.let { engine ->
+            runCatching {
+                ScanReading.content(content, engine, File(target.path), target.mime, target.name)
+            }.getOrElse { content }
+        } ?: content
+        return store(job, target, read)
     }
 
     private fun store(job: ExtractionJob, target: Target, content: StoredContent): Outcome {
