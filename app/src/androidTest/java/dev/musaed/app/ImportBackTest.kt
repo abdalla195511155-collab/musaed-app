@@ -38,7 +38,9 @@ class ImportBackTest : AppUiTest() {
         device.pressBack()
 
         // The chat underneath is what a person expects, and the app is still the app: a closed
-        // activity would leave no window to find this text in at all.
-        waitForText("إيه اللي في دماغك", 20_000)
+        // activity would leave no window to find this text in at all. The composer's own hint is
+        // what the chat always shows; its welcome line only appears once a key is set up, and this
+        // test does not set one.
+        waitForText("اسأل أي حاجة", 20_000)
     }
 }
