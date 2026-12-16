@@ -95,7 +95,9 @@ class TurnStepsTest {
             stoppedBy = "وقفت عند حد 40 جولة أدوات"
         )
         val summary = TurnSteps.summary(progress, now = 73_000L)
-        assertEquals("2 خطوات · 1:12 · 1 فشل · وقفت عند حد 40 جولة أدوات", summary)
+        // Two steps take the dual in Arabic, which is the same rule ArabicCountTest pins; this
+        // copy of the expectation was left behind when the counting was fixed.
+        assertEquals("خطوتان · 1:12 · 1 فشل · وقفت عند حد 40 جولة أدوات", summary)
     }
 
     @Test
