@@ -94,7 +94,7 @@ abstract class AppUiTest {
         val safe = where.replace(Regex("[^A-Za-z0-9_.-]"), "-").take(60)
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         runCatching {
-            File(dir, "failure-$safe.png").outputStream().use { device.takeScreenshot(it) }
+            device.takeScreenshot(File(dir, "failure-$safe.png"))
         }
         runCatching {
             device.dumpWindowHierarchy(File(dir, "failure-$safe.xml"))
