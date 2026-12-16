@@ -225,13 +225,16 @@ class FileIndex(private val file: File) {
 
     private fun open(): SQLiteDatabase {
         db?.let { return it }
-        val opened = runCatching { openFile() }.getOrElse {
+        val opened = runCatching {
+            openFile().also { it.execSQL(CREATE_DOCUMENTS) }
+        }.getOrElse {
             // Everything in this file is derived from the user's files, which are still on disk,
-            // so a damaged index is thrown away and rebuilt instead of failing every search.
+            // so a damaged index is thrown away and rebuilt instead of failing every search for
+            // ever. A file that is not a database opens without complaint and only fails on the
+            // first statement, which is why the schema is created inside the same attempt.
             runCatching { file.delete() }
-            openFile()
+            openFile().also { it.execSQL(CREATE_DOCUMENTS) }
         }
-        opened.execSQL(CREATE_DOCUMENTS)
         fullText = runCatching { opened.execSQL(CREATE_FULL_TEXT) }.isSuccess
         db = opened
         return opened
