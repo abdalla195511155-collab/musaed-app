@@ -74,17 +74,6 @@ class FileIngestor(
                 )
             }
 
-<<<<<<< HEAD
-            is FileKind.Ok -> records.add(
-                FileRecord(
-                    displayName = displayNameFor(name),
-                    originalName = name,
-                    mime = kind.mime,
-                    sizeBytes = stored.sizeBytes,
-                    sha256 = stored.sha256,
-                    storagePath = content.file(stored.sha256).absolutePath,
-                    projectId = projectId
-=======
             is FileKind.Ok -> {
                 val record = records.add(
                     FileRecord(
@@ -93,9 +82,9 @@ class FileIngestor(
                         mime = kind.mime,
                         sizeBytes = stored.sizeBytes,
                         sha256 = stored.sha256,
-                        storagePath = content.file(stored.sha256).absolutePath
+                        storagePath = content.file(stored.sha256).absolutePath,
+                        projectId = projectId
                     )
->>>>>>> ebbf4c1 (Read a file's text once, keep it, and search it)
                 )
                 runCatching { onStored(record) }
                 record
