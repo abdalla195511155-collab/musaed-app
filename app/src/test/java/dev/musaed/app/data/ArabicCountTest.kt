@@ -20,7 +20,9 @@ class ArabicCountTest {
         assertEquals("10 خطوات", ArabicCount.steps(10))
         assertEquals("11 خطوة", ArabicCount.steps(11))
         assertEquals("21 خطوة", ArabicCount.steps(21))
-        assertEquals("22 خطوتان", ArabicCount.steps(22))
+        // 22 is one of the compound numbers: the noun after it is the singular accusative, the
+        // same shape as 11, not the dual that belongs to exactly two.
+        assertEquals("22 خطوة", ArabicCount.steps(22))
         assertEquals("100 خطوة", ArabicCount.steps(100))
         assertEquals("101 خطوة", ArabicCount.steps(101))
     }
