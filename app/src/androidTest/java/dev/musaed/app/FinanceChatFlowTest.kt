@@ -229,9 +229,21 @@ class FinanceChatFlowTest : AppUiTest() {
         assertTrue("Receipt name was not sent back to the model", second.contains(file.name))
         assertFalse("A stale instruction survived", second.contains("pass them to write_file as they are"))
 
-        assertTrue("File card was not shown", scrollToExactText(file.name))
+        // The card is at the end of a long message; give the list a moment to settle before
+        // deciding it is not there. This asserted once and failed on a frame that was still moving.
+        var cardShown = false
+        awaitTrue(20_000) { cardShown = scrollToExactText(file.name); cardShown }
+        assertTrue("File card was not shown", cardShown)
         waitForText("فتح باستخدام")
         capture("03-reconciliation-file-card")
+
+        // The app's own preview of the workbook, which is what he opens first: the sheets it really
+        // has, with their headers and their numbers, not a sentence about them.
+        tapExact(file.name)
+        awaitTrue(20_000) { hasText("التسوية البنكية") }
+        capture("07-workbook-preview-in-app")
+        device.pressBack()
+        waitForText("التسوية خلصت", 20_000)
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.runOnIdle { Graph.chat.openChat(chatId) }

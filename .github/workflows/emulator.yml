@@ -219,7 +219,11 @@ jobs:
           disable-animations: true
           # One line, on purpose: the action hands each line of `script` to `sh -c` on its own,
           # so a multi-line if/fi arrived as a fragment and died with "end of file unexpected".
+          # The URL has to be exported: the script reads it from the environment, and the first
+          # attempt passed it nowhere, so the install step reported "nothing to install".
           script: bash -c 'bash .github/scripts/run-instrumented.sh; status=$?; bash .github/scripts/published-apk-shot.sh; exit $status'
+        env:
+          RELEASE_APK_URL: ${{ github.event.inputs.release_apk_url }}
 
       # The workbook and the pictures live in the app's own external files, and on API 30 the
       # shell cannot read another app's files: every run until now uploaded an empty exports
