@@ -254,10 +254,8 @@ class FinanceChatFlowTest : AppUiTest() {
         // picture says only that something is wrong, not what the screen showed.
         Thread.sleep(4_000)
         capture("07-workbook-preview-in-app")
-        assertTrue(
-            "the workbook did not open in the app's own viewer",
-            awaitTrue(30_000) { hasText("التسوية البنكية") }
-        )
+        awaitTrue(30_000) { hasText("التسوية البنكية") }
+        assertTrue("the workbook did not open in the app's own viewer", hasText("التسوية البنكية"))
         capture("07b-workbook-sheets")
         device.pressBack()
         awaitTrue(20_000) { hasText(file.name) }

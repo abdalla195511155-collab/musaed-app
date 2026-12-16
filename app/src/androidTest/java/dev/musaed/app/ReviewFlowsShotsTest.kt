@@ -161,7 +161,8 @@ class ReviewFlowsShotsTest : AppUiTest() {
             assertTrue("the card was not on screen", card != null)
             card!!.click()
             // The preview, in the app: the file's own text, and the app still in front.
-            assertTrue("the file did not open inside the app", awaitTrue(20_000) { hasText("a,b") })
+            awaitTrue(20_000) { hasText("a,b") }
+            assertTrue("the file did not open inside the app", hasText("a,b"))
             assertTrue(
                 "tapping the card left the app",
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
