@@ -237,13 +237,18 @@ class FinanceChatFlowTest : AppUiTest() {
         waitForText("فتح باستخدام")
         capture("03-reconciliation-file-card")
 
-        // The app's own preview of the workbook, which is what he opens first: the sheets it really
-        // has, with their headers and their numbers, not a sentence about them.
+        // The app's own preview of the workbook, opened the way he opens it: from المخرجات, not
+        // by tapping the chat card. Tapping the card's own button hands the file to another app,
+        // and the next assertion then ran with no Compose hierarchy at all.
+        tapDescExact("القائمة")
+        waitForText("المخرجات", 10_000)
+        tapExact("المخرجات")
+        awaitTrue(20_000) { hasText(file.name) }
         tapExact(file.name)
         awaitTrue(20_000) { hasText("التسوية البنكية") }
         capture("07-workbook-preview-in-app")
         device.pressBack()
-        waitForText("التسوية خلصت", 20_000)
+        awaitTrue(20_000) { hasText(file.name) }
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.runOnIdle { Graph.chat.openChat(chatId) }
