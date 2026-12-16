@@ -171,7 +171,7 @@ object TurnSteps {
     fun summary(progress: TurnProgress, now: Long): String {
         val parts = mutableListOf<String>()
         val steps = progress.steps.size
-        if (steps > 0) parts += if (steps == 1) "خطوة واحدة" else "$steps خطوات"
+        if (steps > 0) parts += ArabicCount.steps(steps)
         val elapsed = clock(progress.elapsedMs(now))
         if (elapsed.isNotEmpty()) parts += elapsed
         if (progress.failed > 0) parts += "${progress.failed} فشل"

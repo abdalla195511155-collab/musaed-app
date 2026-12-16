@@ -711,7 +711,12 @@ private fun MessageRow(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = call.name,
+                                // What the call did, in the same plain words the steps panel uses:
+                                // `musaed__reconcile_files` alone tells the person nothing.
+                                text = dev.musaed.app.data.TurnSteps.label(
+                                    call.name,
+                                    runCatching { call.argumentsJson }.getOrDefault("{}")
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -865,8 +870,8 @@ private fun ThinkingTurnBlock(
     val seconds = if (thoughtMs > 0L) thoughtMs / 1000 else 0L
     val base = when {
         live -> "بيفكّر…"
-        steps.isNotEmpty() && seconds >= 1 -> "فكّر $seconds ثواني · ${steps.size} خطوات"
-        steps.isNotEmpty() -> "${steps.size} خطوات"
+        steps.isNotEmpty() && seconds >= 1 -> "فكّر $seconds ثواني · ${dev.musaed.app.data.ArabicCount.steps(steps.size)}"
+        steps.isNotEmpty() -> dev.musaed.app.data.ArabicCount.steps(steps.size)
         seconds >= 1 -> "فكّر $seconds ثواني"
         else -> "التفكير"
     }

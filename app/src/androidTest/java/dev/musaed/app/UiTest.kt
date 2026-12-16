@@ -172,11 +172,14 @@ abstract class AppUiTest {
     }
 
     protected fun seedKey(
-        // The label the app draws under an answer is the key's own label, so a test that calls its
-        // key "مفتاح تجريبي" puts those words on every screenshot. It is named like a real key now.
-        label: String = "NVIDIA",
+        // The label the app draws under an answer is the key's own label, so it has to be honest:
+        // neither «مفتاح تجريبي» (which the owner asked to remove) nor a real provider's name on a
+        // canned reply. "test" says what it is without announcing anything.
+        label: String = "test",
         baseUrl: String = "https://api.openai.com/v1",
-        model: String = "gpt-4o-mini",
+        // His model by default: a screenshot from a run is meant to look like his phone. The reply
+        // is canned and the label says "test", so nothing claims his model answered.
+        model: String = "nvidia/nemotron-3.5-super-vl-120b-a12b",
         apiKey: String = "sk-test-key",
         provider: Provider = Provider.OPENAI
     ): ApiKey {

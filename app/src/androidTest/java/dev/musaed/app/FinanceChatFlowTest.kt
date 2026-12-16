@@ -43,7 +43,12 @@ class FinanceChatFlowTest : AppUiTest() {
     override fun onBeforeLaunch() {
         skipOnboarding()
         provider.start()
-        seedKey(baseUrl = provider.url("/").toString())
+        // His model in the composer, with a fake key and a canned reply: the picture of a run should
+        // look like his phone, and the label says "test" so it never claims a real provider answered.
+        seedKey(
+            baseUrl = provider.url("/").toString(),
+            model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        )
         val body = "Match the two attached files with reconcile_files. Report only the file receipt."
         val entry = "finance/skills/reconciliation/SKILL.md"
         Graph.extensions.install(InstallPlan(
