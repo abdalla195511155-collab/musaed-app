@@ -344,6 +344,14 @@ jobs:
           fi
           python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # A guard nobody has seen fail is not a guard: this breaks a fixture on purpose and requires
+      # the check above to go red, then requires it to go green again once the file is restored.
+      - name: The fixture guard still bites
+        if: always()
+        run: |
+          set -uo pipefail
+          python3 .github/scripts/no-real-data-selftest.py | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Shard summary
         if: always()
         run: |
