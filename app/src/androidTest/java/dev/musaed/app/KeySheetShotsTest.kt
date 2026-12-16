@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
@@ -95,7 +96,11 @@ class KeySheetShotsTest : AppUiTest() {
 
         // The prices live below the fold; the earlier pictures could not show whether their values
         // are clipped, which is half of what the owner reported.
-        assertTrue("the price fields are reachable", scrollToText("سعر المليون دخل"))
+        // The key sheet is a plain scrolling column, not a lazy list: every field is composed even
+        // when it is off screen, so scrollToText finds the text and returns without scrolling, and
+        // the picture came out identical to 03. performScrollTo moves the column itself.
+        compose.onNodeWithText("سعر المليون دخل").performScrollTo()
+        compose.waitForIdle()
         capture("04-prices")
     }
 }
