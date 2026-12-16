@@ -1,7 +1,7 @@
 # Reading a scanned statement on the device
 
 The question this answers: can an on-device recognizer read a photographed or scanned Arabic bank
-statement well enough that the figures in it can be trusted. Not "does OCR exist" — whether a
+statement well enough that the figures in it can be trusted. Not "does OCR exist": whether a
 balance read as `21,302.25` is the balance on the page.
 
 Everything below is measured on a generated Arabic statement page whose ground truth comes from the
@@ -11,15 +11,31 @@ IBAN, 11 dated movements and 21 figures.
 
 ## ML Kit has no Arabic model
 
-The plan assumed ML Kit's on-device text recognition could read Arabic. It cannot, because it has no
-Arabic model at all:
+The plan assumed ML Kit's on-device text recognition could read Arabic. It cannot read the Arabic
+script at all, because there is no Arabic model to load:
 
 - `com.google.mlkit:text-recognition-arabic` is not in Google's Maven repository (HTTP 404).
   `text-recognition`, `-chinese`, `-devanagari`, `-japanese` and `-korean` all resolve.
 - ML Kit's own supported-language table lists 164 Latin-script languages plus Chinese, Devanagari,
   Japanese and Korean. Arabic is not in it, and the bundled libraries are those five scripts.
-- `OcrAccuracyTest.mlKitCannotReadTheArabicStatement` runs the Latin recognizer on the statement page
-  on the emulator, so the claim is checked on a device as well as in the documentation.
+
+`OcrAccuracyTest.mlKitCannotReadTheArabicStatement` runs the Latin recognizer on the statement page
+on the emulator, and the result is more useful than "it fails": it reads the figures and returns
+zero Arabic characters.
+
+| ML Kit 16.0.1, Latin model, on the clean statement page | |
+| --- | --- |
+| Arabic characters returned | 0 |
+| Account number | exact (`608010169076001`) |
+| IBAN | exact |
+| Dates on page one | 10 of 11 |
+| Figures on page one | 19 of 21 (`1.250.75` and `28.318.55` came back with the wrong separator) |
+| Arabic descriptions | none: every one of them is missing |
+| Time | 8.0 s, against 1.3 s for Tesseract |
+
+So ML Kit is not a candidate, and not only for the prose: it drops the Arabic column entirely,
+loses one date and two figures that Tesseract gets right, takes six times as long, and returns a
+flat list of lines rather than anything a table can be rebuilt from.
 
 ## What does read it: Tesseract 5 with `ara+eng`
 
@@ -34,15 +50,15 @@ and the Arabic model does not read them. `ara+eng` reads all of them.
 ### Accuracy on the device
 
 Tesseract 5.5.1 through Tesseract4Android, run by `OcrAccuracyTest` on the emulator
-(run `49752107580`, Android API 30, x86_64), reading the same files that ship in
+(run `49758027666`, Android API 30, x86_64), reading the same files that ship in
 `app/src/androidTest/assets/ocr/`:
 
 | Case | Dates | Amounts | Account | IBAN | Closing balance | Time |
 | --- | --- | --- | --- | --- | --- | --- |
-| Clean 200 dpi scan | 11/11 | 21/21 | exact | segments reversed | exact | 1.49 s |
-| Phone photo (1500 px, 1.4°, JPEG 62) | 11/11 | 21/21 | exact | exact | exact | 1.24 s |
-| Bad photo (1080 px, 3.2°, blur, JPEG 45) | 0/11 | 0/21 | none | none | none | 0.24 s |
-| Scanned PDF, both pages through `PdfRenderer` | 14/14 | 26/26 | exact | segments reversed | exact | 2.49 s for two pages |
+| Clean 200 dpi scan | 11/11 | 21/21 | exact | segments reversed | exact | 1.34 s |
+| Phone photo (1500 px, 1.4°, JPEG 62) | 11/11 | 21/21 | exact | exact | exact | 1.14 s |
+| Bad photo (1080 px, 3.2°, blur, JPEG 45) | 0/11 | 0/21 | none | none | none | 0.22 s |
+| Scanned PDF, both pages through `PdfRenderer` | 14/14 | 26/26 | exact | segments reversed | exact | 2.24 s for two pages |
 
 The figures are the ones that matter and they are exact: every date and every amount on every
 page, on a clean scan, on a photo, and on a PDF with no text layer. The IBAN on two of the cases
@@ -87,17 +103,17 @@ better than `tessdata_fast` (20/26 vs 21/26 on the photo) and costs 27 MB instea
 
 - APK: ~5.3 MB of models plus the native libraries (~8 MB per ABI, arm64 and x86_64 are the ones
   this app builds).
-- Time: one page at 200 dpi takes a few seconds on the emulator; the run's own timings are in
+- Time: one page at 200 dpi takes 1.1 to 1.5 s on the emulator; the run's own timings are in
   `exports/ocr-summary-*.json` of the emulator job. A 63-page statement is therefore a background
-  job, not a turn of the screen — it belongs on the same queue as indexing.
+  job, not a turn of the screen: it belongs on the same queue as indexing.
 
 ## Wiring it into ingest
 
 The engine, the renderer and the folding are in `app/src/main/java/dev/musaed/app/data/ocr/`:
 
-- `ScannedText.read(context, file, mime)` — a picture or a PDF in, an `OcrOutcome` out.
-- `PdfPages.forEachPage(file, dpi, maxPages)` — Android's `PdfRenderer`, page by page.
-- `OcrText` — Arabic-Indic and Persian digits folded to ASCII, bidi marks stripped, amounts, dates
+- `ScannedText.read(context, file, mime)`: a picture or a PDF in, an `OcrOutcome` out.
+- `PdfPages.forEachPage(file, dpi, maxPages)`: Android's `PdfRenderer`, page by page.
+- `OcrText`: Arabic-Indic and Persian digits folded to ASCII, bidi marks stripped, amounts, dates
   and account-digit runs pulled out. Pure Kotlin, covered by `OcrTextTest` in the fast gate.
 
 The one call that wires it into the file pipeline belongs at the extraction step the index branch
