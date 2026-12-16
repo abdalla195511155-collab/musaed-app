@@ -70,6 +70,13 @@ class FinanceSkillsLiveTest : AppUiTest() {
 
     override fun onBeforeLaunch() {
         skipOnboarding()
+        // The workflow hands the run its own GitHub token. Without it the app scans github.com on
+        // the 60-requests-an-hour anonymous budget, which a shared runner IP has usually spent:
+        // run 49862168161 stopped on exactly that ("GitHub وقف الطلبات مؤقتًا").
+        val githubToken = InstrumentationRegistry.getArguments().getString("musaedGithubToken")
+        if (!githubToken.isNullOrBlank()) {
+            Graph.settings.update { it.copy(githubToken = githubToken) }
+        }
     }
 
     @Test
