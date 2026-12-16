@@ -53,8 +53,12 @@ class CommandsAndAgentsReviewShotTest {
         "brand-voice/skills/guideline-generation/SKILL.md"
     )
 
+    // The bundle lives in the instrumented test's own assets, which the test class loader does not
+    // see: the instrumentation's context is what opens them, the same way the device opens any
+    // asset it ships.
     private fun read(path: String): String =
-        javaClass.classLoader!!.getResourceAsStream(path)!!.bufferedReader().use { it.readText() }
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .context.assets.open(path).bufferedReader().use { it.readText() }
 
     private fun plan(): InstallPlan {
         val texts = paths.associateWith { read(it) }
