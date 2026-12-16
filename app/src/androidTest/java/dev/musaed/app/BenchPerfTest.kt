@@ -65,14 +65,25 @@ class BenchPerfTest : AppUiTest() {
         }
     }
 
+    /** Variant A: both files are spreadsheets, which is how a bank exports for a spreadsheet. */
     @Test
     fun oneMeasuredReconciliationTurn() {
         assumeTrue("no musaedApiKey was passed to the runner", apiKey != null)
+        measuredTurn("bench-gl-2026.xlsx", "bench-statement-sep-2026.xlsx", PROMPT, "xlsx-statement")
+    }
 
+    /** Variant B: the statement is the PDF a bank prints, which is the shape the app was built for. */
+    @Test
+    fun oneMeasuredTurnWithPdfStatement() {
+        assumeTrue("no musaedApiKey was passed to the runner", apiKey != null)
+        measuredTurn("bench-gl-2026.xlsx", "bench-statement-sep-2026.pdf", PROMPT_PDF, "pdf-statement")
+    }
+
+    private fun measuredTurn(glFile: String, statementFile: String, prompt: String, variant: String) {
         goToNewChat()
-        step("attach the two fixtures")
-        attachFromDownloads("bench-gl-2026.xlsx", 1)
-        attachFromDownloads("bench-statement-sep-2026.xlsx", 2)
+        step("attach the two fixtures ($variant)")
+        attachFromDownloads(glFile, 1)
+        attachFromDownloads(statementFile, 2)
         step("attached")
 
         // Files, an audit store and the transcript all survive between runs on this emulator, so
@@ -81,8 +92,8 @@ class BenchPerfTest : AppUiTest() {
         val artifactsBefore = artifactCount()
         val sentAt = System.currentTimeMillis()
 
-        typeIntoField(0, PROMPT)
-        step("prompt typed, ${PROMPT.length} characters")
+        typeIntoField(0, prompt)
+        step("prompt typed, ${prompt.length} characters")
         tapDesc("إرسال")
         step("sent")
 
@@ -166,7 +177,9 @@ class BenchPerfTest : AppUiTest() {
         }
 
         val report = JSONObject()
-        report.put("prompt", PROMPT)
+        report.put("prompt", prompt)
+        report.put("variant", variant)
+        report.put("statementFile", statementFile)
         report.put("baseUrl", baseUrl)
         report.put("model", model)
         report.put("versionName", BuildConfig.VERSION_NAME)
@@ -335,6 +348,11 @@ class BenchPerfTest : AppUiTest() {
                 "4) اكتبلي في الشات أهم 5 ملاحظات من الأرقام. " +
                 "اعمل الحساب بالأدوات اللي عندك، متحسبش في دماغك."
             )
+
+        /** The same request with the statement as the PDF a bank prints. */
+        val PROMPT_PDF = PROMPT
+            .replace("(bench-statement-sep-2026.xlsx)", "(bench-statement-sep-2026.pdf)")
+            .replace("كشف حساب البنك لشهر سبتمبر 2026 (bench-statement-sep-2026.xlsx)", "كشف حساب البنك لشهر سبتمبر 2026 (bench-statement-sep-2026.pdf)")
 
         fun artifactCountStatic(dir: File): Int = dir.listFiles()?.count { it.isFile } ?: 0
     }

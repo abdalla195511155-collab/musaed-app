@@ -118,7 +118,7 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 # and this screen ellipsises a long name, so a test that looks for the name cannot find it. They are
 # pushed under short names the picker always shows in full; the contents, and therefore what the
 # app reads, are unchanged.
-for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf bench-gl-2026.xlsx:bench-gl-2026.xlsx bench-statement-sep-2026.xlsx:bench-statement-sep-2026.xlsx; do
+for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf bench-gl-2026.xlsx:bench-gl-2026.xlsx bench-statement-sep-2026.xlsx:bench-statement-sep-2026.xlsx bench-statement-sep-2026.pdf:bench-statement-sep-2026.pdf; do
   src="app/src/androidTest/assets/${pair%%:*}"
   dst="${pair##*:}"
   adb push "$src" "/sdcard/Download/$dst" >/dev/null 2>&1 || true
