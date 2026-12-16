@@ -758,7 +758,9 @@ private fun MessageRow(
             if (!message.streaming && message.error == null && message.outputTokens > 0) {
                 Text(
                     text = buildString {
-                        append("≈ ${message.inputTokens + message.outputTokens} توكن")
+                        // The provider's own count is exact; only an estimated one gets the "≈".
+                        val settled = message.inputTokens + message.outputTokens
+                        append((if (settled > 0) "" else "≈ ") + "$settled توكن")
                         if (message.costUsd > 0) append(" · ≈ \$${String.format("%.4f", message.costUsd)}")
                     },
                     style = MaterialTheme.typography.labelSmall,

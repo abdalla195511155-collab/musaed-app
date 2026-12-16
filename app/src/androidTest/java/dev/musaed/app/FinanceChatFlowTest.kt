@@ -67,7 +67,9 @@ class FinanceChatFlowTest : AppUiTest() {
         .setBody("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n")
 
     private fun capture(name: String) {
-        val target = File(app.filesDir, "exports/$name.png")
+        // Into screenshots, not exports: exports is streamed out as base64 in the log, screenshots
+        // is uploaded as files, and a picture nobody can open is not evidence.
+        val target = File(app.filesDir, "screenshots/$name.png")
         target.parentFile?.mkdirs()
         assertTrue("Could not capture $name", device.takeScreenshot(target))
     }
@@ -185,14 +187,16 @@ class FinanceChatFlowTest : AppUiTest() {
         val chatId = Graph.chat.currentId.value
         val sendStarted = android.os.SystemClock.elapsedRealtime()
         tapDescExact("إرسال")
-        awaitTrue(30_000) { Graph.chat.approval.value?.tool == "reconcile_files" }
-        assertTrue("A workbook appeared before approval", Graph.artifacts.artifacts.value.none { it.conversationId == chatId })
+        // «السماح للكل» is on by default now, so the reconciliation runs straight away and there is
+        // no card to approve. This test waited thirty seconds for a question the app no longer asks
+        // and failed on a screen that had already produced the workbook.
+        assertTrue("allow-all is the default", Graph.settings.settings.value.allowAllTools)
+        awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&
+            Graph.artifacts.artifacts.value.any { it.conversationId == chatId } }
+        assertTrue("a permission question was put in the chat", Graph.chat.approval.value == null)
         assertTrue("The progress panel did not record the reconciliation", Graph.chat.progress.value.steps.isNotEmpty())
         capture("02-reconciliation-progress")
         val approvedAt = android.os.SystemClock.elapsedRealtime()
-        val allow = device.wait(Until.findObject(By.text("السماح مرة")), 15_000)
-        assertNotNull("The explicit approval button was not reachable", allow)
-        allow!!.click()
         awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&
             Graph.chat.messages.value.any { it.role == ChatMessage.Role.ASSISTANT && it.content.contains("التسوية خلصت") } }
         val completedAt = android.os.SystemClock.elapsedRealtime()
@@ -216,8 +220,8 @@ class FinanceChatFlowTest : AppUiTest() {
             it.parentFile?.mkdirs()
             bytes.copyTo(it, overwrite = true)
         }
-        android.util.Log.i("MusaedShots", "Finance flow synthetic timings: send-to-approval=" +
-            (approvedAt - sendStarted) + "ms, approval-to-answer=" + (completedAt - approvedAt) +
+        android.util.Log.i("MusaedShots", "Finance flow synthetic timings: send-to-workbook=" +
+            (approvedAt - sendStarted) + "ms, workbook-to-answer=" + (completedAt - approvedAt) +
             "ms, audited-tool=" + calls.single().durationMs + "ms, workbook=" + file.sizeBytes + " bytes")
         val first = provider.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8()
         val second = provider.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8()

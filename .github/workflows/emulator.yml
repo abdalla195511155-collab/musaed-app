@@ -217,7 +217,26 @@ jobs:
           # test runs. That is the emulator startup failure that kept this suite red.
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash .github/scripts/run-instrumented.sh
+          script: |
+            set +e
+            bash .github/scripts/run-instrumented.sh
+            status=$?
+            # The published build, on the device the owner installs it on. The emulator action
+            # stops the device the moment this script ends, so this has to happen here and not in
+            # a later step: the first attempt ran after the device was gone ("no devices/emulators
+            # found") and photographed nothing.
+            if [ -n "${{ github.event.inputs.release_apk_url }}" ]; then
+              mkdir -p screenshots
+              curl -sSL "${{ github.event.inputs.release_apk_url }}" -o /tmp/published.apk
+              echo "published apk: $(stat -c%s /tmp/published.apk) bytes"
+              adb uninstall dev.musaed.app || true
+              adb install -r /tmp/published.apk || echo "::warning::the published APK did not install"
+              adb shell am start -n dev.musaed.app/.MainActivity || true
+              sleep 15
+              adb exec-out screencap -p > screenshots/20-published-build-opened.png || true
+              adb shell dumpsys package dev.musaed.app | grep -E "versionCode|versionName" | head -3 || true
+            fi
+            exit $status
 
       # The workbook and the pictures live in the app's own external files, and on API 30 the
       # shell cannot read another app's files: every run until now uploaded an empty exports
@@ -352,24 +371,6 @@ jobs:
       # stay in the log as base64, which is what kept the artifact store from filling.
       # The pictures are pulled to ./screenshots by the runner script; without this step they stay
       # on a machine that is deleted at the end of the run, which is the same as not taking them.
-      # The published build, not a rebuild of it: the owner installs the asset, so the evidence has
-      # to come from that same file. It replaces the debug install (same package) and is opened by
-      # its launcher intent, then photographed.
-      - name: Install the published APK and open it
-        if: always() && github.event.inputs.release_apk_url != ''
-        run: |
-          set -uo pipefail
-          url="${{ github.event.inputs.release_apk_url }}"
-          mkdir -p screenshots
-          curl -sSL "$url" -o /tmp/published.apk
-          echo "downloaded $(stat -c%s /tmp/published.apk) bytes"
-          adb uninstall dev.musaed.app || true
-          adb install -r /tmp/published.apk
-          adb shell am start -n dev.musaed.app/.MainActivity
-          sleep 12
-          adb exec-out screencap -p > screenshots/20-published-build-opened.png
-          adb shell dumpsys package dev.musaed.app | grep -E "versionCode|versionName" | head -3
-
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@v4
