@@ -648,13 +648,15 @@ class ChatRepository(
                 _status.value = ChatStatus.Thinking(key.label)
                 var textFromThisKey = 0
                 var assistantForRound = assistantId
+                // Declared outside the try because the catch blocks need it: when the closing call
+                // is the one that fails, the app still owes the person what the turn produced.
+                var closing = false
 
                 try {
                     var round = 0
                     // The ceiling and the budget end the tool work, not the turn. When either is
                     // reached the model is asked once more with no tools offered, so it answers
                     // with what it has and the run ends with a result instead of dying mid-step.
-                    var closing = false
                     while (true) {
                         if (!closing) {
                             val overBudget = clock() > turnDeadline
