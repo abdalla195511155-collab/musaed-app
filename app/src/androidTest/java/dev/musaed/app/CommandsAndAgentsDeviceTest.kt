@@ -137,6 +137,7 @@ class CommandsAndAgentsDeviceTest : AppUiTest() {
         tapDesc("إرسال")
 
         waitForText("خلصت", 60_000)
+        shoot("command-in-chat")
         val sent = bodies.firstOrNull { it.contains("Brainstorm the topic the user named") }
         assertTrue("the command's own body reached the model: ${bodies.size} requests", sent != null)
         assertTrue(
