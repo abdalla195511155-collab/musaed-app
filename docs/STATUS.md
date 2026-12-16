@@ -3,7 +3,7 @@
 The board, as it actually is. Updated in the same pull request as every merge. If something is red,
 it says so here.
 
-Last updated: 2026-12-12 09:15 UTC+3.
+Last updated: 2026-12-16 15:25 UTC+3.
 
 ## Merged, with the run that proves it
 
@@ -43,6 +43,8 @@ describes names the pull request instead of its own squash commit, which does no
 | No skill is dropped to fit the catalog budget, and a reference file that is cut says so | `87d0b74` | run `48952788085`, 554 tests, `SkillCatalogCapTest`, proved with sixty skills and a 30,000-character file |
 | The rest of a skill's front matter: `when_to_use`, `argument-hint`, `disable-model-invocation`, `$ARGUMENTS` | `c9854f2` | run `48954355074`, 558 tests, `FrontMatterKeysTest` |
 | A skill runs on the model it names, with the tools it allows | `a557630` | run `48955223769`, 561 tests, `SkillModelToolsTest`, read from the request body the app sent |
+| Files live in a project, and a set of files feeds a chat or a skill | `37e0aa7` | unit run `49789975003`, 743 tests; emulator run `49789978249`, 75 tests across 3 shards, 0 failures; `FileProjectTest`, `FilesViewModelTest`, `ProjectFilesTest` |
+| The whole emulator suite is green again, and a repository test that needs GitHub says so when it cannot | `37e0aa7` | same emulator run: the three repository-reading tests ran on the workflow's own token instead of being skipped, and the job summary now prints every skipped test with its reason |
 
 ## The two numbers this merge was asked for
 
