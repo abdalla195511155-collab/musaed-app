@@ -50,7 +50,7 @@ class AddOnsSharedReviewTest : AppUiTest() {
         // The catalog is long: a row below the fold cannot be tapped, so it is scrolled to first.
         val row = if (hasText("Finance")) "Finance" else "finance"
         scrollToText(row)
-        tapRowText(row)
+        tapRowStartingWith(row)
         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
     }
 

@@ -457,6 +457,27 @@ abstract class AppUiTest {
      * sends a real tap to the coordinates the text occupies.
      */
     /**
+     * Taps a card row by the beginning of its text.
+     *
+     * A catalog row reads "finance (8 مهارة)", and a plain contains-match for "finance" also hits
+     * the plugin's description ("Streamline finance and accounting workflows…"), which is a label
+     * and not a row: the tap landed on prose and nothing happened.
+     */
+    protected fun tapRowStartingWith(text: String) {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        )
+        val node = device.wait(
+            androidx.test.uiautomator.Until.findObject(
+                androidx.test.uiautomator.By.textStartsWith(text)
+            ),
+            10_000
+        ) ?: throw AssertionError("no row starting with «$text»")
+        node.click()
+        settle()
+    }
+
+    /**
      * Skips the test, saying so, when api.github.com cannot be reached from this emulator.
      *
      * Two classes in this suite read a real repository: the add-on install, and the component
