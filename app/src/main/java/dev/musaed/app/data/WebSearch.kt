@@ -42,6 +42,50 @@ object WebSearch {
     /** How many of the results are actually fetched and read. */
     const val PAGES_READ = 2
 
+    const val READ_TOOL = "read_page"
+
+    /** How much of one opened page the model gets: a research step reads for depth, not a snippet. */
+    const val READ_CHARS = 6_000
+
+    /**
+     * Opening one page, not just the first two a search happened to read.
+     *
+     * A question that needs more than one source used to be one search deep: the tool fetched the
+     * top two results and the model could not choose a different page. Reading a page by its URL
+     * is what makes research a loop - search, read what matters, search again with what was
+     * learned - instead of a single guess.
+     */
+    val readDeclaration = McpTool(
+        name = READ_TOOL,
+        description = "Open one page by its URL and read its text. Use it on the results that " +
+            "matter after a web_search, then search again with what you learned when the first " +
+            "results were not enough. Cite the URL of every page you rely on.",
+        inputSchema = """{"type":"object","properties":{"url":{"type":"string","""" +
+            """"description":"the full http or https address of the page"}},"required":["url"]}""",
+        readOnly = true
+    )
+
+    fun qualifiedRead(): String = ToolBridge.qualified(SERVER, READ_TOOL)
+
+    /**
+     * The page's own text, or null when it could not be read.
+     *
+     * Only http and https are opened: a file path or another scheme is not a page, and the tool is
+     * offered to a model that may have been handed a hostile URL in a search result.
+     */
+    fun readPage(url: String, client: OkHttpClient = http): String? = runCatching {
+        val clean = url.trim()
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) return null
+        val request = Request.Builder().url(clean).header("User-Agent", AGENT).get().build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val type = response.header("Content-Type").orEmpty()
+            if (!type.contains("text/html") && !type.contains("text/plain")) return null
+            val body = response.body?.string().orEmpty()
+            pageText(body).take(READ_CHARS).takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+
     val declaration = McpTool(
         name = TOOL,
         description = "Search the web and read the top results. Returns each result's title, URL " +
