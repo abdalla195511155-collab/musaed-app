@@ -1,5 +1,6 @@
 package dev.musaed.app.data
 
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -31,8 +32,6 @@ class WebSearchReadPageTest {
                     .build()
             }
             .build()
-
-    private fun String.toMediaTypeOrNull() = okhttp3.MediaType.parse("text/html; charset=utf-8")
 
     @Test
     fun `the page's words come back without its markup`() {
