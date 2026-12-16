@@ -125,6 +125,10 @@ fun ChatHomeScreen(
     val projectName = conversations.firstOrNull { it.id == currentId }
         ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
 
+    // The file the person tapped in the chat, shown here rather than thrown to another app.
+    var viewer by remember { mutableStateOf<dev.musaed.app.data.Artifact?>(null) }
+    val artifactStore = dev.musaed.app.Graph.artifacts
+
     val context = LocalContext.current
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -159,6 +163,18 @@ fun ChatHomeScreen(
             approval != null -> listState.scrollToItem(messages.size + 2)
             messages.isNotEmpty() -> listState.animateScrollToItem(messages.size)
         }
+    }
+
+    // A file opened from the chat is a screen of its own, the same viewer the outputs screen uses,
+    // with back returning to the conversation it came from.
+    viewer?.let { open ->
+        dev.musaed.app.ui.artifacts.ArtifactViewer(
+            artifact = open,
+            store = artifactStore,
+            onBack = { viewer = null },
+            onDelete = { viewer = null }
+        )
+        return
     }
 
     Scaffold(
@@ -222,7 +238,10 @@ fun ChatHomeScreen(
                     onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
                     onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
                     onRegenerate = viewModel::regenerate,
-                    onOpenArtifact = { artifact ->
+                    // A tap on the card previews the file here, in the app, the way Claude shows a
+                    // file in the conversation. Handing it to another app is the button beside it.
+                    onOpenArtifact = { artifact -> viewer = artifact },
+                    onOpenArtifactExternal = { artifact ->
                         val file = viewModel.fileFor(artifact)
                         if (file == null) {
                             scope.launch { snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي") }
@@ -517,6 +536,7 @@ private fun Conversation(
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
     onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
+    onOpenArtifactExternal: (dev.musaed.app.data.Artifact) -> Unit,
     onRegenerate: () -> Unit,
     onAllowOnce: () -> Unit,
     onAlways: () -> Unit,
@@ -730,7 +750,11 @@ private fun MessageRow(
             // A file card appears here only when a call of this turn really wrote a file: the
             // binding is the store's own record, not the model's sentence about it.
             ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
-                ArtifactCard(artifact = artifact, onOpen = { onOpenArtifact(artifact) })
+                ArtifactCard(
+                    artifact = artifact,
+                    onOpen = { onOpenArtifact(artifact) },
+                    onOpenExternal = { onOpenArtifactExternal(artifact) }
+                )
             }
             if (message.streaming) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -1319,7 +1343,11 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
  * pretending the tap worked.
  */
 @Composable
-private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> Unit) {
+private fun ArtifactCard(
+    artifact: dev.musaed.app.data.Artifact,
+    onOpen: () -> Unit,
+    onOpenExternal: () -> Unit
+) {
     Surface(
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
         shape = RoundedCornerShape(12.dp),
@@ -1356,11 +1384,13 @@ private fun ArtifactCard(artifact: dev.musaed.app.data.Artifact, onOpen: () -> U
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            // The affordance the person taps, named: the same tap the whole card takes, said in
-            // words so it is not a mystery icon.
+            // Two actions, said apart: the card previews the file inside the app, which is what he
+            // asked for and what Claude does, and this button hands it to another app. The button
+            // takes the tap itself so a thumb aiming at it never lands on the preview.
             Surface(
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.clickable { onOpenExternal() }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),

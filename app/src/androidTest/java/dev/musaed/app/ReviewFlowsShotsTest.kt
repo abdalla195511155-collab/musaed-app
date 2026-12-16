@@ -5,9 +5,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ApiKey
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -23,6 +25,7 @@ import org.junit.Test
 class ReviewFlowsShotsTest : AppUiTest() {
 
     private val provider = MockWebServer()
+    private val written = AtomicBoolean(false)
 
     private fun capture(name: String) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -53,9 +56,21 @@ class ReviewFlowsShotsTest : AppUiTest() {
         return MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body)
     }
 
+    private fun sse(payload: String) = MockResponse()
+        .setHeader("Content-Type", "text/event-stream")
+        .setBody("data: $payload\n\ndata: [DONE]\n\n")
+
     private fun startProvider() {
         provider.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = thinkingTurn()
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path.orEmpty().endsWith("/chat/completions") && written.compareAndSet(false, true)) {
+                    // One tool call, then a plain answer: a file card bound to a real write.
+                    val args = """{"name":"notes.md","format":"csv","content":"a,b\n1,2"}"""
+                    val call = """{"tool_calls":[{"index":0,"id":"w1","function":{"name":"musaed__write_file","arguments":${JsonPrimitive(args)}}}]}"""
+                    sse("""{"choices":[{"delta":$call}]}""")
+                } else {
+                    sse("""{"choices":[{"delta":{"content":"جاهز"}}]}""")
+                }
         }
         provider.start()
     }
@@ -103,5 +118,73 @@ class ReviewFlowsShotsTest : AppUiTest() {
         assertTrue("the turn never reached the provider", sent.isNotBlank())
         assertTrue("usage was not requested", sent.contains("include_usage"))
         assertTrue("his model was not the one asked", sent.contains("nemotron-3.5-super-vl"))
+    }
+
+    /**
+     * A file the turn wrote, tapped in the chat, opens inside the app.
+     *
+     * It used to hand the file to whatever app could read it, which is not what Claude does and not
+     * what he asked for. The card now previews; the button beside it still hands the file out, and
+     * both are asserted here so neither quietly replaces the other.
+     */
+    @Test
+    fun theFileCardPreviewsInsideTheAppAndTheButtonStillHandsItOut() {
+        provider.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path.orEmpty().endsWith("/chat/completions") && written.compareAndSet(false, true)) {
+                    // One tool call, then a plain answer: a file card bound to a real write.
+                    val args = """{"name":"notes.md","format":"csv","content":"a,b\n1,2"}"""
+                    val call = """{"tool_calls":[{"index":0,"id":"w1","function":{"name":"musaed__write_file","arguments":${JsonPrimitive(args)}}}]}"""
+                    sse("""{"choices":[{"delta":$call}]}""")
+                } else {
+                    sse("""{"choices":[{"delta":{"content":"جاهز"}}]}""")
+                }
+        }
+        provider.start()
+        seedKey(provider.url("").toString())
+
+        waitForText("إيه اللي في دماغك")
+        typeIntoField(0, "اعمل ملف notes.md")
+        tapDesc("إرسال")
+        waitForText("جاهز", 60_000)
+        assertTrue("the card never appeared", scrollToText("notes.md"))
+
+        val monitor = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .addMonitor(
+                android.content.IntentFilter(android.content.Intent.ACTION_CHOOSER),
+                null,
+                false
+            )
+        try {
+            val card = UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+                .wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("notes.md")), 10_000)
+            assertTrue("the card was not on screen", card != null)
+            card!!.click()
+            // The preview, in the app: the file's own text, and the app still in front.
+            assertTrue("the file did not open inside the app", awaitTrue(20_000) { hasText("a,b") })
+            assertTrue(
+                "tapping the card left the app",
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .targetContext.packageName ==
+                    UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+                        .currentPackageName
+            )
+            capture("08-file-preview-in-chat")
+
+            // Back to the chat, then the button: this one is allowed to leave the app.
+            UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).pressBack()
+            awaitTrue(20_000) { hasText("notes.md") }
+            val button = UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+                .wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("فتح باستخدام")), 10_000)
+            assertTrue("the open-with button was not on screen", button != null)
+            button!!.click()
+            Thread.sleep(2_000)
+            assertTrue(
+                "the open-with button did not hand the file to another app",
+                monitor.hits > 0
+            )
+        } finally {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
+        }
     }
 }
