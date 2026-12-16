@@ -73,8 +73,8 @@ class FileIndex(private val file: File) {
     fun put(entry: Entry) {
         synchronized(lock) {
             val db = open()
-            val normalised = ArabicSearchText.normalise(entry.content.searchableText())
-            val normalisedName = ArabicSearchText.normalise(entry.name)
+            val normalised = ArabicSearchText.indexText(entry.content.searchableText())
+            val normalisedName = ArabicSearchText.indexText(entry.name)
             val payload = json.encodeToString(StoredContent.serializer(), entry.content)
             db.beginTransaction()
             try {
@@ -216,7 +216,7 @@ class FileIndex(private val file: File) {
         val rows = query("SELECT $COLUMNS FROM documents ORDER BY updated_at DESC", null) { readRow(it) }
             .filter {
                 ArabicSearchText.matches(it.normalised, tokens) ||
-                    ArabicSearchText.matches(ArabicSearchText.normalise(it.name), tokens)
+                    ArabicSearchText.matches(ArabicSearchText.indexText(it.name), tokens)
             }
         return rows.take(limit).map { it.toHit(tokens) }
     }
