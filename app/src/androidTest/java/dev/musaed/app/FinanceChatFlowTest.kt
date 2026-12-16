@@ -250,11 +250,15 @@ class FinanceChatFlowTest : AppUiTest() {
         val row = device.wait(Until.findObject(By.text(file.name)), 10_000)
         assertNotNull("the workbook row was not on the outputs screen", row)
         row!!.click()
+        // Photograph whatever the tap produced before judging it: a failed assertion with no
+        // picture says only that something is wrong, not what the screen showed.
+        Thread.sleep(4_000)
+        capture("07-workbook-preview-in-app")
         assertTrue(
             "the workbook did not open in the app's own viewer",
             awaitTrue(30_000) { hasText("التسوية البنكية") }
         )
-        capture("07-workbook-preview-in-app")
+        capture("07b-workbook-sheets")
         device.pressBack()
         awaitTrue(20_000) { hasText(file.name) }
         scenario.close()
