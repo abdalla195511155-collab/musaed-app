@@ -1393,7 +1393,7 @@ class ChatRepository(
     ): String {
         val base = settings.settings.value.systemPrompt.ifBlank { DEFAULT_SYSTEM_PROMPT }
         // The rule is added after the base prompt and cannot be edited away from the UI.
-        val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE, RESEARCH_RULE)
+        val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE)
 
         val projectId = _conversations.value.firstOrNull { it.id == _currentId.value }?.projectId
         projects.find(projectId)?.let { project ->
