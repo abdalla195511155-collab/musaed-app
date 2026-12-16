@@ -137,9 +137,10 @@ dependencies {
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // The system file picker is another app; only the device UI can drive it.
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    // The control for the OCR evaluation: ML Kit's Latin recognizer on an Arabic page. Test-only,
-    // because it is not what the app ships.
-    androidTestImplementation("com.google.mlkit:text-recognition:16.0.1")
+    // The control for the OCR evaluation: ML Kit's Latin recognizer on an Arabic page. Debug-only,
+    // because it is not what the app ships, and because ML Kit registers its components through a
+    // manifest provider that has to be in the APK under test, not only in the test APK.
+    debugImplementation("com.google.mlkit:text-recognition:16.0.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i6")
