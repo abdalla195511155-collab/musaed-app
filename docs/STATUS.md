@@ -3,21 +3,22 @@
 The board, as it actually is. Updated in the same pull request as every merge. If something is red,
 it says so here.
 
-Last updated: 2026-12-16 21:20 UTC+3, when the build changed hands.
+Last updated: 2026-12-17 02:40 UTC+3, after 1.55.1 was published.
 
 ## Where `main` is
 
-- `main` carries no app-code change since the 1.54 release. The commits after `3143b8f` are
-  `c92d4a9` and `5e9a7e3`, which touch only `ScanSearchShotsTest.kt`, and this board's own docs
-  commits on top of them. For the exact head, read `git log -1`; the code is the released code.
-- Green on `5e9a7e3`, the last code-carrying commit: `Android build and tests` run `49835691864`,
-  `Android emulator UI tests` run `49835691289`. Counts were not read back out of those two logs, so
-  this line says green, not counted.
+- `main` is at `59ce31c`, the commit 1.55.1 was published from. For the exact head, read
+  `git log -1`.
+- Green on `59ce31c`, both gates, counts read from the runs: `Android build and tests` run
+  `49929841934` (858 tests, 0 failures, 1 skipped, 156 suites), `Android emulator UI tests` run
+  `49929841756` (34 + 38 + 21 = 93 tests, 0 failures, 3 skipped, verdict job green).
 
 ## The release that is published
 
 | Release | Commit | Tag | Evidence on that exact commit |
 | --- | --- | --- | --- |
+| 1.55.1 | `59ce31c` | `release-1.55.1-59ce31c` | unit run `49929841934`: 858 tests, 0 failures, 1 skipped, 156 suites. Emulator run `49929841756`: 34 + 38 + 21 = 93 tests, 0 failures, 3 skipped, verdict green. Asset 88,367,513 bytes, sha256 `1ebd6a501a639af8ebd634bcf9fe5e094c15ed4d3e5b6c657a389569ea3a9df3`, versionCode 30712, arm64-v8a only |
+| 1.55 | `bf934a6` | `release-1.55-bf934a6` | unit run `49911940401`: 847 tests, 0 failures, 1 skipped, 155 suites. Emulator run `49911940316` attempt 2: 21 + 34 + 38 = 93 tests, 0 failures, 3 skipped. Asset 88,366,705 bytes, sha256 `24f36f60e4d680e41970ea9476538194ae56341d2da4ba4ee86f3bca03eb9f43`, versionCode 30711, arm64-v8a only |
 | 1.54 | `3143b8f` | `release-1.54-3143b8f` | unit run `49822767956`: 840 tests, 0 failures, 1 skipped, 154 suites. Emulator run `49822709561`: 38 + 34 + 19 = 91 tests, 0 failures |
 
 - Asset `musaed-1.54-arm64-3143b8f.apk`, 88,350,469 bytes, sha256
@@ -41,6 +42,9 @@ From each release's own notes, one line each:
   exactly those files to the chat, or to the chat with the skill sheet open on them.
 - **1.53** (13:17): typing in Files searches inside the files and the assistant's outputs, with Arabic
   normalisation, a snippet per result, and reading in the background that resumes after a kill.
+- **1.55.1** (2026-12-17 02:40): a command reads `/name` in the bubble, the composer's own field and
+  the review's list, instead of the bidi algorithm moving the slash to the far end of the run. It
+  replaces 1.55, which shipped the same commands with the slash in the wrong place.
 - **1.54** (15:22): a spreadsheet statement is read from its cells and a tabular PDF by the columns
   its text sits in; a failed script says what to change in one line; the same failing call is noticed
   on the second failure and stopped on the third; the app writes the turn's last line itself when a
@@ -68,23 +72,42 @@ Built but not proven:
   while the app is closed, which needs Android's own job scheduler and has not been added.
 - **The model cannot call file search as a tool.** Search is a screen the user types into.
 
-## Shipped after 1.54, green on both gates
+## What 1.55 added
 
-- **A plugin's commands and its agents** (`f8028fc`, 2026-12-16). The scan reads `commands/*.md` and
-  `agents/*.md` and installs them; a command is typed as `/name` in the composer and its body becomes
-  the turn, with `$ARGUMENTS` and `$1` to `$9` filled from what the user typed; an agent is offered
-  to the model as one `run_agent` tool with the installed agents named in it, and it answers in its
-  own context. The review screen lists both, and names the tools an agent asks for that this app
-  cannot give it. Hooks are the one kind still named as not imported.
+- **A plugin's commands and its agents.** The scan reads `commands/*.md` and `agents/*.md` and
+  installs them; a command is typed as `/name` in the composer and its body becomes that turn, with
+  `$ARGUMENTS` and `$1` to `$9` filled from what the user typed; an agent is offered to the model as
+  one `run_agent` tool with the installed agents named in it and answers in its own context. The
+  review screen lists both and names the tools an agent asks for that this app cannot give it; hooks
+  are the one kind still named as not imported.
   Proven by `CommandsAndAgentsTest` (scan, front matter, the file budget keeping the skill, argument
   substitution, the agent list and its tool), `CommandsAndAgentsDeviceTest` (the request the app
-  sends for a command, and the nested request for an agent), and `ExtensionReviewTest` (the review on
-  a device), and the review card is drawn for a plugin that ships only commands.
-  Both gates on `956ff56`: unit run `49884002291`, 847 tests, 0 failures, 1 skipped, 155 suites;
-  emulator run `49884002537`, 91 tests across 3 shards, 0 failures, 3 skipped. The three new device
-  tests are in that run's own report: both `CommandsAndAgentsDeviceTest` cases and
-  `ExtensionReviewTest.theReviewNamesTheCommandsAndAgentsItWillInstall`.
-  It moves into the release table when a release is cut from a commit that carries it.
+  sends for a command, and the nested request for an agent), `CommandsAndAgentsReviewShotTest` (the
+  review of the real brand-voice bundle, read by the app's parser), and `ExtensionReviewTest`.
+- **A guard on the version.** `.github/scripts/check-version-bump.sh` refuses a release whose version
+  is not strictly newer than the newest published tag, its selftest runs in the fast gate, and the
+  version is written once at the release job's own level. It exists because on this night the release
+  line was left at the version already published and the build was green with the old number in it.
+- **A test that back out of the import screen returns to the chat.** It passes: the defect does not
+  reproduce on `main` with the stack a person has. The screen sits on top of the chat and the system
+  back returns to it.
+
+## What 1.55.1 added
+
+- **The command line reads the way it was typed.** The leading command run is wrapped in a
+  left-to-right isolate (U+2066 … U+2069) at the moment it is drawn, in three places: the message
+  bubble, the composer's own field (through a `VisualTransformation`, so its value stays exactly what
+  the person typed and the cursor is mapped across the two added characters) and the review's command
+  list. Only that run is isolated, so an Arabic argument is never swallowed into it and a line that
+  does not start with a slash is untouched. It is a drawing call: the request and the store keep the
+  plain token.
+  Proven where the characters land rather than what the string says: `CommandsAndAgentsDeviceTest`
+  reads the laid-out text of the field and of the bubble and asserts the slash sits in front of the
+  name, the name reads left to right, and the Arabic argument is outside the run;
+  `CommandsAndAgentsReviewShotTest` does the same for every command line it draws; `CommandBidiTest`
+  covers the rule and the cursor mapping, and that nothing drawn reaches what is sent.
+- **The instrumented suite compiles in the fast gate**, so a typo in a test file fails in minutes
+  instead of after half an hour of booting an emulator. It caught exactly that on `6fca8d6`.
 
 ## Open, in order (the queue the owner set)
 
@@ -177,5 +200,14 @@ messages each):
   message and re-sent on every later request in that conversation.
 - Dead code and duplicate helpers are kept in the tree by the owner's rule. `docs/PATH-MAP.md` lists
   what is kept and why.
+- The composer's field carries the two isolate characters in the text anything reading it sees: a
+  screen reader and the semantics tree get them too. They are invisible and say nothing, and the
+  field's value is untouched, but it is a mark in a field that did not have one before 1.55.1.
+- The chat pictures a full-suite shard takes are lost when a later test in the same shard clears the
+  app's files: `command-in-chat.png` and `command-in-composer.png` are missing from the full run and
+  present in a run filtered to `CommandsAndAgentsDeviceTest`.
+- The emulator workflow's "Apply the release patch chain" step no longer applies to `main` (hunk
+  conflicts, `ReconcileTwoInputTest.kt` already exists). It tolerates that by design and builds the
+  tree as it stands, but a chain that never applies is a step nobody is getting anything from.
 - The emulator suite covers the paths its tests name, not every screen. A UI break outside them lands
   on `main` and is caught at the release condition, not at the merge.
