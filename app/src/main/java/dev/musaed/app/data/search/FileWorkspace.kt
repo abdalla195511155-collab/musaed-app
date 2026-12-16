@@ -262,7 +262,10 @@ class FileWorkspace(
             it.copy(
                 indexed = stats.indexed,
                 noText = stats.noText,
-                failed = stats.failed,
+                // A file whose bytes could not be read never gets a row in the index, so the
+                // count of failures has to come from the queue as well, or a file that gave up
+                // is a file nobody is told about.
+                failed = stats.failed + queue.failedCount(),
                 waiting = waiting
             )
         }

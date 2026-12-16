@@ -55,6 +55,11 @@ class ExtractionQueue(private val file: File) {
         load().firstOrNull { it.fileId == fileId }
     }
 
+    /** How many files gave up: read, failed, and out of attempts. */
+    fun failedCount(): Int = synchronized(lock) {
+        load().count { it.state == JobState.FAILED }
+    }
+
     /** How many files are still waiting, counting the one being read right now. */
     fun pendingCount(): Int = synchronized(lock) {
         load().count { it.state == JobState.PENDING || it.state == JobState.RUNNING }

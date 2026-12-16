@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.DamagedData
@@ -223,7 +224,10 @@ fun FilesScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                // Named so a test scrolls this list and not the drawer's, which is composed
+                // first in the tree and swallows a scroll meant for the rows.
+                .testTag(FILES_LIST_TAG),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (query.isNotBlank()) {
@@ -296,6 +300,9 @@ fun FilesScreen(
     }
 
 }
+
+/** The name the list of files answers to in the UI tests. */
+const val FILES_LIST_TAG = "files-list"
 
 @Composable
 private fun SectionHeader(text: String) {
