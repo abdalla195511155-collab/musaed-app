@@ -595,7 +595,7 @@ class ChatRepository(
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
-                        add(PythonTool.declaration)
+                        add(PythonTool.declaration(appContext))
                         // An add-on skill's body is in the app's storage, so it is read on request
                         // instead of being pasted in every turn. Offered only when there is one.
                         if (AddOnSkills.names(addOns).isNotEmpty()) add(AddOnSkills.declaration)

@@ -197,8 +197,31 @@ def _module(inputs_dir, outputs_dir, files):
     return mod
 
 
+def _libraries():
+    """The packages this build actually carries, as the running interpreter sees them.
+
+    The tool description names them too, written at build time from the same list the pip installs
+    use. This is the same fact read from Python itself, so a build that lost a wheel says so at the
+    top of the run instead of at the import that failed, and the versions are the real ones.
+    """
+    try:
+        import importlib.metadata as metadata
+        found = set()
+        for dist in metadata.distributions():
+            name = (getattr(dist, "metadata", None) or {}).get("Name") or ""
+            if not name or name.lower().startswith("chaquopy-"):
+                continue
+            found.add("%s %s" % (name, dist.version))
+        return sorted(found, key=str.lower)
+    except Exception:
+        return []
+
+
 def _summary(files):
     lines = []
+    libraries = _libraries()
+    if libraries:
+        lines.append("libraries: %s" % ", ".join(libraries))
     if not files:
         lines.append("inputs: none. The conversation has no files yet.")
     else:

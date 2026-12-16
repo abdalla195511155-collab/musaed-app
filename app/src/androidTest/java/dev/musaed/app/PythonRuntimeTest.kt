@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
+import dev.musaed.app.data.python.PythonLibraries
 import dev.musaed.app.data.python.PythonRuntime
 import dev.musaed.app.data.python.PythonTool
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +45,24 @@ class PythonRuntimeTest {
         "statement-september-2026.pdf",
         "statement-august-september-2026.pdf"
     )
+
+    /**
+     * The model is told what this APK actually carries, and the list is the build's, not a copy.
+     *
+     * The manifest asset is written by the build from the same list the pip installs use; this
+     * reads it back out of the packaged APK and checks the tool's own description carries every
+     * name in it, so a build that drops a wheel cannot leave the model believing it is there.
+     */
+    @Test
+    fun the_tool_names_every_library_the_apk_ships() {
+        val shipped = PythonLibraries.shipped(app)
+        assertTrue("the build wrote no python-libraries.txt into the APK", shipped.isNotEmpty())
+        assertTrue("the manifest has fewer packages than the build installs", shipped.size >= 10)
+        val description = PythonTool.declaration(app).description
+        val unnamed = shipped.map { it.first }.filterNot { description.contains(it) }
+        assertTrue("these ship but the model is not told: $unnamed", unnamed.isEmpty())
+        assertTrue("the model must be told an import it does not have will fail", description.contains("no pip"))
+    }
 
     @Before
     fun setUp() {

@@ -1,5 +1,6 @@
 package dev.musaed.app.data.python
 
+import android.content.Context
 import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
@@ -72,6 +73,24 @@ object PythonTool {
             """"required":["code"]}""",
         readOnly = false
     )
+
+    /**
+     * The same tool, with the libraries this APK actually carries spelled out.
+     *
+     * The model used to guess an import from memory of what Python usually has; a wrong guess is a
+     * failed run and a lost round. The list comes from the build's own package list (see
+     * [PythonLibraries]), so it says what is here and not what is usually here.
+     */
+    fun declaration(context: Context): McpTool {
+        val manifest = PythonLibraries.manifest(context)
+        if (manifest.isBlank()) return declaration
+        return McpTool(
+            name = declaration.name,
+            description = declaration.description + "\n\n" + manifest,
+            inputSchema = declaration.inputSchema,
+            readOnly = declaration.readOnly
+        )
+    }
 
     /** One honest line for the approval card, because this is the most powerful tool in the app. */
     const val CHANGE_NOTE =
