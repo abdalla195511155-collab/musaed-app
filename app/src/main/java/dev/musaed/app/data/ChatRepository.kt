@@ -772,7 +772,14 @@ class ChatRepository(
                             // two ways out are both said plainly: the thinking itself, or a line
                             // naming what happened.
                             if (answer.isBlank() && truncated == null) {
-                                val note = if (thinking.isNotBlank()) {
+                                val note = if (closing) {
+                                    // The closing call had nothing to say either, so the app says
+                                    // what the turn produced instead of leaving a status line.
+                                    closeOutText(
+                                        _progress.value.stoppedBy.ifBlank { "الدور وقف" },
+                                        turnStarted
+                                    )
+                                } else if (thinking.isNotBlank()) {
                                     "الموديل خلّص ميزانية الرد وهو لسه بيفكر، فمفيش إجابة نهائية. " +
                                         "التفكير كامل تحت، أو جرّب تاني بميزانية أكبر."
                                 } else {
@@ -986,7 +993,18 @@ class ChatRepository(
                         continue
                     }
 
-                    updateMessage(assistantForRound) { it.copy(streaming = false, error = reason) }
+                    updateMessage(assistantForRound) {
+                        it.copy(
+                            streaming = false,
+                            error = reason,
+                            // A closing call that failed still owes the person what was produced.
+                            content = if (closing && it.content.isBlank()) {
+                                closeOutText(_progress.value.stoppedBy.ifBlank { "الدور وقف" }, turnStarted)
+                            } else {
+                                it.content
+                            }
+                        )
+                    }
                     _status.value = ChatStatus.Failed(reason)
                     settle()
                     return
@@ -1000,7 +1018,17 @@ class ChatRepository(
                     }
                     val message = t.message ?: t.javaClass.simpleName
                     lastError = message
-                    updateMessage(assistantForRound) { it.copy(streaming = false, error = message) }
+                    updateMessage(assistantForRound) {
+                        it.copy(
+                            streaming = false,
+                            error = message,
+                            content = if (closing && it.content.isBlank()) {
+                                closeOutText(_progress.value.stoppedBy.ifBlank { "الدور وقف" }, turnStarted)
+                            } else {
+                                it.content
+                            }
+                        )
+                    }
                     _status.value = ChatStatus.Failed(message)
                     settle()
                     return
@@ -1573,6 +1601,20 @@ class ChatRepository(
                 content = "$reason. بطلب من الموديل يقفل باللي معاه بدل ما الدور يتقطع في النص."
             )
         )
+    }
+
+    /**
+     * The app's own last line when the model could not give one.
+     *
+     * Only what the app knows for certain: why the turn stopped, the files this turn wrote into
+     * this conversation, and how many steps ran. See [TurnCloseout].
+     */
+    private fun closeOutText(reason: String, since: Long): String {
+        val conversationId = _currentId.value
+        val written = artifacts.artifacts.value
+            .filter { it.createdAt >= since && it.conversationId == conversationId }
+            .map { it.name }
+        return TurnCloseout.text(reason, written, _progress.value.steps.size)
     }
 
     /** Settles the panel: no step keeps a spinner once the turn is over. */

@@ -275,6 +275,36 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `a closing call that fails still says what the turn produced`() = runBlocking {
+        // The measured failure: the round cap was reached, the closing request was made with no
+        // tools, and it failed - so the turn ended on «وقفت عند حد 40 جولة أدوات» and nothing else,
+        // while a workbook the model had already written sat in Files. The app now says it itself.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                bodies += body
+                return if (body.contains("\"tools\"")) {
+                    toolCall(
+                        "c1",
+                        "musaed__write_file",
+                        """{"name":"خلاص","format":"csv","content":"a,b"}"""
+                    )
+                } else {
+                    MockResponse().setResponseCode(500).setBody("""{"error":{"message":"boom"}}""")
+                }
+            }
+        }
+
+        val chat = repository(maxToolRounds = 1)
+        chat.send("لف كتير")
+
+        val last = chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertTrue("the file it wrote is named: ${last.content}", last.content.contains("خلاص"))
+        assertTrue("and the reason it stopped: ${last.content}", last.content.contains("جولة"))
+        assertFalse("the closing request must not offer tools", bodies.last().contains("\"tools\""))
+    }
+
+    @Test
     fun `the time budget ends the turn the same way, with the reason visible`() = runBlocking {
         // Answers with a tool while tools are offered, and in words once they are taken away, which
         // is exactly what the closing round relies on.
