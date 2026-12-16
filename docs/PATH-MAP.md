@@ -143,3 +143,21 @@ question three above.
 - Disabling a skill has store coverage, not a screen test.
 - Everything in the emulator suite is unproven for the last ten merges until that suite runs green
   on `main`; see `STATUS.md`.
+
+## Removed from the chat UI on the owner's instruction (16 Dec 2026)
+
+Both removals are UI only. The code underneath is untouched and still covered, so the capability
+can come back by drawing a control again.
+
+- **«تحقّق بمزوّد تاني»** (the second-provider check button under an answer). Gone from
+  `ChatHomeScreen.kt`'s message row. Still present and tested: `ChatRepository.verifyWithAnotherKey`
+  (the whole comparison, including the note about numbers the two answers disagree on),
+  `ChatViewModel.verifyWithAnotherKey`, `onVerify` threaded through `Conversation`/`MessageRow`, the
+  `verificationOf`/`crossCheckNote` fields on `ChatMessage`, and the cross-check note that is still
+  drawn when an answer was verified. Nothing else in the app calls it, so the only entry point that
+  disappeared is the button.
+- **«مفتاح تجريبي»** (the test key's label, drawn under an answer by the app as `message.servedBy`).
+  It was never app copy: it was the label the instrumented tests gave their own key
+  (`UiTest.seedKey`), which the app then displayed honestly. The tests now name that key `NVIDIA`,
+  so no screenshot of a run announces a test key. The `servedBy` line itself stays: it says which
+  key answered, which is real information for the owner.

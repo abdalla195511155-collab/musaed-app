@@ -172,7 +172,9 @@ abstract class AppUiTest {
     }
 
     protected fun seedKey(
-        label: String = "مفتاح تجريبي",
+        // The label the app draws under an answer is the key's own label, so a test that calls its
+        // key "مفتاح تجريبي" puts those words on every screenshot. It is named like a real key now.
+        label: String = "NVIDIA",
         baseUrl: String = "https://api.openai.com/v1",
         model: String = "gpt-4o-mini",
         apiKey: String = "sk-test-key",

@@ -822,13 +822,9 @@ private fun MessageRow(
                     }
                 }
             }
-            if (message.verificationOf == null && !message.streaming && message.error == null &&
-                message.content.isNotBlank() && message.servedBy != null
-            ) {
-                TextButton(onClick = { onVerify(message.id) }) {
-                    Text("تحقّق بمزوّد تاني", style = MaterialTheme.typography.labelSmall)
-                }
-            }
+            // «تحقّق بمزوّد تاني» used to sit here. The owner had it removed from the chat: the
+            // second-provider comparison stays in the repository (ChatRepository.verifyWithAnotherKey,
+            // its view-model call and their tests) but nothing on screen offers it any more.
             if (!message.streaming && message.error == null) {
                 message.servedBy?.let {
                     Text(
