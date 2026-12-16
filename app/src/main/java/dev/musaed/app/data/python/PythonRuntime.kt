@@ -33,6 +33,12 @@ data class CodeOutcome(
     val stdout: String = "",
     val stderr: String = "",
     val error: String = "",
+    /**
+     * The same failure in one line, naming what to change: the path that is missing, the files
+     * that are actually mounted, the column that is not there. The traceback stays for the log;
+     * this is what the model reads, because a model that reads six frames re-reads them next turn.
+     */
+    val cause: String = "",
     val durationMs: Long = 0,
     val timedOut: Boolean = false,
     val dropped: Int = 0,
@@ -150,6 +156,7 @@ class PythonRuntime(private val context: Context) : CodeRunner {
             stdout = text("stdout"),
             stderr = text("stderr"),
             error = text("error"),
+            cause = text("cause"),
             durationMs = root["duration_ms"]?.jsonPrimitive?.intOrNull?.toLong() ?: 0L,
             timedOut = root["timed_out"]?.jsonPrimitive?.booleanOrNull ?: false,
             dropped = root["dropped"]?.jsonPrimitive?.intOrNull ?: 0

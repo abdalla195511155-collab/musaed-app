@@ -320,7 +320,16 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
             }
             if (outcome.error.isNotBlank()) {
                 appendLine("--- error ---")
-                appendLine(outcome.error.trimEnd())
+                // The cause first, in one line, then only the last frames: the whole traceback is
+                // what a model re-reads instead of fixing the path it got wrong.
+                if (outcome.cause.isNotBlank()) {
+                    appendLine(outcome.cause.trim())
+                    appendLine()
+                    appendLine("Traceback, last lines:")
+                    appendLine(outcome.error.trimEnd().lines().takeLast(3).joinToString("\n"))
+                } else {
+                    appendLine(outcome.error.trimEnd())
+                }
             }
             if (outcome.dropped > 0) {
                 appendLine()

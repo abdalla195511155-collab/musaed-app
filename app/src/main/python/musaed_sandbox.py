@@ -209,6 +209,48 @@ def _summary(files):
     return "\n".join(lines)
 
 
+def _first_line(text):
+    lines = (text or "").strip().splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def _cause(failure, workdir, files):
+    """One line that names what actually went wrong, for a model that has to decide what next.
+
+    A traceback is six frames of the same story, and a model that reads it re-reads it on the next
+    attempt: on a real turn that meant the same failing script written twelve, seven and four
+    times until the round budget ran out. The cause is known here, where the run folder and the
+    mounted files are known, so it is said here in one line: which path was missing, where the
+    working directory actually is, and which files inputs/ really holds.
+    """
+    available = ", ".join(item["name"] for item in files) if files else "none"
+    kind = type(failure).__name__
+    if isinstance(failure, FileNotFoundError):
+        missing = getattr(failure, "filename", None) or _first_line(str(failure))
+        return (
+            "FileNotFoundError: %s is not there. The working directory is the run folder, and "
+            "inputs/ holds: %s. Use musaed.path(\"<name>\") for a file of this conversation "
+            "instead of building a path." % (missing, available)
+        )
+    if isinstance(failure, (IsADirectoryError, NotADirectoryError, PermissionError)):
+        return "%s: %s. inputs/ holds: %s." % (kind, _first_line(str(failure)), available)
+    if isinstance(failure, KeyError):
+        return (
+            "KeyError: %s is not a column or key in what you opened. Print the header row or the "
+            "sheet names first and use one of those." % _first_line(str(failure))
+        )
+    if isinstance(failure, IndexError):
+        return "IndexError: %s - a row, column or sheet number is out of range." % _first_line(str(failure))
+    if isinstance(failure, ImportError):
+        return (
+            "ImportError: %s. Installed: openpyxl, pdfplumber, pandas, numpy, Pillow."
+            % _first_line(str(failure))
+        )
+    if isinstance(failure, TimeoutError):
+        return "TimeoutError: the script hit its time limit; do less work in one call."
+    return "%s: %s" % (kind, _first_line(str(failure)) or "no message")
+
+
 def run(code, workdir, deadline_ms=60000, max_output_chars=20000, allow_network=False):
     """Run one script and answer with JSON: stdout, stderr, error, duration."""
     workdir = os.path.abspath(str(workdir))
@@ -225,6 +267,7 @@ def run(code, workdir, deadline_ms=60000, max_output_chars=20000, allow_network=
     started = time.monotonic()
     deadline = started + (float(deadline_ms) / 1000.0)
     error = None
+    cause = ""
     timed_out = False
 
     sys.stdout, sys.stderr, sys.stdin = out, err, _NoStdin()
@@ -249,6 +292,7 @@ def run(code, workdir, deadline_ms=60000, max_output_chars=20000, allow_network=
         pass
     except BaseException as failure:
         timed_out = isinstance(failure, TimeoutError)
+        cause = _cause(failure, workdir, files)
         error = traceback.format_exc()
     finally:
         sys.settrace(previous[3])
@@ -266,6 +310,7 @@ def run(code, workdir, deadline_ms=60000, max_output_chars=20000, allow_network=
             "stdout": out.getvalue(),
             "stderr": err.getvalue(),
             "error": error or "",
+            "cause": cause,
             "duration_ms": int((time.monotonic() - started) * 1000),
             "dropped": out.dropped + err.dropped,
             "timed_out": timed_out,
