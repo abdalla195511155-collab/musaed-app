@@ -203,7 +203,7 @@ jobs:
         # Boot plus install is about four minutes of this, and a suite that reaches a real
         # network operation then needs the time that operation takes. A 12 minute ceiling
         # reported a timeout where the app was still working.
-        timeout-minutes: 25
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30

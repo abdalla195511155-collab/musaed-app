@@ -118,7 +118,7 @@ adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 # and this screen ellipsises a long name, so a test that looks for the name cannot find it. They are
 # pushed under short names the picker always shows in full; the contents, and therefore what the
 # app reads, are unchanged.
-for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf; do
+for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf statement-august-september-2026.pdf:aug.pdf bench-gl-2026.xlsx:bench-gl-2026.xlsx bench-statement-sep-2026.xlsx:bench-statement-sep-2026.xlsx; do
   src="app/src/androidTest/assets/${pair%%:*}"
   dst="${pair##*:}"
   adb push "$src" "/sdcard/Download/$dst" >/dev/null 2>&1 || true
@@ -170,7 +170,7 @@ ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   # workbook were written to the device, then wiped a second later, so the pull below found an
   # empty directory every time and no failed run ever came with a picture.
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=${TEST_TIMEOUT_MSEC:-300000}
+  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=${TEST_TIMEOUT_MSEC:-1500000}
   -Pandroid.testInstrumentationRunnerArguments.numShards=${NUM_SHARDS}
   -Pandroid.testInstrumentationRunnerArguments.shardIndex=${SHARD_INDEX})
 
