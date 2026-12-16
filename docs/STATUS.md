@@ -68,7 +68,7 @@ Built but not proven:
   while the app is closed, which needs Android's own job scheduler and has not been added.
 - **The model cannot call file search as a tool.** Search is a screen the user types into.
 
-## Shipped after 1.54, waiting on its own gate
+## Shipped after 1.54, green on both gates
 
 - **A plugin's commands and its agents** (`f8028fc`, 2026-12-16). The scan reads `commands/*.md` and
   `agents/*.md` and installs them; a command is typed as `/name` in the composer and its body becomes
@@ -79,10 +79,12 @@ Built but not proven:
   Proven by `CommandsAndAgentsTest` (scan, front matter, the file budget keeping the skill, argument
   substitution, the agent list and its tool), `CommandsAndAgentsDeviceTest` (the request the app
   sends for a command, and the nested request for an agent), and `ExtensionReviewTest` (the review on
-  a device). Unit run `49872754139` on `1b76ec7`: 847 tests, 0 failures, 1 skipped, 155 suites. The
-  emulator run on the shipping commit is named where the release is cut, not here.
-  This entry moves into the release table when that emulator run is green; until then the device
-  behaviour of this change is unproven and this line says so.
+  a device), and the review card is drawn for a plugin that ships only commands.
+  Both gates on `956ff56`: unit run `49884002291`, 847 tests, 0 failures, 1 skipped, 155 suites;
+  emulator run `49884002537`, 91 tests across 3 shards, 0 failures, 3 skipped. The three new device
+  tests are in that run's own report: both `CommandsAndAgentsDeviceTest` cases and
+  `ExtensionReviewTest.theReviewNamesTheCommandsAndAgentsItWillInstall`.
+  It moves into the release table when a release is cut from a commit that carries it.
 
 ## Open, in order (the queue the owner set)
 
