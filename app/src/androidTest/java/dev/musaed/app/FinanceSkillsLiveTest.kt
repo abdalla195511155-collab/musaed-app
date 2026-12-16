@@ -2,7 +2,10 @@ package dev.musaed.app
 
 import android.util.Log
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.isDialog
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -133,7 +136,9 @@ class FinanceSkillsLiveTest : AppUiTest() {
         typeIntoField(0, pluginUrl)
         step("scan the repository")
         tap("افحص")
-        waitForText("تثبيت", 240_000)
+        // "التثبيت" appears in the section heading as soon as the screen opens, so the signal that
+        // the plan is ready is the heading the plan itself adds, not the word تثبيت.
+        waitForText("الفحص قبل التثبيت", 240_000)
 
         // What the review screen says, as a person would read it: a picture and the text itself.
         shoot("finance-review-top")
@@ -143,7 +148,10 @@ class FinanceSkillsLiveTest : AppUiTest() {
         log.put("review_screen_text_lower", screenText())
 
         step("install")
-        tapExact("تثبيت")
+        // The install button is the last item of a long list, so it is not composed until the list
+        // is scrolled to it; tapExact alone looks only at what is already on screen.
+        scrollToExact("تثبيت")
+        tapExact(if (hasExact("تثبيت")) "تثبيت" else "تحديث")
         awaitTrue(180_000) { Graph.extensions.records.value.any { it.name == "finance" } }
         val record = Graph.extensions.records.value.first { it.name == "finance" }
         log.put("install_record", recordJson(record))
@@ -425,11 +433,12 @@ class FinanceSkillsLiveTest : AppUiTest() {
                         .put("at", System.currentTimeMillis())
                 )
                 val key = approval.server + "." + approval.tool
+                // The card is the newest item of the message list, so it can be above the fold:
+                // scroll to the label before tapping it, the way a thumb would.
                 if (alwaysAllowed.add(key)) {
-                    runCatching { tapExact("السماح دايماً") }
-                        .onFailure { runCatching { tapExact("السماح مرة") } }
+                    if (!tapInList("السماح دايماً")) tapInList("السماح مرة")
                 } else {
-                    runCatching { tapExact("السماح مرة") }
+                    tapInList("السماح مرة")
                 }
                 Thread.sleep(300)
                 continue
@@ -539,6 +548,31 @@ class FinanceSkillsLiveTest : AppUiTest() {
     private val pendingFallback = mutableListOf<Attachment>()
 
     // ---------------------------------------------------------------- output
+
+    /** Taps a label inside the message list: scroll to it first, then tap it. */
+    private fun tapInList(label: String): Boolean {
+        scrollToExact(label)
+        return runCatching { tapExact(label); true }.getOrDefault(false)
+    }
+
+    private fun hasExact(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
+
+    /** Scrolls the first list that can reach a node whose whole text is this. */
+    private fun scrollToExact(text: String): Boolean {
+        val count = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
+        for (index in 0 until count) {
+            val reached = runCatching {
+                compose.onAllNodes(hasScrollAction())[index]
+                    .performScrollToNode(hasText(text, substring = false))
+            }.isSuccess
+            if (reached) {
+                settle()
+                return true
+            }
+        }
+        return false
+    }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
