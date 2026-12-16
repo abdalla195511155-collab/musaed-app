@@ -44,6 +44,7 @@ class AddOnInstallShotsTest : AppUiTest() {
 
     @Test
     fun the_finance_add_on_is_installed_and_photographed() {
+        requireGitHub("installing the finance add-on")
         val started = System.currentTimeMillis()
         // Start from nothing installed. The emulator's AVD is cached between runs, so a copy left
         // by an earlier run makes the install finish in zero seconds and hides whether the button
@@ -127,7 +128,9 @@ class AddOnInstallShotsTest : AppUiTest() {
         step("install took ${since(installFrom)}s via touch")
 
         val shotFrom = System.currentTimeMillis()
-        back()
+        // This screen was opened straight from the deep link, so back() lands on the chat: the
+        // library is reached the way a person reaches it.
+        drawer("الإضافات")
         waitForText("finance", 20_000)
         shoot("addons-list-finance")
         tap("finance")

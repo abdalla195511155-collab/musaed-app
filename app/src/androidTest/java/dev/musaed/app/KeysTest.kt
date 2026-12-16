@@ -48,9 +48,13 @@ class KeysTest : AppUiTest() {
         // The model is chosen from the app's own list, which is the path a person takes.
         tapDesc("اختَر الموديل")
         waitForText("اختَر الموديل")
-        // The sheet sits on top of the dialog and its search is the last field in the tree; the
-        // dialog's own fields are still composed behind it, which is why index 0 typed into "الاسم".
-        typeIntoField(fieldCount() - 1, "gpt-4o")
+        // The sheet's search is found by its own placeholder: the dialog's fields are still
+        // composed behind it, so "the first field" and "the last field" are both guesses.
+        val search = compose.onAllNodes(
+            androidx.compose.ui.test.hasSetTextAction() and
+                androidx.compose.ui.test.hasText("دوّر على موديل")
+        )
+        search[0].performTextInput("gpt-4o")
         // The search field now holds "gpt-4o" as well, so the row is the last node with that text.
         val rows = compose.onAllNodesWithText("gpt-4o", substring = false)
         awaitTrue(10_000) { rows.fetchSemanticsNodes().size >= 2 }

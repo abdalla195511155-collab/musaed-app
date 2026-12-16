@@ -34,6 +34,7 @@ class AddOnsSharedReviewTest : AppUiTest() {
 
     @Test
     fun the_exact_clone_link_opens_catalog_then_finance_review() {
+        requireGitHub("reading the plugin catalog from github.com")
         val legacyBefore = Graph.addOns.addOns.value.size
         val componentsBefore = Graph.extensions.records.value.size
         preview("https://github.com/anthropics/knowledge-work-plugins.git")
@@ -46,12 +47,16 @@ class AddOnsSharedReviewTest : AppUiTest() {
         assertTrue("Finance is missing from the catalog", scrollToText("Finance") || scrollToText("finance"))
         // A row is a card: a tap aimed at its text does not always reach the card's own click, so
         // the tap is sent to where the text is.
-        tapRowText(if (hasText("Finance")) "Finance" else "finance")
+        // The catalog is long: a row below the fold cannot be tapped, so it is scrolled to first.
+        val row = if (hasText("Finance")) "Finance" else "finance"
+        scrollToText(row)
+        tapRowText(row)
         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
     }
 
     @Test
     fun the_official_finance_folder_opens_the_same_review_directly() {
+        requireGitHub("reading the finance plugin from github.com")
         val legacyBefore = Graph.addOns.addOns.value.size
         val componentsBefore = Graph.extensions.records.value.size
         preview("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")

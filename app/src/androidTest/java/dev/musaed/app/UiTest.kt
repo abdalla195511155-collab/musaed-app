@@ -456,6 +456,47 @@ abstract class AppUiTest {
      * pointer lands on the text node, the row never hears it, and the screen looks frozen. This
      * sends a real tap to the coordinates the text occupies.
      */
+    /**
+     * Skips the test, saying so, when api.github.com cannot be reached from this emulator.
+     *
+     * Two classes in this suite read a real repository: the add-on install, and the component
+     * library's review of a plugin folder. That is the one thing about them a network-less
+     * emulator cannot check, and a run that fails on it says "the app is broken" when the truth is
+     * "this machine has no route out". So the test asks the network first, and when there is none
+     * it is reported as skipped with this sentence, which the job summary prints by name.
+     *
+     * The code those tests drive is covered offline: the classifier and the plugin reader are pure
+     * and unit-tested against fixture trees, and the install path is covered by the extension
+     * tests. What is lost is "the live read works today", which is exactly what needs a network.
+     */
+    protected fun requireGitHub(what: String) {
+        val began = System.currentTimeMillis()
+        var said = "the probe did not finish within 10s"
+        val worker = Thread {
+            said = runCatching {
+                val connection = java.net.URL("https://api.github.com/rate_limit")
+                    .openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 8_000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                try {
+                    "HTTP ${connection.responseCode}"
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrElse {
+                "${it.javaClass.simpleName}: ${it.message}"
+            }
+        }
+        worker.start()
+        worker.join(10_000)
+        android.util.Log.i("MusaedNet", "github probe for $what: $said in ${System.currentTimeMillis() - began}ms")
+        org.junit.Assume.assumeTrue(
+            "$what reads github.com and this emulator could not reach api.github.com ($said)",
+            said.startsWith("HTTP")
+        )
+    }
+
     protected fun tapRowText(text: String) {
         val device = androidx.test.uiautomator.UiDevice.getInstance(
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
