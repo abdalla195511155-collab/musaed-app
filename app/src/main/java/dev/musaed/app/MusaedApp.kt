@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import android.app.Application
+import kotlin.concurrent.thread
 
 class MusaedApp : Application() {
 
@@ -43,7 +44,11 @@ class MusaedApp : Application() {
         Graph.init(this)
         // Reading the files starts here, before any screen is drawn: whatever was still waiting
         // when the app was last closed is picked up where it stopped, instead of waiting for the
-        // user to open the Files screen. It runs on its own thread and returns immediately.
-        runCatching { Graph.fileWorkspace.resume() }
+        // user to open the Files screen. It is started on its own thread because building the two
+        // stores it needs reads their indexes, and nothing a screen may never open belongs on the
+        // launch path.
+        thread(name = "musaed-file-reader") {
+            runCatching { Graph.fileWorkspace.resume() }
+        }
     }
 }
