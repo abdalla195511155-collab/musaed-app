@@ -5,27 +5,23 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ApiKey
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The two things the owner said were missing, photographed on a running build.
+ * The thinking block, above the answer, with the provider's own token count.
  *
- * Nothing here asserts pixels; it drives the real chat and saves what the screen showed. The
- * thinking block has to sit above the answer with the token count the provider actually reported,
- * and the workbook has to come back from the Finance skill as a file with real numbers in it.
+ * Its own class because the app keeps conversations on disk: a second test in the same class read
+ * the first one's chat, and the answer it waited for was never the one on screen.
  */
-class ReviewFlowsShotsTest : AppUiTest() {
+class ThinkingBlockShotsTest : AppUiTest() {
 
     private val provider = MockWebServer()
-    private val written = AtomicBoolean(false)
 
     private fun capture(name: String) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -37,6 +33,23 @@ class ReviewFlowsShotsTest : AppUiTest() {
     @After
     fun stopProvider() {
         runCatching { provider.shutdown() }
+    }
+
+    private fun seedKey(baseUrl: String) {
+        Graph.settings.update { it.copy(onboardingDone = true) }
+        Graph.settings.upsertKey(
+            ApiKey(
+                label = "NVIDIA",
+                baseUrl = baseUrl,
+                model = "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                apiKey = "nvapi-review-test"
+            )
+        )
+        scenario.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForIdle()
+        runCatching { Graph.chat.newChat() }
+        compose.waitForIdle()
     }
 
     /**
