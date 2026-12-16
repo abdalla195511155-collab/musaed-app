@@ -28,8 +28,15 @@ internal object PdfTable {
     /** A page shorter than this cannot say anything about columns. */
     private const val MIN_LINES = 4
 
-    /** A column edge must appear on at least this share of the page's lines. */
-    private const val SHARE = 3
+    /**
+     * A column edge must appear on at least a quarter of the page's lines, and on two lines at the
+     * very least.
+     *
+     * Two, because a sparse column is still a column: a credit column is empty on most rows, and a
+     * threshold of a third of the page dropped it - which put the salary into the debit column and
+     * broke the balance chain on a statement that was perfectly readable.
+     */
+    private const val SHARE = 4
 
     fun of(page: Int, lines: List<PdfExtractor.Page.Line>): ExtractionTable? {
         val usable = lines.filter { line -> line.runs.any { it.text.isNotBlank() } }
@@ -40,7 +47,7 @@ internal object PdfTable {
         for (x in starts) {
             if (edges.isEmpty() || x - edges.last() > TOLERANCE) edges.add(x)
         }
-        val minimum = maxOf(3, usable.size / SHARE)
+        val minimum = maxOf(2, usable.size / SHARE)
         val columns = edges.filter { edge ->
             usable.count { line -> line.runs.any { abs(it.x - edge) <= TOLERANCE } } >= minimum
         }
