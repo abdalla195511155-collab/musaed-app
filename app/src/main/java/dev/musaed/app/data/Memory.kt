@@ -165,7 +165,11 @@ object MemoryTools {
 
     val forgetDeclaration = McpTool(
         name = FORGET,
-        description = "Drop a remembered line, by its id or by the exact words it was stored with.",
+        description = "Drop one remembered line, by its id or by the exact words it was stored " +
+            "with. Use this when a line stopped being true: a preference that changed, a name " +
+            "that is wrong, a job that is finished. A memory is put back into every later turn " +
+            "of its chat, so a stale one is worse than none - to correct a line, drop it here " +
+            "and keep the new one with remember, and do not leave two versions standing.",
         inputSchema = """{"type":"object","properties":{""" +
             """"id":{"type":"string","description":"the id or the exact text of the line to drop"}},""" +
             """"required":["id"]}""",

@@ -22,7 +22,10 @@ object SkillFiles {
         description = "Read one file that belongs to an installed skill, such as " +
             "arabic-style/references/words.md, or a file inside an imported component, " +
             "written as component-name/path, such as finance/CONNECTORS.md. The path is " +
-            "relative to the skills folder.",
+            "relative to the skills folder. Use this when the skill's own instructions point at a " +
+            "reference file and the work needs it: read that one file, not the whole folder, and " +
+            "read_skill_file is not for the user's documents, which are in the chat and belong to " +
+            "profile_file and the other file tools.",
         inputSchema = """{"type":"object","properties":{"path":{"type":"string",""" +
             """"description":"path relative to the skills folder"}},"required":["path"]}""",
         readOnly = true

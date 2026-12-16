@@ -69,7 +69,11 @@ object ScaleTools {
             description = "Read one page of rows from a file: at most ${Limits.PAGE_ROWS} rows, " +
                 "starting at offset (1 is the first row). This is how a preview is asked for: a " +
                 "range, never the whole file. The answer says which rows of how many you are looking " +
-                "at and what offset comes next.",
+                "at and what offset comes next. Use it to see what a row looks like and what the " +
+                "columns really hold; when the question is how many rows match a condition, or what " +
+                "they add up to, use query_rows or aggregate_rows instead - their counts are exact " +
+                "and they cost one call, where paging rows and counting them yourself costs one " +
+                "call per page and is where a total goes wrong.",
             inputSchema = """{"type":"object","properties":{$FILE_PROPERTY,$SHEET_PROPERTY,""" +
                 """"offset":{"type":"integer","description":"1-based first row to return, default 1"},""" +
                 """"limit":{"type":"integer","description":"how many rows, at most ${Limits.PAGE_ROWS}"},""" +
@@ -96,7 +100,9 @@ object ScaleTools {
             name = AGGREGATE,
             description = "Group a file by one or more columns and answer with the groups and their " +
                 "measures: count, sum, avg, min, max or countdistinct of a column. This is how a " +
-                "total is computed: never add numbers up yourself from rows you read.",
+                "total is computed: never add numbers up yourself from rows you read, and never ask " +
+                "read_rows for the rows to add. A file of 300,000 rows is one call, and the answer " +
+                "says how many groups there were when it returns only some of them.",
             inputSchema = """{"type":"object","properties":{$FILE_PROPERTY,$SHEET_PROPERTY,""" +
                 """"group_by":{"type":"string","description":"one or more column names, comma-separated"},""" +
                 """"measure":{"type":"string","description":"count, or a function and a column such as `sum amount` or `countdistinct description`, comma-separated for more than one"},""" +
@@ -109,7 +115,10 @@ object ScaleTools {
             name = JOIN,
             description = "Match two files on a key column and answer with how many rows matched on " +
                 "each side, how many did not, and a few example pairs. Use this to prove two records " +
-                "refer to the same thing; do not match keys yourself.",
+                "refer to the same thing, before you aggregate or write anything from them: do not " +
+                "match keys yourself by reading rows, because a wrong join looks exactly like a " +
+                "right one in the answer that follows it, and the unmatched counts here are what " +
+                "expose it.",
             inputSchema = """{"type":"object","properties":{"left":{"type":"string","description":"name of the left file"},""" +
                 """"right":{"type":"string","description":"name of the right file"},""" +
                 """"on_left":{"type":"string","description":"key column in the left file"},""" +
@@ -140,7 +149,10 @@ object ScaleTools {
             name = PDF_PAGES,
             description = "Read a page range of a PDF: page numbers, the page count, and the text of " +
                 "the pages asked for, at most ${Limits.PAGE_ROWS} pages at a time. A PDF is read by " +
-                "page, never whole.",
+                "page, never whole: a sixty-page statement is asked about, not carried. Use this " +
+                "when the question is what a page says, and use profile_file first when you do not " +
+                "know how many pages there are. When the same page has to be read as a table whose " +
+                "columns line up, run_python with pdfplumber keeps the columns and this does not.",
             inputSchema = """{"type":"object","properties":{$FILE_PROPERTY,""" +
                 """"from":{"type":"integer","description":"first page, 1-based"},""" +
                 """"to":{"type":"integer","description":"last page, inclusive"},""" +

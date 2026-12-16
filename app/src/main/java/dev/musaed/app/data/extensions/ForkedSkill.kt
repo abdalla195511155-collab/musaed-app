@@ -26,7 +26,10 @@ object ForkedSkill {
         name = TOOL,
         description = "Run an installed skill that works in its own context. Give the skill's name " +
             "and the request it should work on; only its answer comes back. It cannot see this " +
-            "conversation, so put anything it needs into the request.",
+            "conversation, so put anything it needs into the request. Use this when a skill is " +
+            "built to be handed one whole job - a document to review, a report to write - and the " +
+            "answer is what you need; when you only need to know what the skill says, read_addon_skill " +
+            "or read_skill_file is the cheaper call, and a skill that is not forked is read, not run.",
         inputSchema = """{"type":"object","properties":{""" +
             """"skill":{"type":"string","description":"the skill's name, as the skill list gives it"},""" +
             """"request":{"type":"string","description":"what to do, complete enough to stand alone"}},""" +
