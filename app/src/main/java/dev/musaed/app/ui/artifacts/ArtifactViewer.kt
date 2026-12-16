@@ -123,7 +123,11 @@ private fun ViewerScaffold(
             }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
         }
     }
-    val copyable = (preview as? ArtifactPreview.Text)?.text.orEmpty()
+    val copyable = when (preview) {
+        is ArtifactPreview.Text -> preview.text
+        is ArtifactPreview.Html -> preview.html
+        else -> ""
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -206,6 +210,8 @@ private fun ViewerScaffold(
                     .padding(horizontal = 16.dp)
             )
 
+            preview is ArtifactPreview.Html -> HtmlPane(preview.html)
+
             preview is ArtifactPreview.Workbook -> WorkbookPane(preview)
 
             preview is ArtifactPreview.Binary -> BinaryPane(preview.note)
@@ -213,6 +219,53 @@ private fun ViewerScaffold(
             else -> BinaryPane("مفيش حاجة تتعرض.")
         }
     }
+}
+
+/**
+ * A page drawn as a page, in a WebView that can do nothing else.
+ *
+ * The page came from a model and possibly from a document, so it is treated as hostile: JavaScript
+ * is on (that is the point of an interactive artifact) but there is no network, no file access and
+ * no content-provider access, and every request it tries to make is answered with nothing. It
+ * cannot reach the phone's files, the app's storage, or the internet.
+ */
+@Composable
+private fun HtmlPane(html: String) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            android.webkit.WebView(context).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.blockNetworkLoads = true
+                settings.loadsImagesAutomatically = true
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: android.webkit.WebView,
+                        request: android.webkit.WebResourceRequest
+                    ): android.webkit.WebResourceResponse? =
+                        // Anything that is not the page itself is refused: an artifact has no
+                        // business phoning home.
+                        android.webkit.WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            java.io.ByteArrayInputStream(ByteArray(0))
+                        )
+                }
+                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        update = { view ->
+            // A rebuilt page replaces the old one; loading the same page again would reset it.
+            if (view.tag != html) {
+                view.tag = html
+                view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        }
+    )
 }
 
 /** A workbook, as the sheets it really has: the name, the first rows, and how many there are. */
