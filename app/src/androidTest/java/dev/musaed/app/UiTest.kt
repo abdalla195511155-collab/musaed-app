@@ -41,9 +41,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import org.junit.rules.TestRule
-import org.junit.runner.Description
-import org.junit.runners.model.Statement
 
 /**
  * Base for the instrumented UI tests: every test starts from an empty app, launches the real
@@ -55,32 +52,22 @@ abstract class AppUiTest {
     val compose = createEmptyComposeRule()
 
     /**
-     * A red run has to leave the evidence that explains it.
+     * A red device run has to leave the evidence that explains it.
      *
-     * Four runs of the finance driver went red at the same step and each of them cost half an hour
-     * and said one line: "the drawer never offered ...". Nothing in the artifacts said what was on
-     * screen when the tap landed, so the next person could only guess, and a guess costs another
-     * half hour. This rule is not about that one step: any test here that throws gets a picture of
-     * the device, the accessibility tree as the driver sees it, and the Compose text on screen,
-     * written where the workflow already collects pictures.
+     * Four runs of the finance driver went red at the same step and each cost half an hour and said
+     * one line: "the drawer never offered ...". Nothing in the artifacts said what was on screen, so
+     * the next person could only guess, and a guess costs another half hour. That price is paid
+     * again on every feature test after this one.
      *
-     * It never fails a test that was not already failing, and it never hides the original throw:
-     * the same throwable is re-thrown after the evidence is written.
+     * This is a call and not a rule on purpose. A JUnit rule wraps the class's `@After` as well, so
+     * the first version of this captured the screen after the activity had already been closed and
+     * photographed the launcher: evidence that reads like evidence and says nothing. A driver calls
+     * this at the moment its own check fails, while the screen it is complaining about is still up.
      */
-    @get:Rule
-    val evidenceOnFailure: TestRule = object : TestRule {
-        override fun apply(base: Statement, description: Description): Statement =
-            object : Statement() {
-                override fun evaluate() {
-                    try {
-                        base.evaluate()
-                    } catch (t: Throwable) {
-                        runCatching { captureFailureEvidence(description.methodName) }
-                            .onFailure { Log.i("MusaedShots", "no failure evidence: ${it.message}") }
-                        throw t
-                    }
-                }
-            }
+    protected fun failWithEvidence(where: String, message: String): Nothing {
+        runCatching { captureFailureEvidence(where) }
+            .onFailure { Log.i("MusaedShots", "no failure evidence for $where: ${it.message}") }
+        throw AssertionError("$message [evidence: failure-$where.png and .xml in this run's pictures]")
     }
 
     /**
