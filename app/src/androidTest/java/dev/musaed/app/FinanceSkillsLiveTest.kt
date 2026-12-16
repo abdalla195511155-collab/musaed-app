@@ -160,6 +160,12 @@ class FinanceSkillsLiveTest : AppUiTest() {
         val record = Graph.extensions.records.value.first { it.name == "finance" }
         log.put("install_record", recordJson(record))
         shoot("finance-installed")
+        // The import screen is a full screen of its own: leave it, and open the chat the way a
+        // person does, before any skill is asked for. Run 49877234028 installed the plugin and
+        // then failed all eight skills on the same step because the app was still on this screen.
+        back()
+        drawer("محادثة جديدة")
+        waitForText("إيه اللي في دماغك", 30_000)
 
         // The eight skill bodies the app now holds, so the table can say what was on the device.
         val bodies = JSONArray()
@@ -297,6 +303,12 @@ class FinanceSkillsLiveTest : AppUiTest() {
         step("=== skill: ${skill.token}")
         try {
             Graph.chat.newChat()
+            // The composer has to be the thing on screen, or the next tap lands on another screen.
+            if (!hasDesc("مرفق")) {
+                back()
+                drawer("محادثة جديدة")
+                awaitTrue(30_000) { hasDesc("مرفق") }
+            }
             // Only this skill's files may be in the run's inputs/.
             Graph.fileRecords.all().forEach { Graph.fileRecords.delete(it.id) }
             Graph.artifacts.artifacts.value.forEach { Graph.artifacts.delete(it.id) }
