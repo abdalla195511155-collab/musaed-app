@@ -168,6 +168,9 @@ fun ChatHomeScreen(
     // A file opened from the chat is a screen of its own, the same viewer the outputs screen uses,
     // with back returning to the conversation it came from.
     viewer?.let { open ->
+        // Back closes the file and returns to the conversation. Without this the system back left
+        // the app entirely, because the viewer is drawn in place of the chat rather than pushed.
+        androidx.activity.compose.BackHandler { viewer = null }
         dev.musaed.app.ui.artifacts.ArtifactViewer(
             artifact = open,
             store = artifactStore,
