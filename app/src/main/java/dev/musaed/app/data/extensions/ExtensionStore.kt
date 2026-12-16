@@ -62,6 +62,10 @@ data class InstallRecord(
     val endpoint: String = "",
     val tools: List<ExtensionTool> = emptyList(),
     val skills: List<PluginSkill> = emptyList(),
+    /** The plugin's `commands/`, which the composer offers as `/name`. */
+    val commands: List<PluginCommand> = emptyList(),
+    /** The plugin's `agents/`, which the model reaches through one tool. */
+    val agents: List<PluginAgent> = emptyList(),
     val connectors: List<DeclaredConnector> = emptyList(),
     val permissions: List<ExtensionPermission> = emptyList(),
     val granted: List<String> = emptyList(),

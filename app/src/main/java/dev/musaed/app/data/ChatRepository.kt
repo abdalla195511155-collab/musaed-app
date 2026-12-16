@@ -8,6 +8,8 @@ import dev.musaed.app.data.composer.SkillArguments
 import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
+import dev.musaed.app.data.extensions.ExtensionAgents
+import dev.musaed.app.data.extensions.ExtensionCommands
 import dev.musaed.app.data.extensions.ForkedSkill
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.SkillPolicy
@@ -67,6 +69,10 @@ class ChatRepository(
     private val gateway: ExtensionGateway = ExtensionGateway(),
     /** Skills an imported Claude plugin brought; read from the installed copy on disk. */
     private val pluginSkills: ExtensionSkills = ExtensionSkills(),
+    /** Commands an imported Claude plugin brought: `/name` in the composer. */
+    private val pluginCommands: ExtensionCommands = ExtensionCommands(),
+    /** Agents an imported Claude plugin brought: offered to the model through one tool. */
+    private val pluginAgents: ExtensionAgents = ExtensionAgents(),
     /** Where a file the model writes lands, so it shows up in the Files screen. */
     private val artifacts: ArtifactStore = ArtifactStore(context),
     /** The files the user brought in, which is where reconcile_files reads its two sides from. */
@@ -309,6 +315,13 @@ class ChatRepository(
             // The component-qualified form, so a name two plugins share is still reachable.
             add(SkillSelection.qualified(skill.second, skill.first))
         }
+        // A plugin's commands are typed the same way, so the composer has to recognise them as
+        // installed things rather than as a slash the user mistyped.
+        for (command in pluginCommands.names()) {
+            add(SkillSelection.token(command.first))
+            add(command.first.trim().lowercase())
+            add(SkillSelection.qualified(command.second, command.first))
+        }
     }
 
     /**
@@ -359,6 +372,8 @@ class ChatRepository(
      */
     fun skillTokenProblem(text: String): String? {
         val token = SkillMention.find(text, skillTokens()).second ?: return null
+        // A command is a real thing the user can type: it is not a skill that failed to resolve.
+        if (pluginCommands.has(token)) return null
         // The token that names the skill he picked keeps that exact identity: a same-named skill
         // in another add-on never quietly takes its place.
         val picked = _selected.value
@@ -489,7 +504,18 @@ class ChatRepository(
 
         // A token that names a skill becomes the skill in play for this conversation; the token
         // itself never reaches the model as text.
-        val (prompt, skillToken) = SkillMention.find(raw, skillTokens())
+        val (typed, found) = SkillMention.find(raw, skillTokens())
+        // A command is not a skill: its own file is this turn's instruction, and what the user
+        // typed after the name goes where the file asks for it. A command whose file is missing is
+        // said out loud, because a turn that ran nothing while looking like it ran is worse than
+        // no turn at all.
+        val commandBody = if (pluginCommands.has(found)) pluginCommands.expand(found, typed) else null
+        if (pluginCommands.has(found) && commandBody == null) {
+            _status.value = ChatStatus.Failed("الأمر «/${found}» موجود، بس ملفه مش على الجهاز. استورد الإضافة تاني.")
+            return
+        }
+        val prompt = commandBody ?: typed
+        val skillToken = if (commandBody != null) null else found
         skillToken?.let { token ->
             val picked = _selected.value
             // A token that names the skill already in play leaves it exactly as picked.
@@ -602,6 +628,11 @@ class ChatRepository(
                         // Offered only when a skill actually asked to run in its own context, so a
                         // tool the app cannot serve is never dangled in front of the model.
                         if (pluginSkills.forked().isNotEmpty()) add(ForkedSkill.declaration)
+                        // An imported plugin's agents, offered as one tool with the agents named in
+                        // it, and only when there is at least one to run.
+                        if (pluginAgents.names().isNotEmpty()) {
+                            add(ExtensionAgents.declaration(pluginAgents.catalog()))
+                        }
                         // The tools that work on a file without carrying it: a profile, a page of
                         // rows, a count, a grouping, a join, a write. The model is told what is in
                         // the file, never handed the file.
@@ -1174,6 +1205,55 @@ class ChatRepository(
         }
     }
 
+    /**
+     * One agent, run away from the conversation and answered in one result.
+     *
+     * The nested request carries the agent's own file and the caller's request and nothing else:
+     * no conversation, no attachments it was not given, and no tools. It is one tool call in the
+     * turn that asked for it, so the round cap and the turn deadline already bound it; an agent
+     * cannot start another agent, which is what keeps the cost of one turn knowable.
+     */
+    private suspend fun runAgent(argumentsJson: String): McpToolResult {
+        val parsed = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement(argumentsJson).jsonObject
+        }.getOrNull() ?: return McpToolResult("run_agent needs an agent name and a request.", true)
+        val wanted = parsed["agent"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val request = parsed["request"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (wanted.isEmpty() || request.isEmpty()) {
+            return McpToolResult("run_agent needs both an agent name and a request.", true)
+        }
+        val (record, agent) = pluginAgents.find(wanted) ?: return McpToolResult(
+            "No agent called \"$wanted\" is installed. The agents there are: " +
+                pluginAgents.names().joinToString(", ") { it.first } + ".",
+            true
+        )
+        val body = pluginAgents.body(record.id, agent.entryPath)
+            ?: return McpToolResult("The agent \"${agent.name}\" could not be read.", true)
+        val key = orderedKeys().firstOrNull()
+            ?: return McpToolResult("No key is set up, so the agent could not run.", true)
+
+        val systemPrompt = "## Agent: ${agent.name}\n$body"
+        val answer = StringBuilder()
+        client.stream(
+            key,
+            systemPrompt,
+            listOf(ChatMessage(role = ChatMessage.Role.USER, content = request)),
+            emptyMap(),
+            agent.model.takeIf { it.isNotBlank() }
+        ).collect { event ->
+            if (event is StreamEvent.Delta) answer.append(event.text)
+        }
+        val text = answer.toString().trim()
+        val missing = agent.tools.filter { it.isNotBlank() }
+        val note = if (missing.isEmpty()) "" else
+            "\n\n(الأدوات اللي الوكيل طلبها ومش موجودة جوه التطبيق: ${missing.joinToString("، ")})"
+        return if (text.isEmpty()) {
+            McpToolResult("The agent \"${agent.name}\" returned nothing.$note", true)
+        } else {
+            McpToolResult(text + note, false)
+        }
+    }
+
     private suspend fun runTool(
         use: StreamEvent.ToolUse,
         tools: Map<String, List<McpTool>>
@@ -1242,6 +1322,9 @@ class ChatRepository(
             // words, and it never reaches the network.
             if (call.tool == ForkedSkill.TOOL) {
                 return runForkedSkill(call.arguments.toString())
+            }
+            if (call.tool == ExtensionAgents.TOOL) {
+                return runAgent(call.arguments.toString())
             }
             if (call.tool == AddOnSkills.TOOL) {
                 val name = runCatching {

@@ -16,6 +16,8 @@ import dev.musaed.app.data.ProjectStore
 import dev.musaed.app.data.OpenAiClient
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
+import dev.musaed.app.data.extensions.ExtensionAgents
+import dev.musaed.app.data.extensions.ExtensionCommands
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
@@ -51,6 +53,20 @@ object Graph {
             readFile = { record, path -> extensions.readInstalledFile(record, path) },
             // What the user has actually set up, so a plugin's `~~category` can be answered.
             connected = { mcp.servers().map { server -> server.name }.toSet() }
+        )
+    }
+    /** The commands an installed plugin brought, read from the installed copy like a skill's. */
+    val extensionCommands: ExtensionCommands by lazy {
+        ExtensionCommands(
+            records = { extensions.records.value },
+            readFile = { record, path -> extensions.readInstalledFile(record, path) }
+        )
+    }
+    /** The agents an installed plugin brought, read from the installed copy. */
+    val extensionAgents: ExtensionAgents by lazy {
+        ExtensionAgents(
+            records = { extensions.records.value },
+            readFile = { record, path -> extensions.readInstalledFile(record, path) }
         )
     }
     val skills: SkillsRepository by lazy { SkillsRepository(app(), extensionSkills) }
@@ -114,6 +130,8 @@ object Graph {
             app(), openAi, settings, skills, addOns, mcp, projects, audit,
             gateway = extensionGateway,
             pluginSkills = extensionSkills,
+            pluginCommands = extensionCommands,
+            pluginAgents = extensionAgents,
             artifacts = artifacts,
             fileRecords = fileRecords,
             memory = memory

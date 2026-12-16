@@ -61,6 +61,8 @@ import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TrustPolicy
+import dev.musaed.app.data.extensions.agentLines
+import dev.musaed.app.data.extensions.commandLines
 import dev.musaed.app.data.extensions.notImportedLines
 import dev.musaed.app.data.extensions.dependencyLines
 import dev.musaed.app.data.extensions.headerLines
@@ -512,6 +514,18 @@ fun ReviewContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+            if (plan.commands.isNotEmpty()) {
+                item { Text("الأوامر اللي هتتثبت", style = MaterialTheme.typography.labelLarge) }
+                items(plan.commandLines(), key = { "command-" + it }) { line ->
+                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (plan.agents.isNotEmpty()) {
+                item { Text("الوكلاء اللي هيتثبتوا", style = MaterialTheme.typography.labelLarge) }
+                items(plan.agentLines(), key = { "agent-" + it }) { line ->
+                    Text(line, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (plan.skills.isNotEmpty()) {

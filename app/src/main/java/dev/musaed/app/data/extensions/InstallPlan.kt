@@ -71,6 +71,10 @@ data class InstallPlan(
     val tools: List<ExtensionTool> = emptyList(),
     /** Skills a Claude plugin brought, with the folder each one owns. */
     val skills: List<PluginSkill> = emptyList(),
+    /** Commands a Claude plugin brought: a `/name` the user types, and its file. */
+    val commands: List<PluginCommand> = emptyList(),
+    /** Agents a Claude plugin brought: their own instructions, run through one tool. */
+    val agents: List<PluginAgent> = emptyList(),
     /** MCP servers the plugin pre-configured, configured or not. */
     val connectors: List<DeclaredConnector> = emptyList(),
     val dependencies: List<ExtensionDependency> = emptyList(),
@@ -241,3 +245,15 @@ fun InstallPlan.signInLines(): List<String> = connectors
 
 /** The lines for every kind the plugin brings and the app does not run. */
 fun InstallPlan.notImportedLines(): List<String> = notImported.map { it.line() }
+
+/** What the install brings that the app runs, said before the install rather than after. */
+fun InstallPlan.commandLines(): List<String> = commands.map { command ->
+    val hint = command.argumentHint.trim()
+    if (hint.isEmpty()) "/${command.name}" else "/${command.name} $hint"
+}
+
+fun InstallPlan.agentLines(): List<String> = agents.map { agent ->
+    val tools = agent.tools.filter { it.isNotBlank() }
+    if (tools.isEmpty()) agent.name
+    else "${agent.name} (بيسأل على: ${tools.joinToString("، ")})"
+}
