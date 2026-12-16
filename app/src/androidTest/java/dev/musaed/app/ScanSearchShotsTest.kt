@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.musaed.app.data.search.FileWorkspace
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,17 +33,16 @@ class ScanSearchShotsTest : AppUiTest() {
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets
             .open("ocr/statement-scan.pdf").use { it.readBytes() }
 
-        Graph.ingest.ingest("كشف-ممسوح.pdf") { ByteArrayInputStream(bytes) }
+        val record = Graph.ingest.ingest("كشف-ممسوح.pdf") { ByteArrayInputStream(bytes) }
 
-        // The recognizer runs in the background pass on the phone itself: two pages of Arabic and
-        // figures, which is not instant on an emulator.
+        // Wait for THIS file, not for the counter: the app keeps its state between tests in a
+        // shard, so "one file is indexed" can already be true because of an earlier test, and the
+        // scan is still waiting its turn when the reading is asked for.
         awaitTrue(180_000) {
-            val status = Graph.fileWorkspace.status.value
-            status.indexed >= 1 && !status.busy
+            Graph.fileWorkspace.fileStates.value[record.id] == FileWorkspace.STATE_INDEXED
         }
         waitForText("كشف-ممسوح", 30_000)
 
-        val record = Graph.fileRecords.all().first { it.originalName.contains("كشف-ممسوح") }
         val read = Graph.fileWorkspace.content(record.id)?.searchableText().orEmpty()
         assertTrue("the scan was not read, so there is nothing to search", read.isNotBlank())
 
