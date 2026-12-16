@@ -89,7 +89,11 @@ object ReconcileFiles {
                     true
                 )
             }
-            tables += StatementTableBuilder.build(extraction)
+            // A spreadsheet export is already a table: read its cells before falling back to the
+            // page-text reader, which cannot rebuild rows out of a sheet. The PDF path is
+            // untouched and still runs whenever the file is not a table.
+            tables += SpreadsheetStatement.build(extraction)
+                ?: StatementTableBuilder.build(extraction)
         }
 
         val ledgerExtraction = TextExtraction.extract(ledgerBytes, ledgerType, ledgerName)
