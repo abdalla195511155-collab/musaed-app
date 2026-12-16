@@ -516,6 +516,12 @@ abstract class AppUiTest {
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 8_000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
+                // The same credential the scan will use: without it this measures the 60-an-hour
+                // anonymous budget, which is not what the app is about to spend.
+                val token = dev.musaed.app.Graph.settings.settings.value.githubToken
+                if (token.isNotBlank()) {
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                }
                 try {
                     "HTTP ${connection.responseCode}"
                 } finally {

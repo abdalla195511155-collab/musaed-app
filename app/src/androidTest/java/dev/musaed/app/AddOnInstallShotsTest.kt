@@ -40,6 +40,10 @@ class AddOnInstallShotsTest : AppUiTest() {
         // reachable, so this test waited for an import screen it could not get to. Every other UI
         // test that needs a usable app seeds one the same way.
         seedKey()
+        // The workflow's own GitHub token, when it has one: unauthenticated reads are 60 an hour
+        // per IP, which a suite that reads a 123-plugin repository runs through.
+        val token = InstrumentationRegistry.getArguments().getString("musaedGithubToken").orEmpty()
+        if (token.isNotBlank()) Graph.settings.setGithubToken(token)
     }
 
     @Test

@@ -136,14 +136,20 @@ if [ -n "${MUSAED_API_KEY:-}" ]; then
   if [ -n "${MUSAED_BASE_URL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
   fi
-  if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
-    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
-  fi
   if [ -n "${MUSAED_MODEL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
   fi
 else
   echo "no live key supplied: the reconciliation test will skip"
+fi
+
+# The workflow's own token, not only on live runs: the two classes that read a real repository hit
+# GitHub's 60-an-hour unauthenticated budget from a shared runner IP and were being skipped or
+# failed for it. With the token the budget is 1,000 an hour for this repository. Absent on a fork,
+# and then the tests skip with the reason named.
+if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
+  echo "a github token was supplied: the repository-reading tests will use it"
+  LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
 fi
 
 SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
