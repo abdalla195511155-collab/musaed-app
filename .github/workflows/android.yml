@@ -211,7 +211,7 @@ jobs:
           KTS
 
       - name: Build the arm64-only release APK
-        run: PREVIEW_KEYSTORE="$HOME/.android/debug.keystore" bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only -PdebugSign -PversionCode=30690 -PversionName=1.52 --no-daemon --stacktrace
+        run: PREVIEW_KEYSTORE="$HOME/.android/debug.keystore" bash .github/scripts/gradle-retry.sh ./gradlew assembleRelease -Parm64Only -PdebugSign -PversionCode=30700 -PversionName=1.53 --no-daemon --stacktrace
 
       - name: Measure it
         run: |
