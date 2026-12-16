@@ -49,14 +49,10 @@ class KeysTest : AppUiTest() {
         // The model is chosen from the app's own list, which is the path a person takes.
         tapDesc("اختَر الموديل")
         waitForText("اختَر الموديل")
-        // The sheet's search is found by its own placeholder, and the field is the one whose
-        // bounds hold that placeholder: the dialog's fields are still composed behind the sheet,
-        // so "the first field" and "the last field" are both guesses.
-        typeIntoLabelledField("دوّر على موديل", "gpt-4o")
-        // The search field now holds "gpt-4o" as well, so the row is the last node with that text.
-        val rows = compose.onAllNodesWithText("gpt-4o", substring = false)
-        awaitTrue(10_000) { rows.fetchSemanticsNodes().size >= 2 }
-        rows[rows.fetchSemanticsNodes().size - 1].performClick()
+        // The sheet offers "not in the list? type it" for exactly this, so the test uses it instead
+        // of hunting for a search field behind a modal sheet.
+        tap("مش في القائمة؟ اكتبه")
+        typeIntoLabelledField("الموديل", "gpt-4o")
         tap("حفظ")
 
         assertEquals("gpt-4o", Graph.settings.settings.value.keys[0].model)

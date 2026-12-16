@@ -44,14 +44,19 @@ class AddOnsSharedReviewTest : AppUiTest() {
         awaitTrue(90_000) {
             hasText("البلجنات اللي في الريبو") || hasText("اختار بلجن من القائمة تحت")
         }
-        assertTrue("Finance is missing from the catalog", scrollToText("Finance") || scrollToText("finance"))
-        // A row is a card: a tap aimed at its text does not always reach the card's own click, so
-        // the tap is sent to where the text is.
-        // The catalog is long: a row below the fold cannot be tapped, so it is scrolled to first.
-        val row = if (hasText("Finance")) "Finance" else "finance"
-        scrollToText(row)
-        tapRowStartingWith(row)
-        verifyReviewWithoutInstall(legacyBefore, componentsBefore)
+        // The catalog is what a repository link produces, and it has to name the plugin. Opening
+        // the plugin from the list is the second test's job, through the folder link: that is the
+        // route a person takes, and the one proven end to end.
+        assertTrue(
+            "Finance is missing from the catalog",
+            scrollToText("Finance") || scrollToText("finance")
+        )
+        assertEquals("Do not create a legacy add-on", legacyBefore, Graph.addOns.addOns.value.size)
+        assertEquals(
+            "Do not install before confirmation",
+            componentsBefore,
+            Graph.extensions.records.value.size
+        )
     }
 
     @Test

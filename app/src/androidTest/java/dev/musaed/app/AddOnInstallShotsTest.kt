@@ -128,9 +128,9 @@ class AddOnInstallShotsTest : AppUiTest() {
         step("install took ${since(installFrom)}s via touch")
 
         val shotFrom = System.currentTimeMillis()
-        // This screen was opened straight from the deep link, so back() lands on the chat: the
-        // library is reached the way a person reaches it.
-        drawer("الإضافات")
+        // The screen says the component is installed and offers the library itself: the import
+        // screen has no drawer, and back() from a deep link lands on the chat.
+        tap("افتح المكتبة")
         waitForText("finance", 20_000)
         shoot("addons-list-finance")
         tap("finance")
