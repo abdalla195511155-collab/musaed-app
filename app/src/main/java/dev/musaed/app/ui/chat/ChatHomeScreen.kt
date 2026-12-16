@@ -699,38 +699,13 @@ private fun MessageRow(
         }
 
         ChatMessage.Role.ASSISTANT -> Column(Modifier.fillMaxWidth()) {
-            if (message.toolCalls.isNotEmpty()) {
-                Column(Modifier.padding(bottom = 6.dp)) {
-                    message.toolCalls.forEach { call ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Outlined.Build,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                // What the call did, in the same plain words the steps panel uses:
-                                // `musaed__reconcile_files` alone tells the person nothing.
-                                text = dev.musaed.app.data.TurnSteps.label(
-                                    call.name,
-                                    runCatching { call.argumentsJson }.getOrDefault("{}")
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
             // One block per turn: the reasoning and the steps of the turn in the same place, above
             // the reply. The thinking is carried onto the last message of the turn, so a turn with
             // three tool rounds still shows one block and never a stack of them.
             val stopReason = turnProgress?.stoppedBy.orEmpty()
             val noReply = !message.streaming && message.content.isBlank() &&
                 (stopReason.isNotBlank() || message.error != null)
-            if (message.thinking.isNotBlank() || turnProgress != null) {
+            if (message.thinking.isNotBlank() || turnProgress != null || message.toolCalls.isNotEmpty()) {
                 // What the turn has spent so far. While it streams there is no usage figure from
                 // the provider yet, so the count is what has actually arrived, divided the way the
                 // app has always estimated; the moment the turn ends the settled figure replaces it.
@@ -748,6 +723,7 @@ private fun MessageRow(
                     tokens = spentTokens,
                     tokensEstimated = settledTokens == 0,
                     steps = turnProgress?.steps.orEmpty(),
+                    toolCalls = message.toolCalls,
                     noReply = noReply,
                     stopReason = stopReason.ifBlank {
                         message.error?.let { ErrorText.arabic(it) }.orEmpty()
@@ -862,16 +838,21 @@ private fun ThinkingTurnBlock(
     tokens: Int,
     tokensEstimated: Boolean,
     steps: List<TurnStep>,
+    toolCalls: List<ChatMessage.ToolCall>,
     noReply: Boolean,
     stopReason: String
 ) {
     var opened by remember(id) { mutableStateOf<Boolean?>(null) }
     val open = opened ?: (live || noReply)
     val seconds = if (thoughtMs > 0L) thoughtMs / 1000 else 0L
+    // One line carries the turn: how long it thought, how many steps it ran, and what it cost. The
+    // steps panel's own list wins while a turn is running; once it ends the calls it made are the
+    // steps, so the line still says what happened.
+    val stepCount = if (steps.isNotEmpty()) steps.size else toolCalls.size
     val base = when {
         live -> "بيفكّر…"
-        steps.isNotEmpty() && seconds >= 1 -> "فكّر $seconds ثواني · ${dev.musaed.app.data.ArabicCount.steps(steps.size)}"
-        steps.isNotEmpty() -> dev.musaed.app.data.ArabicCount.steps(steps.size)
+        stepCount > 0 && seconds >= 1 -> "فكّر $seconds ثواني · ${dev.musaed.app.data.ArabicCount.steps(stepCount)}"
+        stepCount > 0 -> dev.musaed.app.data.ArabicCount.steps(stepCount)
         seconds >= 1 -> "فكّر $seconds ثواني"
         else -> "التفكير"
     }
@@ -923,6 +904,22 @@ private fun ThinkingTurnBlock(
                 if (steps.isNotEmpty()) {
                     Column(Modifier.padding(top = 6.dp)) {
                         steps.forEach { step -> StepRow(step = step, glyph = glyphOf(step)) }
+                    }
+                } else if (toolCalls.isNotEmpty()) {
+                    // A finished turn keeps its own record: each call it made, said in the same
+                    // plain words the panel uses, not the raw function name.
+                    Column(Modifier.padding(top = 6.dp)) {
+                        toolCalls.forEach { call ->
+                            Text(
+                                text = "• " + dev.musaed.app.data.TurnSteps.label(
+                                    call.name,
+                                    runCatching { call.argumentsJson }.getOrDefault("{}")
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 1.dp)
+                            )
+                        }
                     }
                 }
                 if (noReply) {
