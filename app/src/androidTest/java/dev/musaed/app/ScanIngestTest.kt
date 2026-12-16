@@ -111,7 +111,11 @@ class ScanIngestTest {
         assertNotNull(stored)
         assertTrue("the photo of the statement was not read: why=${stored!!.why} " +
             "state=${workspace.fileStates.value[id]}", stored.hasText)
-        assertTrue(stored.searchableText().contains("29660.55"))
+        // The reading keeps the separator the page prints, so the figure is compared as a figure.
+        assertTrue(
+            "the closing balance is not in the reading: ${OcrText.amounts(stored.searchableText())}",
+            OcrText.amounts(stored.searchableText()).contains("29660.55")
+        )
     }
 
     private fun ingest(assetName: String): String {
