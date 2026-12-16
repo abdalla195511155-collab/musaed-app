@@ -88,7 +88,9 @@ class KeySheetShotsTest : AppUiTest() {
         waitForText("تعديل المفتاح")
         // The sheet has to have taken the pick before the picture is worth anything: waiting only
         // for the sheet to be back produced a frame identical to 01, which proves nothing.
-        assertTrue("the chosen model is on the sheet", scrollToText("nemotron 3 ultra 550b a55b"))
+        // The field shows the model's id, not the list's display name: asking for the name back
+        // searched for something the sheet never shows and failed on a correct pick.
+        assertTrue("the chosen model is on the sheet", scrollToText("nemotron-3-ultra-550b-a55b"))
         capture("03-model-chosen")
 
         // The prices live below the fold; the earlier pictures could not show whether their values
