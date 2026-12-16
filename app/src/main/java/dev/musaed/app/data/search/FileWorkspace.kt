@@ -215,10 +215,11 @@ class FileWorkspace(
         // nothing yet, and that is where the on-device recognizer comes in. It runs on this same
         // background pass, so the index is filled the same way whether the text came from the
         // file or from its pixels.
+        // No runCatching here on purpose: a recognizer that throws is a failure the user is told
+        // about on the row (the queue retries it and then says so), not a file that quietly looks
+        // like it had nothing in it.
         val read = scanner?.let { engine ->
-            runCatching {
-                ScanReading.content(content, engine, File(target.path), target.mime, target.name)
-            }.getOrElse { content }
+            ScanReading.content(content, engine, File(target.path), target.mime, target.name)
         } ?: content
         return store(job, target, read)
     }

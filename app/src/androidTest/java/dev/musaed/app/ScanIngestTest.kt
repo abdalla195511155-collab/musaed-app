@@ -77,7 +77,8 @@ class ScanIngestTest {
         val stored = workspace.content(id)
         assertNotNull("the scan was not stored at all", stored)
         assertEquals(StoredContent.Kind.TEXT, stored!!.kind)
-        assertTrue("no text was kept from the scan", stored.hasText)
+        assertTrue("no text was kept from the scan: why=${stored.why} " +
+            "state=${workspace.fileStates.value[id]}", stored.hasText)
 
         // Both pages, by their figures: page two is only in the file if the renderer read it.
         val amounts = OcrText.amounts(stored.searchableText())
@@ -108,7 +109,8 @@ class ScanIngestTest {
 
         val stored = workspace.content(id)
         assertNotNull(stored)
-        assertTrue("the photo of the statement was not read", stored!!.hasText)
+        assertTrue("the photo of the statement was not read: why=${stored!!.why} " +
+            "state=${workspace.fileStates.value[id]}", stored.hasText)
         assertTrue(stored.searchableText().contains("29660.55"))
     }
 
