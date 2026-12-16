@@ -3,6 +3,7 @@ package dev.musaed.app
 import android.util.Log
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -555,6 +556,15 @@ class FinanceSkillsLiveTest : AppUiTest() {
         return runCatching { tapExact(label); true }.getOrDefault(false)
     }
 
+    /**
+     * A matcher for a node whose whole text is this.
+     *
+     * The base class has its own hasText(String): Boolean, which hides the Compose matcher of the
+     * same name inside this class, so the matcher is named here instead of called by its own name.
+     */
+    private fun exact(text: String): SemanticsMatcher =
+        androidx.compose.ui.test.hasText(text, substring = false)
+
     private fun hasExact(text: String): Boolean =
         compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
 
@@ -564,7 +574,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
         for (index in 0 until count) {
             val reached = runCatching {
                 compose.onAllNodes(hasScrollAction())[index]
-                    .performScrollToNode(hasText(text, substring = false))
+                    .performScrollToNode(exact(text))
             }.isSuccess
             if (reached) {
                 settle()
