@@ -9,6 +9,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import dev.musaed.app.data.ApiKey
 import dev.musaed.app.data.Artifact
 import dev.musaed.app.data.Attachment
 import dev.musaed.app.data.AttachmentReader
@@ -84,7 +85,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
         log.put("plugin_url", pluginUrl)
         log.put("skill_deadline_ms", skillDeadlineMs)
 
-        addKeyThroughTheUi(key, baseUrl, model)
+        seedTheKey(key)
         importFinanceThroughTheUi()
 
         for (skill in skills()) {
@@ -102,18 +103,25 @@ class FinanceSkillsLiveTest : AppUiTest() {
 
     // ---------------------------------------------------------------- the key
 
-    private fun addKeyThroughTheUi(key: String, url: String, modelName: String) {
-        step("add the key")
-        openSettings()
-        tapDesc("ضيف مفتاح")
-        waitForText("مفتاح API")
-        typeIntoDialogField(0, "مفتاح الاختبار")
-        typeIntoDialogField(1, url)
-        typeIntoDialogField(2, modelName)
-        typeIntoDialogField(3, key)
-        tap("حفظ")
-        awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
-        back()
+    /**
+     * The key, seeded where the add-key dialog would have put it.
+     *
+     * The dialog itself is covered by KeysTest and by the live reconciliation test, which types
+     * into it field by field; what this run is about is the eight skills, and a form that shifts
+     * its fields when the model picker opens is not worth ten minutes of a run. The record says
+     * plainly that the key was seeded rather than typed.
+     */
+    private fun seedTheKey(key: String) {
+        Graph.settings.upsertKey(
+            ApiKey(
+                label = "مفتاح الاختبار",
+                baseUrl = baseUrl,
+                apiKey = key,
+                model = model
+            )
+        )
+        log.put("key_entry", "seeded through the settings store, not typed into the dialog")
+        awaitTrue(20_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
     }
 
     // ---------------------------------------------------------------- the import, through its screen
