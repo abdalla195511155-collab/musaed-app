@@ -558,8 +558,15 @@ private fun Conversation(
         // the steps: an older turn keeps its reasoning and never borrows the running turn's steps.
         val turnMessageId = messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id
         items(messages, key = { it.id }) { message ->
+            // Every call the turn made, not just the last round's: a turn that ran a tool and then
+            // answered is two assistant messages, and the person sees one line for it.
+            val turnCalls = run {
+                val from = messages.indexOfLast { it.role == ChatMessage.Role.USER }
+                messages.drop(if (from < 0) 0 else from).flatMap { it.toolCalls }
+            }
             MessageRow(
                 message = message,
+                turnToolCalls = turnCalls,
                 turnProgress = progress.takeIf {
                     message.role == ChatMessage.Role.ASSISTANT && message.id == turnMessageId
                 },
@@ -583,6 +590,8 @@ private fun MessageRow(
     turnProgress: TurnProgress? = null,
     isLastAssistant: Boolean = false,
     artifacts: List<dev.musaed.app.data.Artifact>,
+    /** Every tool call of the turn this message belongs to, so one line can carry them all. */
+    turnToolCalls: List<dev.musaed.app.data.ToolCallRecord>,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
@@ -705,7 +714,11 @@ private fun MessageRow(
             val stopReason = turnProgress?.stoppedBy.orEmpty()
             val noReply = !message.streaming && message.content.isBlank() &&
                 (stopReason.isNotBlank() || message.error != null)
-            if (message.thinking.isNotBlank() || turnProgress != null || message.toolCalls.isNotEmpty()) {
+            // One line per turn: a round that only called a tool says nothing to the person, and
+            // drawing its own block put two collapsed lines above one answer.
+            val showsBlock = message.thinking.isNotBlank() || turnProgress != null ||
+                (isLastAssistant && turnToolCalls.isNotEmpty())
+            if (showsBlock) {
                 // What the turn has spent so far. While it streams there is no usage figure from
                 // the provider yet, so the count is what has actually arrived, divided the way the
                 // app has always estimated; the moment the turn ends the settled figure replaces it.
@@ -723,7 +736,7 @@ private fun MessageRow(
                     tokens = spentTokens,
                     tokensEstimated = settledTokens == 0,
                     steps = turnProgress?.steps.orEmpty(),
-                    toolCalls = message.toolCalls,
+                    toolCalls = turnToolCalls,
                     noReply = noReply,
                     stopReason = stopReason.ifBlank {
                         message.error?.let { ErrorText.arabic(it) }.orEmpty()
