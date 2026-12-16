@@ -20,6 +20,10 @@ on:
         description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
         required: false
         default: '3'
+      release_apk_url:
+        description: 'Optional: a published APK URL to install after the tests and photograph as it opens. Proves the exact published build installs and runs.'
+        required: false
+        default: ''
       live_test:
         description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
         required: false
@@ -348,6 +352,24 @@ jobs:
       # stay in the log as base64, which is what kept the artifact store from filling.
       # The pictures are pulled to ./screenshots by the runner script; without this step they stay
       # on a machine that is deleted at the end of the run, which is the same as not taking them.
+      # The published build, not a rebuild of it: the owner installs the asset, so the evidence has
+      # to come from that same file. It replaces the debug install (same package) and is opened by
+      # its launcher intent, then photographed.
+      - name: Install the published APK and open it
+        if: always() && github.event.inputs.release_apk_url != ''
+        run: |
+          set -uo pipefail
+          url="${{ github.event.inputs.release_apk_url }}"
+          mkdir -p screenshots
+          curl -sSL "$url" -o /tmp/published.apk
+          echo "downloaded $(stat -c%s /tmp/published.apk) bytes"
+          adb uninstall dev.musaed.app || true
+          adb install -r /tmp/published.apk
+          adb shell am start -n dev.musaed.app/.MainActivity
+          sleep 12
+          adb exec-out screencap -p > screenshots/20-published-build-opened.png
+          adb shell dumpsys package dev.musaed.app | grep -E "versionCode|versionName" | head -3
+
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@v4
