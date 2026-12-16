@@ -1,5 +1,6 @@
 package dev.musaed.app.data.reconcile
 
+import dev.musaed.app.data.extract.DocumentType
 import dev.musaed.app.data.extract.TextExtraction
 
 /**
@@ -92,8 +93,15 @@ object ReconcileFiles {
             // A spreadsheet export is already a table: read its cells before falling back to the
             // page-text reader, which cannot rebuild rows out of a sheet. The PDF path is
             // untouched and still runs whenever the file is not a table.
-            tables += SpreadsheetStatement.build(extraction)
-                ?: StatementTableBuilder.build(extraction)
+            tables += when (extraction.type) {
+                // A PDF is read by its columns first: an ordinary tabular statement has them, and
+                // the page-text reader only ever understood one bank's print. When the columns do
+                // not add up the chain check refuses that reading and the page-text reader still
+                // gets its turn, which is what read his own bank's shape correctly.
+                DocumentType.PDF -> PdfStatement.build(extraction) ?: StatementTableBuilder.build(extraction)
+                // Everything else that carries tables: a spreadsheet export, or a csv.
+                else -> SpreadsheetStatement.build(extraction) ?: StatementTableBuilder.build(extraction)
+            }
         }
 
         val ledgerExtraction = TextExtraction.extract(ledgerBytes, ledgerType, ledgerName)
