@@ -47,8 +47,17 @@ class RepeatGuard(private val warnAt: Int = 2, private val stopAt: Int = 3) {
          * The same call means the same tool and the same arguments. Whitespace is collapsed,
          * because a script that differs by a newline is the same script.
          */
-        fun fingerprint(tool: String, argumentsJson: String): String =
-            tool + "\u0000" + argumentsJson.replace(Regex("\\s+"), " ").trim()
+        fun fingerprint(tool: String, argumentsJson: String): String {
+            // The arguments arrive as JSON, so a newline in a script is the two characters `\n`,
+            // not whitespace: collapsing spaces alone would call `import pandas\nprint(x)` and
+            // `import pandas print(x)` different calls. Both are the same script.
+            val unescaped = argumentsJson
+                .replace("\\r\\n", " ")
+                .replace("\\n", " ")
+                .replace("\\t", " ")
+                .replace("\\r", " ")
+            return tool + "\u0000" + unescaped.replace(Regex("\\s+"), " ").trim()
+        }
 
         /**
          * What the model is told when it repeats a failing call. It names what to change, because

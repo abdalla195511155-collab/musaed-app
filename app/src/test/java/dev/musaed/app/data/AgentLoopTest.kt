@@ -218,8 +218,10 @@ class AgentLoopTest {
         chat.send("اقرا الملف ده")
 
         val toolResults = chat.messages.value.filter { it.role == ChatMessage.Role.TOOL }
-        assertTrue("the call has to fail: ${toolResults.map { it.content }}",
-            toolResults.all { it.content.contains("مش") || it.content.contains("not") || it.content.contains("no such") })
+        assertTrue(
+            "every result is the failure of that same call: ${toolResults.map { it.content }}",
+            toolResults.all { it.content.contains("لا-يوجد.md") }
+        )
         assertTrue(
             "the first failure is just a failure: ${toolResults.first().content}",
             !toolResults.first().content.contains(RepeatGuard.NOTE)
