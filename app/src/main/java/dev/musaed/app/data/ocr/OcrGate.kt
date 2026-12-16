@@ -19,8 +19,12 @@ object OcrGate {
     /** Below this many letters and digits, what came back is a smear rather than a page. */
     const val MIN_PAGE_CHARACTERS = 40
 
-    /** A page of prose with no figures at all is still a page worth indexing, past this length. */
-    const val PROSE_PAGE_CHARACTERS = 200
+    /**
+     * A page of prose with no figures at all is still a page worth indexing once it has this many
+     * words in it. Words, not characters: a smear of noise produces a handful of letter runs, and
+     * a page of writing produces twenty.
+     */
+    const val MIN_WORDS = 12
 
     data class Page(
         val index: Int,
@@ -38,7 +42,9 @@ object OcrGate {
         }
         val hasFigures = OcrText.amounts(text).isNotEmpty()
         val hasDates = OcrText.dates(text).isNotEmpty()
-        if (hasFigures || hasDates || characters >= PROSE_PAGE_CHARACTERS) {
+        val words = text.split(' ', '\n', '\t', '\r')
+            .count { token -> token.count { it.isLetter() } >= 2 }
+        if (hasFigures || hasDates || words >= MIN_WORDS) {
             return Page(index, text, kept = true, reason = "")
         }
         return Page(index, text, kept = false, reason = UNCLEAR)

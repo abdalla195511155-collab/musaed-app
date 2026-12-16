@@ -114,8 +114,10 @@ class FileWorkspaceTest {
         val hits = search("صوره")
 
         assertEquals(1, hits.size)
+        // The reason used to say OCR was not built. It is built now, so what the row says is that
+        // the reading came back with nothing usable in it.
         assertTrue("the row says why it is not searchable: ${hits.first().reason}",
-            hits.first().reason.contains("OCR"))
+            hits.first().reason.contains("قراءة النص"))
         assertEquals(1, workspace.status.value.noText)
         assertEquals(FileWorkspace.STATE_NO_TEXT, workspace.fileStates.value[record.id])
         assertTrue("a word that is not in it finds nothing", search("فاتوره").isEmpty())
