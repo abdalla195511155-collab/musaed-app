@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.uiautomator.Until
 import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
