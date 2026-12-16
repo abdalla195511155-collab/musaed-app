@@ -1,9 +1,6 @@
 package dev.musaed.app
 
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import dev.musaed.app.testing.TestFilesProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -53,18 +50,6 @@ class ProjectFilesTest : AppUiTest() {
         "pdf" -> "application/pdf"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         else -> "application/octet-stream"
-    }
-
-    /**
-     * A row is a card, and a tap on the card's own text does not always reach the card's click
-     * handler, so the tap is sent to the screen where the text actually is.
-     */
-    private fun tapRowText(text: String) {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val node = device.wait(Until.findObject(By.text(text)), 10_000)
-            ?: throw AssertionError("no row showing «$text»")
-        node.click()
-        settle()
     }
 
     @Test
@@ -127,10 +112,14 @@ class ProjectFilesTest : AppUiTest() {
         // The sheet is the point: the files are already in the message, and the skill is chosen
         // for them rather than the other way round.
         waitForText("المهارات")
+        shoot("04-set-with-skill-sheet")
+        // The sheet is its own window, so what is behind it is not in this tree: close it the way
+        // a finger does and check the message it was covering.
+        back()
+        waitForText("إيه اللي في دماغك")
         assertTrue(
             "the files have to be attached before the sheet asks for a skill",
             hasText("كشف الحساب")
         )
-        shoot("04-set-with-skill-sheet")
     }
 }

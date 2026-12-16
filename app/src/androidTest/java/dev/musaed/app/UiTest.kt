@@ -449,6 +449,25 @@ abstract class AppUiTest {
         compose.waitForIdle()
     }
 
+    /**
+     * Taps a card row by the text on it, where the text actually is.
+     *
+     * A Compose click on a card's own text does not always reach the card's click handler: the
+     * pointer lands on the text node, the row never hears it, and the screen looks frozen. This
+     * sends a real tap to the coordinates the text occupies.
+     */
+    protected fun tapRowText(text: String) {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        )
+        val node = device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(text)),
+            10_000
+        ) ?: throw AssertionError("no row showing «$text»")
+        node.click()
+        settle()
+    }
+
     protected fun tapField(index: Int) {
         compose.onAllNodes(hasSetTextAction())[index].performClick()
         compose.waitForIdle()

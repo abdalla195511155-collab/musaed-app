@@ -44,7 +44,9 @@ class AddOnsSharedReviewTest : AppUiTest() {
             hasText("البلجنات اللي في الريبو") || hasText("اختار بلجن من القائمة تحت")
         }
         assertTrue("Finance is missing from the catalog", scrollToText("Finance") || scrollToText("finance"))
-        tap(if (hasText("Finance")) "Finance" else "finance")
+        // A row is a card: a tap aimed at its text does not always reach the card's own click, so
+        // the tap is sent to where the text is.
+        tapRowText(if (hasText("Finance")) "Finance" else "finance")
         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
     }
 

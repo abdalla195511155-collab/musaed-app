@@ -2,6 +2,7 @@ package dev.musaed.app
 
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,8 +49,10 @@ class KeysTest : AppUiTest() {
         tapDesc("اختَر الموديل")
         waitForText("اختَر الموديل")
         typeIntoField(0, "gpt-4o")
-        waitForText("gpt-4o")
-        tapLast("gpt-4o")
+        // The search field now holds "gpt-4o" as well, so the row is the last node with that text.
+        val rows = compose.onAllNodesWithText("gpt-4o", substring = false)
+        awaitTrue(10_000) { rows.fetchSemanticsNodes().size >= 2 }
+        rows[rows.fetchSemanticsNodes().size - 1].performClick()
         tap("حفظ")
 
         assertEquals("gpt-4o", Graph.settings.settings.value.keys[0].model)
