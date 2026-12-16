@@ -58,7 +58,11 @@ object PythonTool {
             "write into outputs/ becomes a file the user can download. Print what you need to see " +
             "(counts, sums, the first rows, a traceback), then choose the next step from that " +
             "output; do not paste whole documents into the conversation. There is no internet and " +
-            "no stdin. A finished reconciliation workbook is four sheets (the summary, the ledger, " +
+            "no stdin. Each call starts in a brand new folder: inputs/ holds only this " +
+            "conversation's files and outputs/ starts empty, so a file you wrote in an earlier call " +
+            "is not there any more - write again what you need in the call that uses it, and never " +
+            "read back a name you wrote before. A finished reconciliation workbook is four sheets " +
+            "(the summary, the ledger, " +
             "the bank extract and the daily matching) and it comes from reconcile_files and " +
             "write_file, which store amounts and dates as values; a workbook assembled by hand in " +
             "Python usually ends up with its figures as text, which no formula can add up. " +

@@ -228,7 +228,10 @@ def _summary(files):
         lines.append("inputs: %d file(s) in inputs/" % len(files))
         for item in files:
             lines.append("  %s (%d bytes)" % (item["name"], item["bytes"]))
-    lines.append("outputs: write files into outputs/ and they become downloadable files.")
+    lines.append(
+        "outputs: this folder starts empty on every call and holds nothing from an earlier one; "
+        "write here and the files become downloadable files."
+    )
     return "\n".join(lines)
 
 
