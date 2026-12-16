@@ -71,7 +71,10 @@ class OcrAccuracyTest {
         // Google's own artifacts - the Arabic library does not exist and its language table has no
         // Arabic in it. What is never allowed is a run that silently looks like a pass.
         val outcome = runCatching {
-            MlKit.initialize(app)
+            // The APK under test carries ML Kit's own init provider, so the shared context is
+            // normally set up before a test runs and a second initialize throws "already
+            // initialized". Ask, ignore the answer, and let getClient say what state it is in.
+            runCatching { MlKit.initialize(app) }
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
                 Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), 120, TimeUnit.SECONDS)
