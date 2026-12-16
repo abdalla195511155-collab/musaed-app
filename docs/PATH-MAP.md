@@ -2,8 +2,8 @@
 
 Every path in the app, from the thing the user does to the thing they see, marked **working**,
 **removed**, or **not called, kept**. Written 2026-12-12, after the merges up to `ec37451`, and
-kept current with each merge since. Updated 2026-12-16 with the two paths 1.54 added: a scan read on
-the phone, and the line a stopped turn writes itself.
+kept current with each merge since. Updated 2026-12-16 with the two paths 1.54 added (a scan read on
+the phone, and the line a stopped turn writes itself) and with a plugin's commands and agents.
 
 The rule for this file: an entry is only "working" if there is a test that proves the user-visible
 end of it, named here. Where there is no such test, the entry says so instead of claiming one. That
@@ -94,6 +94,8 @@ they are corrected below and the tests that were missing were added.
 | Disable a skill | Skills screen | it stops being offered | `SkillsRepository` unit coverage, no screen test |
 | Damaged components index | Components library | the banner | `BannerOnEveryScreenTest` |
 | Damaged add-ons index | Add-ons screen | the banner | `BannerOnEveryScreenTest` covers the library; the add-ons screen is wired the same way, no test of its own |
+| Type a command a plugin brought | composer, `/name` (or `/component:name`) | the command's own body becomes that turn's instruction, with the words after the name where the body asks for them, and the token is not sent as text | `CommandsAndAgentsTest` (the body and `$ARGUMENTS`), `CommandsAndAgentsDeviceTest` (the request the app actually sends), `ExtensionReviewTest` (the command is named on the review before the install) |
+| A plugin's agent answers | the model calls `run_agent` | the agent's own file and the request, one answer back, and nothing of the conversation | `CommandsAndAgentsTest` (the agent list and the tool), `CommandsAndAgentsDeviceTest` (the nested request and the answer) |
 
 ## Projects
 

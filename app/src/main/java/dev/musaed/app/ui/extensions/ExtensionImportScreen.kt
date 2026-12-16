@@ -462,7 +462,12 @@ fun ReviewContent(
             }
         }
 
-        if (plan.skills.isNotEmpty() || plan.connectors.isNotEmpty()) {
+        // The scan card carries what the install brings and what it will not run. A plugin that
+        // ships only commands, or only agents, has nothing in the skills count and everything in
+        // this card, so it is drawn for those too rather than leaving the review silent about them.
+        if (plan.skills.isNotEmpty() || plan.connectors.isNotEmpty() ||
+            plan.commands.isNotEmpty() || plan.agents.isNotEmpty()
+        ) {
             item { SectionTitle("الفحص قبل التثبيت") }
             item {
                 Column {

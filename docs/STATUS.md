@@ -68,14 +68,27 @@ Built but not proven:
   while the app is closed, which needs Android's own job scheduler and has not been added.
 - **The model cannot call file search as a tool.** Search is a screen the user types into.
 
+## Shipped after 1.54, waiting on its own gate
+
+- **A plugin's commands and its agents** (`f8028fc`, 2026-12-16). The scan reads `commands/*.md` and
+  `agents/*.md` and installs them; a command is typed as `/name` in the composer and its body becomes
+  the turn, with `$ARGUMENTS` and `$1` to `$9` filled from what the user typed; an agent is offered
+  to the model as one `run_agent` tool with the installed agents named in it, and it answers in its
+  own context. The review screen lists both, and names the tools an agent asks for that this app
+  cannot give it. Hooks are the one kind still named as not imported.
+  Proven by `CommandsAndAgentsTest` (scan, front matter, the file budget keeping the skill, argument
+  substitution, the agent list and its tool), `CommandsAndAgentsDeviceTest` (the request the app
+  sends for a command, and the nested request for an agent), and `ExtensionReviewTest` (the review on
+  a device). Unit run `49872754139` on `1b76ec7`: 847 tests, 0 failures, 1 skipped, 155 suites. The
+  emulator run on the shipping commit is named where the release is cut, not here.
+  This entry moves into the release table when that emulator run is green; until then the device
+  behaviour of this change is unproven and this line says so.
+
 ## Open, in order (the queue the owner set)
 
-1. **Commands and agents from a Claude plugin.** Not started as of this line: a plugin can ship
-   `commands/*.md` and `agents/*.md`, and the app parses neither. Skills are the only component it
-   reads.
-2. **Charts inside the workbook.** Nothing writes a chart into a generated xlsx.
-3. **Word and PDF with Arabic.** The app reads them; it does not write them.
-4. **OAuth connectors.** Connectors are header or token based; a server that signs the user in is
+1. **Charts inside the workbook.** Nothing writes a chart into a generated xlsx.
+2. **Word and PDF with Arabic.** The app reads them; it does not write them.
+3. **OAuth connectors.** Connectors are header or token based; a server that signs the user in is
    named on the review and not imported.
 
 ## In flight, not merged
