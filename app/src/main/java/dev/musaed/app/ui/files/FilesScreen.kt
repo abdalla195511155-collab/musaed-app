@@ -21,12 +21,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,13 +65,22 @@ import java.io.File
 fun FilesScreen(
     viewModel: FilesViewModel,
     artifacts: ArtifactStore,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /**
+     * The ticked files leave this screen for the chat, with [withSkill] saying whether the skill
+     * sheet should be waiting there. The chat owns what happens next, so this screen only hands
+     * the set over.
+     */
+    onSendToChat: (List<FileRecord>, Boolean) -> Unit
 ) {
     val files by viewModel.files.collectAsState()
     val outputs by viewModel.outputs.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val damage by viewModel.damaged.collectAsState()
     val pressure by viewModel.pressure.collectAsState()
+    val selected by viewModel.selected.collectAsState()
+    val picking by viewModel.picking.collectAsState()
+    val projects by viewModel.projectList.collectAsState()
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -85,6 +96,18 @@ fun FilesScreen(
     var openFile by remember { mutableStateOf<FileRecord?>(null) }
     var pendingArtifactDelete by remember { mutableStateOf<Artifact?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    var showMove by remember { mutableStateOf(false) }
+
+    if (showMove) {
+        MoveToProjectDialog(
+            projects = projects.map { it.id to it.name },
+            onPick = { projectId ->
+                viewModel.moveSelectionTo(projectId)
+                showMove = false
+            },
+            onDismiss = { showMove = false }
+        )
+    }
 
     // Above both viewers, for the same reason as the artifacts screen: this composable returns
     // early while a file or an artifact is open, so a dialog composed below those returns was
@@ -171,12 +194,28 @@ fun FilesScreen(
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+            if (picking) {
+                IconButton(onClick = viewModel::stopPicking) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "إلغاء الاختيار")
+                }
+                Text(
+                    "مختار · ${selected.size}",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            } else {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                }
+                Text("الملفات", style = MaterialTheme.typography.titleLarge)
             }
-            Text("الملفات", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("ضيف ملفات") }
+            if (!picking) {
+                // A set is picked from files that were stored: a failed row has nothing to send.
+                if (files.any { it.isReady }) {
+                    TextButton(onClick = viewModel::startPicking) { Text("اختار") }
+                }
+                TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("ضيف ملفات") }
+            }
         }
 
         if (busy) {
@@ -207,7 +246,8 @@ fun FilesScreen(
 
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -228,7 +268,11 @@ fun FilesScreen(
                 items(files, key = { "file-" + it.id }) { file ->
                     FileRow(
                         file = file,
+                        projectName = viewModel.projectName(file.projectId),
+                        picking = picking,
+                        checked = file.id in selected,
                         onOpen = { openFile = file },
+                        onToggle = { viewModel.toggle(file.id) },
                         onExport = { startExport(file) }
                     )
                 }
@@ -259,6 +303,36 @@ if (keptCopies.isNotEmpty()) {
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
+        }
+
+        // The set, and the two things it can become: a message the chat reads, or a project's
+        // files. It sits below the list rather than in a sheet so the count is visible while the
+        // last file is ticked.
+        if (picking) {
+            val picked = selected.size
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Button(
+                    onClick = { onSendToChat(viewModel.takeSelection(), false) },
+                    enabled = picked > 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("ابعتهم للشات · $picked") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    TextButton(
+                        onClick = { onSendToChat(viewModel.takeSelection(), true) },
+                        enabled = picked > 0
+                    ) { Text("مع مهارة") }
+                    TextButton(onClick = { showMove = true }, enabled = picked > 0) {
+                        Text("حطهم في مشروع")
+                    }
+                }
+            }
         }
     }
 
@@ -307,16 +381,39 @@ private fun KeptCopyRow(copy: File, onSave: () -> Unit) {
 }
 
 @Composable
-private fun FileRow(file: FileRecord, onOpen: () -> Unit, onExport: () -> Unit) {
+private fun FileRow(
+    file: FileRecord,
+    projectName: String?,
+    picking: Boolean,
+    checked: Boolean,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+    onExport: () -> Unit
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            // Only a file whose bytes are stored can be opened; a failed one has nothing to show.
-            .then(if (file.isReady) Modifier.clickable(onClick = onOpen) else Modifier)
+            // A tap opens the file, except while a set is being picked: then it ticks the row.
+            // A failed file has nothing to open and nothing to send, so it does neither.
+            .then(
+                when {
+                    picking && file.isReady -> Modifier.clickable(onClick = onToggle)
+                    !picking && file.isReady -> Modifier.clickable(onClick = onOpen)
+                    else -> Modifier
+                }
+            )
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (picking) {
+                // The row handles the tap, so the box only reports what the row already did.
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = null,
+                    enabled = file.isReady
+                )
+            }
         Column(Modifier.weight(1f)) {
             Text(
                 file.displayName,
@@ -329,6 +426,13 @@ private fun FileRow(file: FileRecord, onOpen: () -> Unit, onExport: () -> Unit) 
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            projectName?.let { name ->
+                Text(
+                    text = "في مشروع: $name",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             if (file.isReady) {
                 Text(
                     "جاهز",
@@ -344,13 +448,52 @@ private fun FileRow(file: FileRecord, onOpen: () -> Unit, onExport: () -> Unit) 
             }
         }
             // Only a file that was stored has bytes to hand out.
-            if (file.isReady) {
+            if (file.isReady && !picking) {
                 IconButton(onClick = onExport) {
                     Icon(Icons.Outlined.SaveAlt, contentDescription = "حفظ في الجهاز")
                 }
             }
         }
     }
+}
+
+/**
+ * Where a ticked set goes: one of the projects, or out of every project. The sheet lists the
+ * projects by name because that is what the user named, not by id.
+ */
+@Composable
+private fun MoveToProjectDialog(
+    projects: List<Pair<String, String>>,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("حطهم في مشروع") },
+        text = {
+            Column {
+                projects.forEach { (id, name) ->
+                    TextButton(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (projects.isEmpty()) {
+                    Text(
+                        "مفيش مشاريع لسه. اعمل مشروع من «المشاريع» الأول.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("من غير مشروع")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }
 
 /** A short Arabic label for the type; the raw MIME stays for anything not worth naming. */

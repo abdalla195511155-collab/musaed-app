@@ -348,6 +348,7 @@ private fun RootScreen(startRoute: String? = null) {
                     val projectId = entry.arguments?.getString("projectId").orEmpty()
                     dev.musaed.app.ui.projects.ProjectDetailScreen(
                         viewModel = chatViewModel,
+                        files = filesViewModel,
                         projectId = projectId,
                         onBack = { navController.popBackStack() },
                         onOpenChat = { navController.popBackStack("chat", inclusive = false) },
@@ -364,7 +365,14 @@ private fun RootScreen(startRoute: String? = null) {
                     dev.musaed.app.ui.files.FilesScreen(
                         viewModel = filesViewModel,
                         artifacts = Graph.artifacts,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onSendToChat = { picked, withSkill ->
+                            // The set leaves the Files screen here: the chat already holds the
+                            // attachments, and the screen goes back to it the way a pick does.
+                            chatViewModel.attachRecords(picked)
+                            if (withSkill) chatViewModel.requestSkillPicker()
+                            navController.popBackStack("chat", inclusive = false)
+                        }
                     )
                 }
                 composable("explore") {

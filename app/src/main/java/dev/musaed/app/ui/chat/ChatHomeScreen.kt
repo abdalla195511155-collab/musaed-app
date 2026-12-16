@@ -143,6 +143,16 @@ fun ChatHomeScreen(
     var showSkills by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
 
+    // A set of files picked on the Files screen can arrive asking for a skill: the files are
+    // already attached, and the sheet is what turns them into "run this skill over these".
+    val skillPickerRequested by viewModel.skillPickerRequested.collectAsState()
+    LaunchedEffect(skillPickerRequested) {
+        if (skillPickerRequested) {
+            showSkills = true
+            viewModel.skillPickerShown()
+        }
+    }
+
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()

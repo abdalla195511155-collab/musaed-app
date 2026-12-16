@@ -50,6 +50,10 @@ they are corrected below and the tests that were missing were added.
 | How much room the files take | Files screen, above the list | the total, that nothing was deleted, and the delete button as the action | `StoragePressureTest` |
 | Save a file to the phone | row, save | the system save dialog, real bytes, not the preview | `FilesOpenTest` (path), no test of the write itself |
 | Damaged files index | Files screen | banner naming the data, plus the kept copy listed | `DamagedDataTest`, `FilesViewModelTest` |
+| File a file into a project | Files screen, "اختار" then "حطهم في مشروع" | the label on the record changes, the bytes do not move, and the project screen lists it | `FileProjectTest`, `FilesViewModelTest`, `ProjectFilesTest` |
+| Add files to a project | project screen, "ضيف ملفات للمشروع" | the files are filed in that project in the same step | `ProjectFilesTest`, `FileProjectTest` |
+| Send a set of files to the chat | Files screen, "اختار" then "ابعتهم للشات" | the chat's composer holds those files as attachments, from the records already stored | `ProjectFilesTest`, `FilesViewModelTest` |
+| Send a set of files with a skill | Files screen, "اختار" then "مع مهارة" | the same attachments, and the skill sheet opens on them | `ProjectFilesTest` |
 
 ## Workbooks
 

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -31,16 +33,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.data.FileRecord
+import dev.musaed.app.ui.artifacts.FileViewer
+import dev.musaed.app.ui.artifacts.human
 import dev.musaed.app.ui.chat.ChatViewModel
+import dev.musaed.app.ui.files.FilesViewModel
+import dev.musaed.app.ui.files.typeLabel
 
 /**
- * One project: its standing instructions, its chats, and a button that starts a new chat that
- * inherits them.
+ * One project: its standing instructions, its files, its chats, and a button that starts a new
+ * chat that inherits them.
  */
 @Composable
 fun ProjectDetailScreen(
     viewModel: ChatViewModel,
+    files: FilesViewModel,
     projectId: String,
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
@@ -48,9 +57,21 @@ fun ProjectDetailScreen(
 ) {
     val projects by viewModel.projects.collectAsState()
     val conversations by viewModel.conversations.collectAsState()
+    val allFiles by files.files.collectAsState()
     val project = projects.firstOrNull { it.id == projectId }
 
     var draft by remember(projectId) { mutableStateOf(project?.instructions.orEmpty()) }
+    var openFile by remember { mutableStateOf<FileRecord?>(null) }
+    // Files picked here are filed in this project in the same step, so a project is a place files
+    // live rather than a label applied afterwards.
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> files.ingestInto(projectId, uris) }
+
+    if (openFile != null) {
+        FileViewer(file = openFile!!, onBack = { openFile = null })
+        return
+    }
 
     if (project == null) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -61,6 +82,7 @@ fun ProjectDetailScreen(
     }
 
     val chats = conversations.filter { it.projectId == projectId }
+    val projectFiles = allFiles.filter { it.projectId == projectId }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -104,6 +126,53 @@ fun ProjectDetailScreen(
                         viewModel.newChatInProject(projectId)
                         onNewChat()
                     }) { Text("محادثة جديدة في المشروع") }
+                }
+            }
+            item {
+                Text(
+                    "ملفات المشروع (${projectFiles.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            item {
+                Button(onClick = { picker.launch(arrayOf("*/*")) }) {
+                    Text("ضيف ملفات للمشروع")
+                }
+            }
+            if (projectFiles.isEmpty()) {
+                item {
+                    Text(
+                        "مفيش ملفات في المشروع لسه. الملفات اللي تضيفها هنا تفضل في المشروع، " +
+                            "وتقدر تختار مجموعة منها وتبعتها للشات أو لمهارة من شاشة الملفات.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            items(projectFiles, key = { "project-file-" + it.id }) { file ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (file.isReady) Modifier.clickable { openFile = file } else Modifier
+                        )
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            file.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${typeLabel(file)} · ${human(file.sizeBytes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             item {

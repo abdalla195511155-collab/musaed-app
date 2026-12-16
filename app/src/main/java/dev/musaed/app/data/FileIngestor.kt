@@ -25,11 +25,16 @@ class FileIngestor(
      * Ingests bytes that are already reachable. [open] is called once and may return null; a
      * stream that dies halfway is caught here rather than in the screen.
      */
-    fun ingest(originalName: String, maxBytes: Long = Limits.INTAKE_BYTES, open: () -> InputStream?): FileRecord {
+    fun ingest(
+        originalName: String,
+        maxBytes: Long = Limits.INTAKE_BYTES,
+        projectId: String? = null,
+        open: () -> InputStream?
+    ): FileRecord {
         val name = originalName.trim().ifBlank { "ملف بدون اسم" }
 
         val stream = runCatching { open() }.getOrNull()
-            ?: return failed(name, "مقدرتش أفتح الملف. يمكن الصلاحية خلصت أو الملف اتحرك من مكانه.")
+            ?: return failed(name, "مقدرتش أفتح الملف. يمكن الصلاحية خلصت أو الملف اتحرك من مكانه.", projectId = projectId)
 
         // A caller that has a ceiling on what it will read passes it here, so the copy stops at the
         // limit instead of filling the phone with a file that could never be used anyway.
@@ -39,10 +44,11 @@ class FileIngestor(
             return failed(
                 name,
                 "الملف أكبر من ${humanSize(tooLarge.limit)}، فمش هيتخزن هنا. الحد ده عشان مساحة " +
-                    "الموبايل: الملف بياخد مكانه على القرص. صغّره أو ابعت الجزء اللي محتاجه."
+                    "الموبايل: الملف بياخد مكانه على القرص. صغّره أو ابعت الجزء اللي محتاجه.",
+                projectId = projectId
             )
         } catch (error: Throwable) {
-            return failed(name, "مقدرتش أقرا الملف كامل. يمكن النقل اتقطع في النص.")
+            return failed(name, "مقدرتش أقرا الملف كامل. يمكن النقل اتقطع في النص.", projectId = projectId)
         }
 
         return when (val kind = FileTypeDetect.detect(content.file(stored.sha256))) {
@@ -50,7 +56,13 @@ class FileIngestor(
                 // Nothing points at these bytes, so they are not kept: a refused file must not
                 // leave a blob behind that the next copy of the same broken file would reuse.
                 if (records.all().none { it.sha256 == stored.sha256 }) content.discard(stored.sha256)
-                failed(name, kind.reason, sha256 = stored.sha256, sizeBytes = stored.sizeBytes)
+                failed(
+                    name,
+                    kind.reason,
+                    sha256 = stored.sha256,
+                    sizeBytes = stored.sizeBytes,
+                    projectId = projectId
+                )
             }
 
             is FileKind.Ok -> records.add(
@@ -60,14 +72,20 @@ class FileIngestor(
                     mime = kind.mime,
                     sizeBytes = stored.sizeBytes,
                     sha256 = stored.sha256,
-                    storagePath = content.file(stored.sha256).absolutePath
+                    storagePath = content.file(stored.sha256).absolutePath,
+                    projectId = projectId
                 )
             )
         }
     }
 
     /** The same path for a content URI the picker handed over. */
-    fun ingest(context: Context, uri: Uri, maxBytes: Long = Limits.INTAKE_BYTES): FileRecord {
+    fun ingest(
+        context: Context,
+        uri: Uri,
+        maxBytes: Long = Limits.INTAKE_BYTES,
+        projectId: String? = null
+    ): FileRecord {
         val resolver = context.contentResolver
         var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
         runCatching {
@@ -80,18 +98,24 @@ class FileIngestor(
                 }
             }
         }
-        return ingest(name, maxBytes) { resolver.openInputStream(uri) }
+        return ingest(name, maxBytes, projectId) { resolver.openInputStream(uri) }
     }
 
     /** Many files at once, in the order they were picked, each one independent of the rest. */
-    suspend fun ingestAll(context: Context, uris: List<Uri>, maxBytes: Long = Limits.INTAKE_BYTES): List<FileRecord> =
-        withContext(Dispatchers.IO) { uris.map { uri -> ingest(context, uri, maxBytes) } }
+    suspend fun ingestAll(
+        context: Context,
+        uris: List<Uri>,
+        maxBytes: Long = Limits.INTAKE_BYTES,
+        projectId: String? = null
+    ): List<FileRecord> =
+        withContext(Dispatchers.IO) { uris.map { uri -> ingest(context, uri, maxBytes, projectId) } }
 
     private fun failed(
         name: String,
         reason: String,
         sha256: String = "",
-        sizeBytes: Long = 0
+        sizeBytes: Long = 0,
+        projectId: String? = null
     ): FileRecord = records.add(
         FileRecord(
             displayName = displayNameFor(name),
@@ -101,7 +125,8 @@ class FileIngestor(
             sha256 = sha256,
             storagePath = "",
             status = FileStatus.FAILED,
-            failureReason = reason
+            failureReason = reason,
+            projectId = projectId
         )
     )
 
