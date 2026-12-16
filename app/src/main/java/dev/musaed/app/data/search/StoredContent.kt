@@ -125,8 +125,8 @@ data class StoredContent(
 
         fun picture(): StoredContent = StoredContent(
             kind = Kind.BINARY,
-            note = "الملف ده صورة، وبيتعرض زي ما هو. مفيش نص جواه يتقرا لسه.",
-            why = "صورة، مفيش نص فيها يتقرا. قراءة النص من الصور (OCR) لسه مش مبنية."
+            note = "الملف ده صورة، وبيتعرض زي ما هو. مفيش نص اتقرا منها.",
+            why = "صورة، ومحاولة قراءة النص منها مرجعتش بنص ينفع."
         )
 
         fun empty(): StoredContent = StoredContent(
@@ -150,10 +150,9 @@ data class StoredContent(
             return when {
                 mime.startsWith("image/") ||
                     extension in setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "bmp") ->
-                    "صورة، مفيش نص فيها يتقرا. قراءة النص من الصور (OCR) لسه مش مبنية."
+                    "صورة، ومحاولة قراءة النص منها مرجعتش بنص ينفع."
                 mime == "application/pdf" || extension == "pdf" ->
-                    "مفيش نص اتقرا من الـPDF. لو الكشف مصوّر، ده محتاج قراءة نص من الصور (OCR) " +
-                        "وده لسه مش مبني."
+                    "مفيش نص اتقرا من الـPDF. لو الكشف مصوّر، فقراءة الصفحات منه مرجعتش بنص ينفع."
                 mime.contains("presentationml") || extension == "pptx" ->
                     "العروض التقديمية مش بتتفهرس هنا لسه."
                 else -> "نوع الملف ده مش بيتقرا، فمش هتلاقيه في البحث."

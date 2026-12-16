@@ -80,7 +80,9 @@ class StoredContentTest {
 
         assertEquals(StoredContent.Kind.BINARY, stored.kind)
         assertFalse(stored.hasText)
-        assertTrue("the reason names OCR: ${stored.why}", stored.why.contains("OCR"))
+        // OCR exists now, so the honest reason is that the reading produced nothing usable.
+        assertTrue("the reason says the reading found nothing: ${stored.why}",
+            stored.why.contains("قراءة النص"))
     }
 
     @Test
