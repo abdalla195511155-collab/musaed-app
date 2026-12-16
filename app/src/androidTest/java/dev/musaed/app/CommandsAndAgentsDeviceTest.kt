@@ -1,6 +1,6 @@
 package dev.musaed.app
 
-import dev.musaed.app.data.Hashing
+import dev.musaed.app.data.extensions.Hashing
 import dev.musaed.app.data.extensions.ComponentKind
 import dev.musaed.app.data.extensions.ComponentRuntime
 import dev.musaed.app.data.extensions.ExtensionSource
