@@ -38,9 +38,12 @@ class WebSearchReadPageTest {
         val html = "<html><head><title>t</title><style>p{}</style></head><body>" +
             "<h1>أسعار الشحن</h1><p>الشحن 25 جنيه داخل القاهرة.</p><script>var x=1</script>" +
             "</body></html>"
-        val text = WebSearch.readPage("https://example.com/shipping", client(200, "text/html", html))
-        assertTrue("the sentence is there: $text", text!!.contains("الشحن 25 جنيه"))
+        // The text of a page is parsed on its own: the network half is the platform's, and a
+        // test that fakes HTTP only proves the fake.
+        val text = WebSearch.pageText(html)
+        assertTrue("the sentence is there: $text", text.contains("الشحن 25 جنيه"))
         assertTrue("no tags survive", !text.contains("<p>") && !text.contains("var x"))
+        assertTrue("nor the stylesheet", !text.contains("p{}"))
     }
 
     @Test
@@ -59,8 +62,8 @@ class WebSearchReadPageTest {
     @Test
     fun `a long page is cut to what one step can read`() {
         val long = "<p>" + "x".repeat(20_000) + "</p>"
-        val text = WebSearch.readPage("https://example.com/long", client(200, "text/html", long))
-        assertEquals(WebSearch.READ_CHARS, text!!.length)
+        assertEquals(WebSearch.READ_CHARS, WebSearch.pageText(long, WebSearch.READ_CHARS).length)
+        assertTrue("a search snippet stays shorter than a page read", WebSearch.PAGE_CHARS < WebSearch.READ_CHARS)
     }
 
     @Test

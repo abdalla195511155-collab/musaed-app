@@ -60,8 +60,7 @@ object WebSearch {
         description = "Open one page by its URL and read its text. Use it on the results that " +
             "matter after a web_search, then search again with what you learned when the first " +
             "results were not enough. Cite the URL of every page you rely on.",
-        inputSchema = """{"type":"object","properties":{"url":{"type":"string","""" +
-            """"description":"the full http or https address of the page"}},"required":["url"]}""",
+        inputSchema = """{"type":"object","properties":{"url":{"type":"string","description":"the full http or https address of the page"}},"required":["url"]}""",
         readOnly = true
     )
 
@@ -82,7 +81,7 @@ object WebSearch {
             val type = response.header("Content-Type").orEmpty()
             if (!type.contains("text/html") && !type.contains("text/plain")) return null
             val body = response.body?.string().orEmpty()
-            pageText(body).take(READ_CHARS).takeIf { it.isNotBlank() }
+            pageText(body, READ_CHARS).takeIf { it.isNotBlank() }
         }
     }.getOrNull()
 
@@ -321,7 +320,7 @@ object WebSearch {
     }
 
     /** Text of a page, trimmed to what a turn can afford to read. */
-    fun pageText(html: String): String {
+    fun pageText(html: String, limit: Int = PAGE_CHARS): String {
         val withoutScripts = html
             .replace(Regex("""(?is)<script.*?</script>"""), " ")
             .replace(Regex("""(?is)<style.*?</style>"""), " ")
@@ -340,7 +339,7 @@ object WebSearch {
             .map { it.replace(Regex("""[ \t]+"""), " ").trim() }
             .filter { it.isNotEmpty() }
             .joinToString("\n")
-            .take(PAGE_CHARS)
+            .take(limit)
     }
 
     /** Fetches one page's readable text, or null when it cannot be read. */

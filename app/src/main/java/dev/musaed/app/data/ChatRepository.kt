@@ -584,6 +584,9 @@ class ChatRepository(
                         // Searching is a tool of the app's own, keyless by default, so the model can
                         // check something current instead of answering from memory.
                         add(WebSearch.declaration)
+                        // Research is a loop, not one search: a page can be opened by its URL so
+                        // the model can go deeper than the two the search itself read.
+                        add(WebSearch.readDeclaration)
                         // A skill's own script can be run, not only read.
                         add(SkillScripts.declaration)
                         // What the user told the app to keep, so it can be written from the chat.
@@ -1390,7 +1393,7 @@ class ChatRepository(
     ): String {
         val base = settings.settings.value.systemPrompt.ifBlank { DEFAULT_SYSTEM_PROMPT }
         // The rule is added after the base prompt and cannot be edited away from the UI.
-        val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE)
+        val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE, RESEARCH_RULE)
 
         val projectId = _conversations.value.firstOrNull { it.id == _currentId.value }?.projectId
         projects.find(projectId)?.let { project ->
