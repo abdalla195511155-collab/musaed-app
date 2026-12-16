@@ -54,9 +54,9 @@ class AddOnInstallShotsTest : AppUiTest() {
             .forEach { Graph.extensions.uninstall(it.id) }
         step("removed any earlier copy: " + Graph.extensions.records.value.joinToString(",") { it.name })
 
-        // The scan is the only network call in this suite, so a scan that hung and a network that
-        // was gone produced the same failure. This measures GitHub from inside the emulator first,
-        // in the same test, so the log says which of the two it was.
+        // The scan is the only network call in this suite, so a scan that hung, a network that was
+        // gone and a rate-limited runner produced the same failure. This measures a real read from
+        // inside the emulator first, so the log says which of the three it was.
         val probe = githubProbe()
         step("github from the emulator: $probe")
 
@@ -162,7 +162,9 @@ class AddOnInstallShotsTest : AppUiTest() {
         var said = "the probe did not finish within 15s"
         val worker = Thread {
             said = runCatching {
-                val connection = java.net.URL("https://api.github.com/rate_limit")
+                val connection = java.net.URL(
+                    "https://api.github.com/repos/anthropics/knowledge-work-plugins"
+                )
                     .openConnection() as java.net.HttpURLConnection
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 10_000

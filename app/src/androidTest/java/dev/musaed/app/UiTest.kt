@@ -491,12 +491,28 @@ abstract class AppUiTest {
      * tests. What is lost is "the live read works today", which is exactly what needs a network.
      */
     protected fun requireGitHub(what: String) {
-        val began = System.currentTimeMillis()
-        var said = "the probe did not finish within 10s"
+        // The real endpoint the scan calls, not /rate_limit: an unauthenticated IP can answer the
+        // rate-limit page with 200 and still refuse every repository read with 403. A run that
+        // tripped the limit used to report "the app never reached the review", which is a lie
+        // about the app and a fact about the runner's shared IP.
+        val probe = httpStatus("https://api.github.com/repos/anthropics/knowledge-work-plugins")
+        android.util.Log.i("MusaedNet", "github probe for $what: $probe")
+        val readable = probe.startsWith("HTTP 200")
+        val why = when {
+            readable -> ""
+            probe.contains("403") || probe.contains("429") ->
+                "$what reads github.com and this emulator was rate limited by GitHub ($probe)"
+            else -> "$what reads github.com and this emulator could not reach api.github.com ($probe)"
+        }
+        org.junit.Assume.assumeTrue(why, readable)
+    }
+
+    /** One GET, off the main thread, returning "HTTP <code>" or the failure. */
+    private fun httpStatus(url: String): String {
+        var said = "the request did not finish within 10s"
         val worker = Thread {
             said = runCatching {
-                val connection = java.net.URL("https://api.github.com/rate_limit")
-                    .openConnection() as java.net.HttpURLConnection
+                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 8_000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
@@ -505,17 +521,11 @@ abstract class AppUiTest {
                 } finally {
                     connection.disconnect()
                 }
-            }.getOrElse {
-                "${it.javaClass.simpleName}: ${it.message}"
-            }
+            }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
         }
         worker.start()
         worker.join(10_000)
-        android.util.Log.i("MusaedNet", "github probe for $what: $said in ${System.currentTimeMillis() - began}ms")
-        org.junit.Assume.assumeTrue(
-            "$what reads github.com and this emulator could not reach api.github.com ($said)",
-            said.startsWith("HTTP")
-        )
+        return said
     }
 
     protected fun tapRowText(text: String) {
