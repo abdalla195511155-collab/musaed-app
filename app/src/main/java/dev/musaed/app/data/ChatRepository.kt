@@ -711,7 +711,21 @@ class ChatRepository(
                                 }
                             )
                         )
-                        val history = window.messages
+                        // The transcript keeps what the person typed - `/brainstorm ربحية الربع` -
+                        // and the model is given the command's own instruction for that same
+                        // message. Without this the command's body never reaches the request, and
+                        // the turn answers a slash command as if it were a question.
+                        val history = if (commandBody != null) {
+                            window.messages.map { message ->
+                                if (message.role == ChatMessage.Role.USER && message.content == raw) {
+                                    message.copy(content = prompt)
+                                } else {
+                                    message
+                                }
+                            }
+                        } else {
+                            window.messages
+                        }
                         if (window.leftOut > 0 && window.note.isNotBlank()) {
                             // The model is told what it is no longer reading, and the user is told
                             // once: the transcript on the phone still has every message.
