@@ -3,9 +3,106 @@
 The board, as it actually is. Updated in the same pull request as every merge. If something is red,
 it says so here.
 
-Last updated: 2026-12-12 09:15 UTC+3.
+Last updated: 2026-12-16 21:20 UTC+3, when the build changed hands.
 
-## Merged, with the run that proves it
+## Where `main` is
+
+- `main` = `5e9a7e3`. Two commits past the release, and both touch one file, `ScanSearchShotsTest.kt`
+  (`c92d4a9`, `5e9a7e3`). No app code differs from 1.54.
+- Green on `5e9a7e3`: `Android build and tests` run `49835691864`, `Android emulator UI tests` run
+  `49835691289`. Counts were not read back out of those two logs, so this line says green, not counted.
+
+## The release that is published
+
+| Release | Commit | Tag | Evidence on that exact commit |
+| --- | --- | --- | --- |
+| 1.54 | `3143b8f` | `release-1.54-3143b8f` | unit run `49822767956`: 840 tests, 0 failures, 1 skipped, 154 suites. Emulator run `49822709561`: 38 + 34 + 19 = 91 tests, 0 failures |
+
+- Asset `musaed-1.54-arm64-3143b8f.apk`, 88,350,469 bytes, sha256
+  `cc89165bb84c0ab6d7a7c82acd97ca8ce8a51d3d5a35e914b855c30386d780f5`, taken by re-downloading the
+  asset and hashing it rather than trusting the upload. `lib/` holds 14 entries, all `arm64-v8a`;
+  versionCode 30710 is in the APK's own manifest.
+- The APK is arm64 only. There is no arm32 or x86 build of any release.
+
+## What shipped today, release by release
+
+From each release's own notes, one line each:
+
+- **1.50** (2026-12-16 01:47 UTC): memory across chats, multi-step research with sources, HTML
+  artifacts drawn as pages, a turn that keeps running with a stated 15-minute limit, skill scripts run
+  from their own file, context windowing, thinking effort, the model picker, web search.
+- **1.51** (03:30): a generated file opens inside the conversation; «افتح باستخدام» stays as its own
+  button; exact token counts without the ≈ sign.
+- **1.51.2** (06:27): one collapsed line above the reply carries the thinking and the steps, in
+  Arabic; back from a file returns to the chat; «تحقّق بمزوّد تاني» removed from the chat.
+- **1.52** (12:23): files can be filed in a project, and the Files screen has a pick mode to send
+  exactly those files to the chat, or to the chat with the skill sheet open on them.
+- **1.53** (13:17): typing in Files searches inside the files and the assistant's outputs, with Arabic
+  normalisation, a snippet per result, and reading in the background that resumes after a kill.
+- **1.54** (15:22): a spreadsheet statement is read from its cells and a tabular PDF by the columns
+  its text sits in; a failed script says what to change in one line; the same failing call is noticed
+  on the second failure and stopped on the third; the app writes the turn's last line itself when a
+  turn stops; scanned statements are read on the phone by OCR and become searchable.
+
+## What is proven, and what is only built
+
+Proven on the device, named by the test that proves it:
+
+- A scan with no text layer is ingested through the app's own path and becomes searchable:
+  `ScanIngestTest` (ingest), `ScanSearchShotsTest` (a result row for the scanned file), and
+  `OcrAccuracyTest`, which measures the figures and the dates on two real pages, not the prose.
+- A turn that stops writes its own closing line: `TurnCloseoutTest`, and `CloseoutShotsTest` for the
+  picture of the bubble.
+- Search inside files and outputs, including a scan: `FileSearchTest`, `FileWorkspaceTest`.
+
+Built but not proven:
+
+- **The PDF column reader has only read PDFs the tests write.** On a real statement it is still
+  untested, and the balance-chain check is what stands between a wrong column assignment and a wrong
+  workbook. A reading whose balances do not chain is refused rather than handed on.
+- **OCR text is not clean.** Words merge («رصيدافتتاحي») and Latin fragments survive inside Arabic
+  («payبنده»). The figures and the dates are what the accuracy test measures; the prose is not.
+- **File reading runs only while the app is alive.** It resumes on the next launch; it does not run
+  while the app is closed, which needs Android's own job scheduler and has not been added.
+- **The model cannot call file search as a tool.** Search is a screen the user types into.
+
+## Open, in order (the queue the owner set)
+
+1. **Commands and agents from a Claude plugin.** Not started as of this line: a plugin can ship
+   `commands/*.md` and `agents/*.md`, and the app parses neither. Skills are the only component it
+   reads.
+2. **Charts inside the workbook.** Nothing writes a chart into a generated xlsx.
+3. **Word and PDF with Arabic.** The app reads them; it does not write them.
+4. **OAuth connectors.** Connectors are header or token based; a server that signs the user in is
+   named on the review and not imported.
+
+## In flight, not merged
+
+Branches on `origin` that are not in `main`, newest first. Listed so the next agent does not think the
+work is lost, and so nobody merges one by accident:
+
+- `finance-skills-proof` (16 Dec 19:11), `bench/perf-vs-claude` (16 Dec 16:18),
+  `fix/reasoning-workbook-addons` (16 Dec 15:24), `feat/ocr-scanned-statements` (16 Dec 12:03),
+  `file-workspace-search` (16 Dec 11:27).
+- Older: `gate-harness-fix`, `chaquopy-probe`, `live-data-addon`, `fixes-truncation-language`
+  (14 Dec), and the `candidate-verify-r*` series (12 Dec).
+- None of these is an ancestor of `main`. Whether a branch's content reached `main` by a squash
+  merge under another name has not been checked branch by branch; the last two look like work that
+  shipped as 1.53 and 1.54, and that is a guess, not a finding.
+- Six pull requests are open from 12 and 13 Dec (#1, #2, #3, #4, #6, #25). They are the owner's
+  history and are left alone until he decides.
+
+## The gate, and where it stands
+
+- **Merge gate:** `Android build and tests` (JVM unit suite plus a debug APK) on every pull request.
+- **Release condition:** `Android emulator UI tests` green on the exact `main` commit that is built.
+- The emulator suite is a real gate now, not an aspiration: 91 tests across three shards on
+  `3143b8f`, 0 failures, run `49822709561`. The item that stood at the top of this board for four days
+  is closed.
+- A commit whose emulator run is red, missing, or never printed `Starting N tests` is not released,
+  however green its fast job was.
+
+## History: merges with the runs that proved them (up to 2026-12-12)
 
 Every row is a fast gate that ran green on that commit. "Tests" is the number of JVM tests the run
 executed, read off its own unit-test report, not an estimate. A row written in the pull request it
@@ -55,32 +152,13 @@ messages each):
 - **A streamed answer.** 5,000 fragments cost **99 list rebuilds, not 5,000**: one per 50 ms flush
   instead of one per token.
 
-## Open, in order
+## Known risks
 
-1. **The emulator gate is not yet a gate.** The retry rule now matches the plugin form Gradle writes
-   in lower case, covers plugin resolution, says plainly that no test result was produced, and
-   carries a selftest the fast gate runs. Still open: a run that shows `Starting N tests` with N
-   greater than zero. The emulator suite on `live-on-main` `9cb8850` failed tonight; that suite and
-   the live three-file test belong to the device agent, and this board reports them rather than
-   fixing them.
-2. **Release shrinking**: the release build is unminified and carries the full icon set. Not
-   started, and it changes what is shipped, so the owner decides.
-3. **Duplicate helpers and stale strings**: nothing has been cut since the owner froze deletions.
-   Anything unreferenced stays in the tree and is recorded in `docs/PATH-MAP.md` as "not called,
-   kept".
-
-## In flight, not merged
-
-Two branches are built and held: `review-honest` (the review screen says, before the install, how
-many commands, agents and hooks it will keep without running) and `fork-tool` (`context: fork` as a
-tool call, with the isolation asserted in `ForkedSkillTest`). Both are waiting on GitHub Actions,
-which is refusing to start jobs until the account's billing is settled; a run that never began is
-not evidence, so nothing merges on one.
-
-## The gate trade, on the record
-
-The emulator suite runs on `main` and on dispatch, not on every pull request, because its queue was
-delaying the fast gate that guards every merge. The trade is written into `GOVERNANCE.md` as a
-release condition: nothing is built, released or handed over unless the emulator suite is green on
-that exact `main` commit. A UI break can land on `main`; it then blocks the release instead of the
-merge.
+- The release APK is unminified, carries the full icon set, and is 88 MB with Chaquopy and tesseract
+  inside it. Size work has not been started, and it changes what is shipped, so the owner decides.
+- The reconciliation tool's answer (up to 200,000 characters) is appended to the transcript as a tool
+  message and re-sent on every later request in that conversation.
+- Dead code and duplicate helpers are kept in the tree by the owner's rule. `docs/PATH-MAP.md` lists
+  what is kept and why.
+- The emulator suite covers the paths its tests name, not every screen. A UI break outside them lands
+  on `main` and is caught at the release condition, not at the merge.
