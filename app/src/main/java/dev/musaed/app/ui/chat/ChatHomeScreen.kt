@@ -838,7 +838,7 @@ private fun ThinkingTurnBlock(
     tokens: Int,
     tokensEstimated: Boolean,
     steps: List<TurnStep>,
-    toolCalls: List<ChatMessage.ToolCall>,
+    toolCalls: List<dev.musaed.app.data.ToolCallRecord>,
     noReply: Boolean,
     stopReason: String
 ) {
