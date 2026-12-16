@@ -31,18 +31,40 @@ Both models are required, and that is a measurement, not a precaution: on the cl
 alone reads 2 of 11 dates and 1 of 22 amounts, because the figures on a statement are Latin digits
 and the Arabic model does not read them. `ara+eng` reads all of them.
 
-### Accuracy, page 1 (11 dates, 21 figures, one account number, one IBAN)
+### Accuracy on the device
+
+Tesseract 5.5.1 through Tesseract4Android, run by `OcrAccuracyTest` on the emulator
+(run `49752107580`, Android API 30, x86_64), reading the same files that ship in
+`app/src/androidTest/assets/ocr/`:
+
+| Case | Dates | Amounts | Account | IBAN | Closing balance | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| Clean 200 dpi scan | 11/11 | 21/21 | exact | segments reversed | exact | 1.49 s |
+| Phone photo (1500 px, 1.4°, JPEG 62) | 11/11 | 21/21 | exact | exact | exact | 1.24 s |
+| Bad photo (1080 px, 3.2°, blur, JPEG 45) | 0/11 | 0/21 | none | none | none | 0.24 s |
+| Scanned PDF, both pages through `PdfRenderer` | 14/14 | 26/26 | exact | segments reversed | exact | 2.49 s for two pages |
+
+The figures are the ones that matter and they are exact: every date and every amount on every
+page, on a clean scan, on a photo, and on a PDF with no text layer. The IBAN on two of the cases
+comes back with its digit groups in reverse order (`9076 1016 6080 0000 8000 SA44`), which is the
+RTL line being read right to left, not a wrong digit: the digits are all there, in the wrong
+sequence for a string comparison. Anything that compares an IBAN has to reassemble it, and
+`OcrText.digitRuns` is what gives it the pieces.
+
+### Accuracy on the host
+
+The same page, Tesseract 4.1.1 with the same `tessdata_fast` models, for the cases the device run
+does not cover (density and digit style):
 
 | Case | Dates | Amounts | Account | IBAN | Closing balance |
 | --- | --- | --- | --- | --- | --- |
 | Clean 200 dpi scan (1654 x 2339) | 11/11 | 21/21 | exact | exact | exact |
 | 150 dpi scan, JPEG 75 (1241 x 1755) | 11/11 | 21/21 | exact | exact | exact |
-| Phone photo: 1500 px, 1.4°, blur 0.9, JPEG 62 | 11/11 | 21/21 | exact | exact | exact |
-| Bad photo: 1080 px, 3.2°, blur 1.7, shadow, JPEG 45 | 0/11 | 0/21 | none | none | none |
+| Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) | 0/11 | 0/21 | none | none | none |
 
-The last row is the limit: a blurred, low-resolution photo in poor light reads as nothing usable,
-and neither 3x upscaling, unsharp masking nor Otsu binarisation rescued it on the host. `tessdata_best`
-was not better than `tessdata_fast` (20/26 vs 21/26 on the photo) and costs 27 MB instead of 5.3 MB.
+The bad photo is the limit: a blurred, low-resolution photo in poor light reads as nothing usable,
+and neither 3x upscaling, unsharp masking nor Otsu binarisation rescued it. `tessdata_best` was not
+better than `tessdata_fast` (20/26 vs 21/26 on the photo) and costs 27 MB instead of 5.3 MB.
 
 ### What it does not read
 

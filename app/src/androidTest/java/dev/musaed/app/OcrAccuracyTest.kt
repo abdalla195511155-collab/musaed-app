@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.common.MlKit
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -62,6 +63,9 @@ class OcrAccuracyTest {
     fun mlKitCannotReadTheArabicStatement() {
         val file = copyAsset(clean)
         val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+        // The standalone SDKs need the shared context set up first; without it every call fails
+        // with "MlKitContext has not been initialized" and the control measures nothing.
+        MlKit.initialize(app)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val started = System.currentTimeMillis()
         val result = try {
