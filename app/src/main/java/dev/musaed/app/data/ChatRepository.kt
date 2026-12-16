@@ -634,6 +634,8 @@ class ChatRepository(
         val turnStarted = clock()
         val turnDeadline = turnStarted + turnBudgetMs
         _progress.value = TurnProgress(running = true, startedAt = turnStarted)
+        // The turn is about to run for a while: hold the process so leaving the app does not end it.
+        TurnKeepAlive.start(appContext)
 
         try {
             for ((index, key) in keys.withIndex()) {
@@ -1541,6 +1543,9 @@ class ChatRepository(
 
     /** Settles the panel: no step keeps a spinner once the turn is over. */
     private fun settle(note: String = "") {
+        // Whatever ended the turn, the phone stops being held: a service left behind would keep a
+        // notification up for work that is already finished.
+        TurnKeepAlive.stop(appContext)
         val current = _progress.value
         if (!current.running) return
         val now = clock()

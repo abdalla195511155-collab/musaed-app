@@ -31,6 +31,14 @@
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      A turn can outlive the app being in front: several provider calls and tool rounds. The
+      foreground service keeps the process alive while the phone is in a pocket, and the
+      notification is how the user is told it is still happening.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".MusaedApp"
@@ -69,6 +77,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/artifact_paths" />
         </provider>
+        <!-- One turn, one service: it stops itself when the turn ends or at the stated limit. -->
+        <service
+            android:name=".TurnService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity
             android:name=".CrashActivity"
             android:exported="false"
