@@ -75,37 +75,11 @@ class ThinkingBlockShotsTest : AppUiTest() {
 
     private fun startProvider() {
         provider.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.path.orEmpty().endsWith("/chat/completions") && written.compareAndSet(false, true)) {
-                    // One tool call, then a plain answer: a file card bound to a real write.
-                    val args = """{"name":"notes.md","format":"csv","content":"a,b\n1,2"}"""
-                    val call = """{"tool_calls":[{"index":0,"id":"w1","function":{"name":"musaed__write_file","arguments":${JsonPrimitive(args)}}}]}"""
-                    sse("""{"choices":[{"delta":$call}]}""")
-                } else {
-                    sse("""{"choices":[{"delta":{"content":"جاهز"}}]}""")
-                }
+            override fun dispatch(request: RecordedRequest): MockResponse = thinkingTurn()
         }
         provider.start()
     }
 
-    private fun seedKey(baseUrl: String) {
-        Graph.settings.update { it.copy(onboardingDone = true) }
-        Graph.settings.upsertKey(
-            ApiKey(
-                label = "NVIDIA",
-                baseUrl = baseUrl,
-                model = "nvidia/nemotron-3.5-super-vl-120b-a12b",
-                apiKey = "nvapi-review-test"
-            )
-        )
-        scenario.close()
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForIdle()
-        // The app keeps the previous test's conversation on disk, and the second test then read
-        // the first one's answer. A new chat per test is what a person does anyway.
-        runCatching { Graph.chat.newChat() }
-        compose.waitForIdle()
-    }
 
     @Test
     fun theThinkingSitsAboveTheAnswerWithTheProvidersOwnTokens() {
