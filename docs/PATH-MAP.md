@@ -2,7 +2,8 @@
 
 Every path in the app, from the thing the user does to the thing they see, marked **working**,
 **removed**, or **not called, kept**. Written 2026-12-12, after the merges up to `ec37451`, and
-kept current with each merge since.
+kept current with each merge since. Updated 2026-12-16 with the two paths 1.54 added: a scan read on
+the phone, and the line a stopped turn writes itself.
 
 The rule for this file: an entry is only "working" if there is a test that proves the user-visible
 end of it, named here. Where there is no such test, the entry says so instead of claiming one. That
@@ -38,6 +39,7 @@ they are corrected below and the tests that were missing were added.
 | Tool loop runs away | any turn | stops at 40 rounds or the turn budget, and says so | `AgentLoopTest` |
 | Corrupted conversation store | opening the chat | the damaged-data banner, with a copy to save | `ChatDamagedBannerTest` (the screen), `DamagedDataTest` (the store and the kept copy) |
 | A conversation that did not reach the disk | any settled message | a line in the transcript saying it was not saved, and what is at risk | `TranscriptSaveFailureTest`, `TranscriptWriterTest` |
+| A turn that stops | any turn that fails the same call three times, or reaches the turn budget | the app writes the last line itself: why it stopped, which files it wrote, how many steps ran | `TurnCloseoutTest` (the line and its counts), `CloseoutShotsTest` (the bubble on the device) |
 
 ## Files and outputs
 
@@ -56,7 +58,8 @@ they are corrected below and the tests that were missing were added.
 | Send a set of files with a skill | Files screen, "اختار" then "مع مهارة" | the same attachments, and the skill sheet opens on them | `ProjectFilesTest` |
 | Search every file for a word | Files screen, search box | results from the user's files and the assistant's outputs, with the words around the match; tapping one opens it in the same viewer | `FileWorkspaceTest`, `FileIndexTest`, `FileSearchTest` |
 | A word spelled differently from the file | search box | the same results: the alef, the taa marbuta, the short vowels and the tatweel are folded before anything is compared | `ArabicSearchTextTest`, `FileIndexTest` |
-| A file with no text in it | search box, or the row | the row says why (a picture, a scan, a format not read), and the empty answer says how many files could not be searched | `FileWorkspaceTest`, `FileIndexTest` |
+| A file with no text in it | search box, or the row | the row says why (a format not read, or a picture the recognizer could not read), and the empty answer says how many files could not be searched | `FileWorkspaceTest`, `FileIndexTest` |
+| A scanned statement with no text layer | add the file, then open or search it | the pages are read on the phone by the recognizer, the text is kept like any other file's, and the file opens and searches; the accuracy test measures the figures and the dates on two real pages, not the prose | `ScanIngestTest` (the app's own ingest path), `ScanReadingTest` (a scan is routed to the recognizer), `OcrTextTest` and `OcrGateTest` (what is accepted as text), `OcrAccuracyTest` (figures and dates on the device), `ScanSearchShotsTest` (a result row for the scanned file) |
 | Files still being read | Files screen, under the box | the count waiting, the name being read, and a note that the answer is not final | `FileWorkspaceTest` |
 | Open a file after it was read | tap a row | the text kept at ingest, not a second read of the file | `StoredContentTest`, `FileWorkspaceTest` |
 | The app closed while files were waiting | next launch | the queue on disk is picked up where it stopped, and a file that cannot be read is failed aloud after its attempts | `ExtractionQueueTest`, `FileWorkspaceTest` |
@@ -151,8 +154,9 @@ question three above.
   review only.
 - The add-ons screen banner is wired but has no screen test of its own.
 - Disabling a skill has store coverage, not a screen test.
-- Everything in the emulator suite is unproven for the last ten merges until that suite runs green
-  on `main`; see `STATUS.md`.
+- The emulator suite is green on the release commit (`3143b8f`, run `49822709561`, 91 tests), and it
+  covers the paths its tests name, not every screen. A UI path outside them is caught at the release
+  condition, not at the merge; see `docs/STATUS.md`.
 
 ## Removed from the chat UI on the owner's instruction (16 Dec 2026)
 
