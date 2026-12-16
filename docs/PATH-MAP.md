@@ -54,6 +54,12 @@ they are corrected below and the tests that were missing were added.
 | Add files to a project | project screen, "ضيف ملفات للمشروع" | the files are filed in that project in the same step | `ProjectFilesTest`, `FileProjectTest` |
 | Send a set of files to the chat | Files screen, "اختار" then "ابعتهم للشات" | the chat's composer holds those files as attachments, from the records already stored | `ProjectFilesTest`, `FilesViewModelTest` |
 | Send a set of files with a skill | Files screen, "اختار" then "مع مهارة" | the same attachments, and the skill sheet opens on them | `ProjectFilesTest` |
+| Search every file for a word | Files screen, search box | results from the user's files and the assistant's outputs, with the words around the match; tapping one opens it in the same viewer | `FileWorkspaceTest`, `FileIndexTest`, `FileSearchTest` |
+| A word spelled differently from the file | search box | the same results: the alef, the taa marbuta, the short vowels and the tatweel are folded before anything is compared | `ArabicSearchTextTest`, `FileIndexTest` |
+| A file with no text in it | search box, or the row | the row says why (a picture, a scan, a format not read), and the empty answer says how many files could not be searched | `FileWorkspaceTest`, `FileIndexTest` |
+| Files still being read | Files screen, under the box | the count waiting, the name being read, and a note that the answer is not final | `FileWorkspaceTest` |
+| Open a file after it was read | tap a row | the text kept at ingest, not a second read of the file | `StoredContentTest`, `FileWorkspaceTest` |
+| The app closed while files were waiting | next launch | the queue on disk is picked up where it stopped, and a file that cannot be read is failed aloud after its attempts | `ExtractionQueueTest`, `FileWorkspaceTest` |
 
 ## Workbooks
 

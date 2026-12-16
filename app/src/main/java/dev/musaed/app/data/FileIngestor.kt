@@ -18,7 +18,16 @@ import java.io.InputStream
  */
 class FileIngestor(
     private val records: FileRecordStore,
-    private val content: ContentStore
+    private val content: ContentStore,
+    /**
+     * What happens to a file once its bytes are stored.
+     *
+     * The search index hangs off this one call, so a file that arrives from a chat or from a tool
+     * is read in the background exactly like one the user picked on the Files screen. It runs
+     * inside a guard: a reader that fails must never turn a file that was stored correctly into a
+     * failed ingestion.
+     */
+    private val onStored: (FileRecord) -> Unit = {}
 ) {
 
     /**
@@ -65,6 +74,7 @@ class FileIngestor(
                 )
             }
 
+<<<<<<< HEAD
             is FileKind.Ok -> records.add(
                 FileRecord(
                     displayName = displayNameFor(name),
@@ -74,8 +84,22 @@ class FileIngestor(
                     sha256 = stored.sha256,
                     storagePath = content.file(stored.sha256).absolutePath,
                     projectId = projectId
+=======
+            is FileKind.Ok -> {
+                val record = records.add(
+                    FileRecord(
+                        displayName = displayNameFor(name),
+                        originalName = name,
+                        mime = kind.mime,
+                        sizeBytes = stored.sizeBytes,
+                        sha256 = stored.sha256,
+                        storagePath = content.file(stored.sha256).absolutePath
+                    )
+>>>>>>> ebbf4c1 (Read a file's text once, keep it, and search it)
                 )
-            )
+                runCatching { onStored(record) }
+                record
+            }
         }
     }
 

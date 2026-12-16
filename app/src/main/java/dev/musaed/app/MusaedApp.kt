@@ -41,5 +41,9 @@ class MusaedApp : Application() {
         // an app that closes on every launch, with nothing on screen and nothing to send us.
         installCrashHandler()
         Graph.init(this)
+        // Reading the files starts here, before any screen is drawn: whatever was still waiting
+        // when the app was last closed is picked up where it stopped, instead of waiting for the
+        // user to open the Files screen. It runs on its own thread and returns immediately.
+        runCatching { Graph.fileWorkspace.resume() }
     }
 }
