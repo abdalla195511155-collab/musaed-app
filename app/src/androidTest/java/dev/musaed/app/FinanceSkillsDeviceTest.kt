@@ -132,7 +132,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
 
         // The review screen's own heading is the signal that the plan is ready: the word تثبيت
         // is already on the screen before the scan finishes.
-        awaitNode(By.text("الفحص قبل التثبيت"), 240_000)
+        awaitNode(By.textContains("الفحص قبل التثبيت"), 240_000)
         shot("finance-review-top")
         swipeUp()
         shot("finance-review-lower")
@@ -489,16 +489,16 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         device.wait(Until.findObject(selector), timeoutMs)
 
     private fun clickText(label: String): Boolean {
-        val node = device.findObject(By.text(label)) ?: return false
+        val node = awaitNodeOrNull(By.textContains(label), 15_000) ?: return false
         node.click()
-        Thread.sleep(250)
+        Thread.sleep(300)
         return true
     }
 
     private fun clickDesc(desc: String): Boolean {
-        val node = device.findObject(By.desc(desc)) ?: return false
+        val node = awaitNodeOrNull(By.descContains(desc), 15_000) ?: return false
         node.click()
-        Thread.sleep(250)
+        Thread.sleep(300)
         return true
     }
 
@@ -528,10 +528,27 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         Thread.sleep(250)
     }
 
+    /**
+     * Opens the drawer and taps one of its rows.
+     *
+     * The drawer icon is a Compose IconButton whose description is exactly "القائمة", but the
+     * accessibility tree is built a moment after the first frame: run 49902607026 tapped before it
+     * existed and then waited for a row that was never going to appear. Wait for the icon, click
+     * it, and if the row is still not there, try the whole thing once more.
+     */
     private fun openDrawerItem(label: String) {
-        clickDesc("القائمة")
-        awaitNode(By.text(label), 15_000)
-        clickText(label)
+        repeat(2) { attempt ->
+            awaitNode(By.descContains("القائمة"), 20_000).click()
+            Thread.sleep(600)
+            val row = awaitNodeOrNull(By.textContains(label), 20_000)
+            if (row != null) {
+                row.click()
+                Thread.sleep(400)
+                return
+            }
+            step("drawer: $label not there on attempt ${attempt + 1}")
+        }
+        throw AssertionError("the drawer never offered $label")
     }
 
     private fun awaitState(timeoutMs: Long, condition: () -> Boolean) {
