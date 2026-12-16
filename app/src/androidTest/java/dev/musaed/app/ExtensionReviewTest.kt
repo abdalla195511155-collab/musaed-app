@@ -77,6 +77,49 @@ class ExtensionReviewTest {
     }
 
     @Test
+    fun theReviewNamesTheCommandsAndAgentsItWillInstall() {
+        val shown = plan().copy(
+            commands = listOf(
+                dev.musaed.app.data.extensions.PluginCommand(
+                    name = "brainstorm",
+                    description = "Brainstorm a product idea",
+                    argumentHint = "<topic>",
+                    entryPath = "commands/brainstorm.md"
+                )
+            ),
+            agents = listOf(
+                dev.musaed.app.data.extensions.PluginAgent(
+                    name = "quality-assurance",
+                    description = "Checks content against the brand standards",
+                    entryPath = "agents/qa.md",
+                    tools = listOf("Read", "Grep")
+                )
+            )
+        )
+
+        compose.setContent {
+            MusaedTheme(darkTheme = false) {
+                ReviewContent(
+                    plan = shown,
+                    diff = null,
+                    declined = emptySet(),
+                    onTogglePermission = {},
+                    onInstall = {},
+                    onCancel = {}
+                )
+            }
+        }
+
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("الأوامر اللي هتتثبت"))
+        compose.onNodeWithText("الأوامر اللي هتتثبت").assertExists()
+        compose.onNodeWithText("/brainstorm <topic>").assertExists()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("الوكلاء اللي هيتثبتوا"))
+        compose.onNodeWithText("الوكلاء اللي هيتثبتوا").assertExists()
+        // The tools an agent asks for are named, because the app cannot give it any of them.
+        compose.onNodeWithText("quality-assurance (بيسأل على: Read، Grep)").assertExists()
+    }
+
+    @Test
     fun aRefusedRepositoryHasNoInstallButton() {
         val refused = plan(
             refusal = Refusal(

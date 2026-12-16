@@ -66,14 +66,14 @@ class ExtensionAgents(
                 val cut = line.indexOf(". ")
                 if (cut > 0) line.take(cut + 1) else line
             }
-        fun render(short: Boolean): String = entries.joinToString("\n") { (name, description) ->
-            val line = if (short) oneLine(description) else description.replace(Regex("\\s+"), " ").trim()
+        // One line per agent, always. A real agent's description is a folded block with example
+        // dialogues in it, and this text is re-sent on every request: the model needs enough to
+        // choose between agents, not the whole file, which it gets when it runs one.
+        val lines = entries.joinToString("\n") { (name, description) ->
+            val line = oneLine(description)
             if (line.isEmpty()) "- $name" else "- $name: $line"
         }
-        val full = render(short = false)
-        if (full.length <= maxChars) return full
-        val firstSentence = render(short = true)
-        if (firstSentence.length <= maxChars) return firstSentence
+        if (lines.length <= maxChars) return lines
         return entries.joinToString("\n") { "- ${it.first}" }
     }
 
