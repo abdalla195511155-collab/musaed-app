@@ -19,6 +19,12 @@ class ImportBackTest : AppUiTest() {
 
     override val startRoute: String? get() = "extensions-import"
 
+    override fun onBeforeLaunch() {
+        // Without this the app opens on onboarding, which is not the stack a person has when they
+        // reach the import screen, and the first wait would be looking at the wrong screen.
+        skipOnboarding()
+    }
+
     private val device: UiDevice
         get() = UiDevice.getInstance(
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -27,7 +33,7 @@ class ImportBackTest : AppUiTest() {
     @Test
     fun backFromTheImportScreenReturnsToTheChat() {
         // The import screen is up: its title is the one thing it always shows.
-        waitForText("استيراد", 20_000)
+        waitForText("استيراد من GitHub", 20_000)
 
         device.pressBack()
 
