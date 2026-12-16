@@ -4,10 +4,6 @@ import android.util.Log
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
@@ -563,12 +559,6 @@ class FinanceSkillsLiveTest : AppUiTest() {
             runCatching { file.copyTo(File(target, file.name), overwrite = true) }
         }
     }
-
-    private fun screenText(): String = runCatching {
-        val roots = compose.onAllNodes(isRoot())
-        val target = if (roots.fetchSemanticsNodes().size > 1) roots.onLast() else compose.onRoot()
-        target.printToString(Int.MAX_VALUE)
-    }.getOrDefault("")
 
     private fun step(name: String) = Log.i("MusaedFinance", "step: $name")
 }
