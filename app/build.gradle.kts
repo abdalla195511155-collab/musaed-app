@@ -108,6 +108,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
+    // On-device OCR for scanned pages and photos: Tesseract 5.5.1 with the Arabic and English
+    // models, both inside the APK. The models are in assets/ocr/tessdata and are copied out on
+    // first use. ML Kit is not used because it has no Arabic model; docs/OCR.md carries the
+    // measurement, and OcrAccuracyTest runs ML Kit's Latin model on the same page as the control.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
@@ -131,6 +137,9 @@ dependencies {
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // The system file picker is another app; only the device UI can drive it.
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    // The control for the OCR evaluation: ML Kit's Latin recognizer on an Arabic page. Test-only,
+    // because it is not what the app ships.
+    androidTestImplementation("com.google.mlkit:text-recognition:16.0.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i6")
