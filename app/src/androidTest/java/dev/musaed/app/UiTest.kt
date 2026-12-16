@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -248,6 +249,26 @@ abstract class AppUiTest {
             if (hasExactText(text)) return true
         }
         return hasExactText(text)
+    }
+
+    /**
+     * Scrolls one named list until this text is composed.
+     *
+     * [scrollToText] takes the first scrollable it finds, and on the Files screen the drawer's own
+     * list is composed first, so the scroll went nowhere and a row that was simply below the fold
+     * read as a row that did not exist. A list that matters names itself.
+     */
+    protected fun scrollListTo(tag: String, text: String, timeoutMs: Long = 15_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val reached = runCatching {
+                compose.onNodeWithTag(tag).performScrollToNode(hasText(text, substring = true))
+                true
+            }.getOrDefault(false)
+            if (reached && hasText(text)) return
+            Thread.sleep(150)
+        }
+        throw AssertionError("the list '$tag' never reached: $text; on screen: ${screenText()}")
     }
 
     protected fun waitForText(text: String, timeoutMs: Long = 15_000) {

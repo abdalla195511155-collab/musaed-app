@@ -59,9 +59,11 @@ internal fun FileSearchField(
 }
 
 /**
- * One line about the index itself: what has been read, what is left, and what can never be
- * searched. Shown always, not only while busy, so "why is this file missing?" has an answer on
- * the screen before the user asks it.
+ * One line about the index itself: what is being read, and what can never be searched.
+ *
+ * Shown only when it says something the user does not already know. It is what answers "why is
+ * this file missing from the search?" before the question is asked, and it costs a line of the
+ * list when it has nothing to add, so it keeps quiet then.
  */
 @Composable
 internal fun IndexStatusLine(status: FileWorkspace.Status?) {
@@ -87,9 +89,11 @@ internal fun indexStatusText(status: FileWorkspace.Status?): String? {
         status.working.isNotBlank() -> parts.add("بقرا «${status.working}» دلوقتي، وفاضل ${status.waiting} ملف.")
         status.waiting > 0 -> parts.add("فاضل ${status.waiting} ملف لسه بتقرا، فالبحث فيهم مش جاهز.")
     }
-    if (status.indexed > 0) parts.add("البحث شغال في ${status.indexed} ملف.")
     if (status.noText > 0) parts.add("${status.noText} ملف مفيش فيهم نص يتقرا.")
     if (status.failed > 0) parts.add("${status.failed} ملف مقدرتش أقراه.")
+    // «البحث شغال في N ملف» is not said here: it is true all day and takes a line off the list
+    // that the user came for. The line appears while something is being read, and when something
+    // could not be read, because those are the two things a person needs to know.
     return if (parts.isEmpty()) null else parts.joinToString(" ")
 }
 
