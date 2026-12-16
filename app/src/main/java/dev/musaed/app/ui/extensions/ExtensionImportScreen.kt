@@ -514,18 +514,28 @@ fun ReviewContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
-            }
-            if (plan.commands.isNotEmpty()) {
-                item { Text("الأوامر اللي هتتثبت", style = MaterialTheme.typography.labelLarge) }
-                items(plan.commandLines(), key = { "command-" + it }) { line ->
-                    Text(line, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (plan.agents.isNotEmpty()) {
-                item { Text("الوكلاء اللي هيتثبتوا", style = MaterialTheme.typography.labelLarge) }
-                items(plan.agentLines(), key = { "agent-" + it }) { line ->
-                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                    // What it brings and this app runs, said in the same breath as what it does
+                    // not: a command and an agent are typed and called like anything else here.
+                    if (plan.commands.isNotEmpty()) {
+                        Text("الأوامر اللي هتتثبت", style = MaterialTheme.typography.labelLarge)
+                        for (line in plan.commandLines()) {
+                            Text(
+                                line,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (plan.agents.isNotEmpty()) {
+                        Text("الوكلاء اللي هيتثبتوا", style = MaterialTheme.typography.labelLarge)
+                        for (line in plan.agentLines()) {
+                            Text(
+                                line,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
             if (plan.skills.isNotEmpty()) {

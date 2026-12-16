@@ -110,10 +110,8 @@ class ExtensionReviewTest {
             }
         }
 
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("الأوامر اللي هتتثبت"))
         compose.onNodeWithText("الأوامر اللي هتتثبت").assertExists()
         compose.onNodeWithText("/brainstorm <topic>").assertExists()
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("الوكلاء اللي هيتثبتوا"))
         compose.onNodeWithText("الوكلاء اللي هيتثبتوا").assertExists()
         // The tools an agent asks for are named, because the app cannot give it any of them.
         compose.onNodeWithText("quality-assurance (بيسأل على: Read، Grep)").assertExists()

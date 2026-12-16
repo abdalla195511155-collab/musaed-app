@@ -221,6 +221,11 @@ class ExtensionStore(filesDir: File) {
             endpoint = plan.endpoint,
             tools = plan.tools,
             skills = plan.skills,
+            // A command or an agent that is not carried into the record is installed on disk and
+            // invisible to the composer and the model: the plugin would look installed and do
+            // nothing, which is the failure the review screen exists to prevent.
+            commands = plan.commands,
+            agents = plan.agents,
             connectors = plan.connectors,
             permissions = plan.permissions,
             granted = plan.permissions.map { it.cap },
