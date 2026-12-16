@@ -114,6 +114,16 @@ class ComposerFlowTest : AppUiTest() {
         compose.onAllNodes(hasSetTextAction())[0].fetchSemanticsNode()
             .config[SemanticsProperties.EditableText].text
 
+    /**
+     * The same line without the two characters the field draws around a command.
+     *
+     * A command is Latin text in an Arabic line, so the field draws the command as one left-to-right
+     * run and the marks it adds are part of the text anything reading the field sees. What the field
+     * holds is still the line the person typed.
+     */
+    private fun composerPlain(): String =
+        composerText().filterNot { it == '\u2066' || it == '\u2069' }
+
     @Test
     fun aSkillNameThatDoesNotExistIsSaidPlainlyAndNothingIsSent() {
         waitForText("إيه اللي في دماغك")
@@ -126,9 +136,8 @@ class ComposerFlowTest : AppUiTest() {
         // What it holds is the line as typed; what is drawn wraps the command in a left-to-right
         // isolate so the slash stays in front of the name, and those two characters are part of the
         // field's own text as far as anything reading it is concerned.
-        val drawn = composerText()
-        assertTrue("the command is drawn as its own run: $drawn", drawn.contains('\u2066'))
-        assertEquals("/ghost اكتب حاجة", drawn.filterNot { it == '\u2066' || it == '\u2069' })
+        assertTrue("the command is drawn as its own run: ${composerText()}", composerText().contains('\u2066'))
+        assertEquals("/ghost اكتب حاجة", composerPlain())
         assertTrue(Graph.chat.messages.value.isEmpty())
         assertNull(Graph.chat.selectedSkill.value)
         shoot("28-unknown-skill")
@@ -142,7 +151,7 @@ class ComposerFlowTest : AppUiTest() {
         tapDesc("إرسال")
 
         waitForText("أكتر من مهارة اسمها")
-        assertEquals("/تسوية-الحسابات اكتب", composerText())
+        assertEquals("/تسوية-الحسابات اكتب", composerPlain())
         assertTrue(Graph.chat.messages.value.isEmpty())
         assertNull(Graph.chat.selectedSkill.value)
         shoot("29-ambiguous-skill")
