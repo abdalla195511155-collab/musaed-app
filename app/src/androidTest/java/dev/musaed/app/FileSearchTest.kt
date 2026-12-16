@@ -83,4 +83,34 @@ class FileSearchTest : AppUiTest() {
         waitForText("دورت في")
         shoot("search-empty")
     }
+
+    /**
+     * A file with no text at all is the honest reason a word is not found, and the screen says so.
+     *
+     * Without this line "no results" reads as "the app did not look". A picture is stored and shown
+     * like any other file, and reading text out of a picture is OCR, which this build does not have,
+     * so the answer has to name that instead of pretending the file was searched.
+     */
+    @Test
+    fun aPictureIsNamedAsTheReasonTheWordIsNotThere() {
+        Graph.ingest.ingest("صورة.png") { ByteArrayInputStream(png()) }
+        awaitTrue(30_000) { Graph.fileWorkspace.status.value.noText >= 1 }
+        waitForText("صورة")
+
+        typeIntoField(0, "فاتوره")
+
+        waitForText("مفيش نتايج")
+        waitForText("مفيش فيهم نص يتقرا")
+        shoot("search-no-text")
+    }
+
+    /** A real PNG header, so the app detects a picture from the bytes rather than a name. */
+    private fun png(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(byteArrayOf(0x00, 0x00, 0x00, 0x0D))
+        out.write("IHDR".toByteArray())
+        out.write(ByteArray(13) { 0x01 })
+        return out.toByteArray()
+    }
 }
