@@ -28,6 +28,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.espresso.IdlingPolicies
@@ -39,6 +41,9 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
 /**
  * Base for the instrumented UI tests: every test starts from an empty app, launches the real
@@ -48,6 +53,59 @@ abstract class AppUiTest {
 
     @get:Rule
     val compose = createEmptyComposeRule()
+
+    /**
+     * A red run has to leave the evidence that explains it.
+     *
+     * Four runs of the finance driver went red at the same step and each of them cost half an hour
+     * and said one line: "the drawer never offered ...". Nothing in the artifacts said what was on
+     * screen when the tap landed, so the next person could only guess, and a guess costs another
+     * half hour. This rule is not about that one step: any test here that throws gets a picture of
+     * the device, the accessibility tree as the driver sees it, and the Compose text on screen,
+     * written where the workflow already collects pictures.
+     *
+     * It never fails a test that was not already failing, and it never hides the original throw:
+     * the same throwable is re-thrown after the evidence is written.
+     */
+    @get:Rule
+    val evidenceOnFailure: TestRule = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    try {
+                        base.evaluate()
+                    } catch (t: Throwable) {
+                        runCatching { captureFailureEvidence(description.methodName) }
+                            .onFailure { Log.i("MusaedShots", "no failure evidence: ${it.message}") }
+                        throw t
+                    }
+                }
+            }
+    }
+
+    /**
+     * The device's own picture and its accessibility tree, at the moment something went wrong,
+     * plus what Compose says is on screen. Written into the app's own files directory, which the
+     * emulator workflow pulls and uploads with the rest of the run's pictures.
+     */
+    protected fun captureFailureEvidence(where: String) {
+        val dir = File(app.filesDir, "screenshots").apply { mkdirs() }
+        val safe = where.replace(Regex("[^A-Za-z0-9_.-]"), "-").take(60)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        runCatching {
+            File(dir, "failure-$safe.png").outputStream().use { device.takeScreenshot(it) }
+        }
+        runCatching {
+            device.dumpWindowHierarchy(File(dir, "failure-$safe.xml"))
+        }
+        runCatching {
+            File(dir, "failure-$safe.txt").writeText(
+                "test: $where\n" +
+                    "screen text: " + screenText() + "\n"
+            )
+        }
+        Log.i("MusaedShots", "failure evidence written for $safe")
+    }
 
     protected lateinit var scenario: ActivityScenario<MainActivity>
 
