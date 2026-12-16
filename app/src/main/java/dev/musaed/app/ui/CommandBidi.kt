@@ -95,12 +95,10 @@ object CommandTokenIsolation : VisualTransformation {
         val raw = text.text
         val end = CommandBidi.runEnd(raw)
         if (end == 0) return TransformedText(text, OffsetMapping.Identity)
-        // Inserted through a builder rather than rebuilt from a plain string: an input method's
-        // composing region is a span on this text, and dropping it takes the underline out from
-        // under the word being typed.
-        val builder = AnnotatedString.Builder(text)
-        builder.insert(0, CommandBidi.LRI.toString())
-        builder.insert(end + 1, CommandBidi.PDI.toString())
+        // The composer's text carries no styling of its own, so the drawn copy is the isolated
+        // string and nothing else; the field keeps drawing the cursor and the selection from its
+        // own value, which this never touches.
+        val drawn = AnnotatedString(CommandBidi.isolate(raw))
         val mapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =
                 CommandBidi.displayOffset(offset, end).coerceIn(0, raw.length + 2)
@@ -108,6 +106,6 @@ object CommandTokenIsolation : VisualTransformation {
             override fun transformedToOriginal(offset: Int): Int =
                 CommandBidi.originalOffset(offset, end).coerceIn(0, raw.length)
         }
-        return TransformedText(builder.toAnnotatedString(), mapping)
+        return TransformedText(drawn, mapping)
     }
 }
