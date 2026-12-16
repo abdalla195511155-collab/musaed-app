@@ -39,7 +39,8 @@ class ThinkingBlockShotsTest : AppUiTest() {
         Graph.settings.update { it.copy(onboardingDone = true) }
         Graph.settings.upsertKey(
             ApiKey(
-                label = "NVIDIA",
+                // Honest label: the reply is canned, so nothing on screen claims a real provider.
+                label = "test",
                 baseUrl = baseUrl,
                 model = "nvidia/nemotron-3.5-super-vl-120b-a12b",
                 apiKey = "nvapi-review-test"

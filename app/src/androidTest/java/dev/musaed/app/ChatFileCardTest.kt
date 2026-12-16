@@ -44,7 +44,7 @@ class ChatFileCardTest : AppUiTest() {
         Graph.settings.update { it.copy(onboardingDone = true) }
         Graph.settings.upsertKey(
             ApiKey(
-                label = "NVIDIA",
+                label = "test",
                 baseUrl = baseUrl,
                 model = "nvidia/nemotron-3.5-super-vl-120b-a12b",
                 apiKey = "nvapi-review-test"
@@ -94,6 +94,9 @@ class ChatFileCardTest : AppUiTest() {
         val artifact = Graph.artifacts.artifacts.value.lastOrNull { it.callId == "w1" }
         assertTrue("no artifact was written for the call", artifact != null)
         assertTrue("the card never appeared", scrollToText(artifact!!.name))
+        // The turn itself, before the file is opened: one collapsed line above the reply carrying
+        // the thinking, the step count and the tokens together.
+        capture("09-one-line-above-the-reply")
 
         val monitor = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .addMonitor(
