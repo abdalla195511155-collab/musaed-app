@@ -1,9 +1,6 @@
 package dev.musaed.app
 
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
@@ -53,11 +50,9 @@ class KeySheetShotsTest : AppUiTest() {
     @Test
     fun theSearchProviderSectionIsOnTheSettingsScreen() {
         waitForText("المفاتيح والموديل")
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("البحث في الويب"))
-        compose.waitForIdle()
+        assertTrue("the search section is reachable", scrollToText("البحث في الويب"))
         capture("05-search-provider")
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("الأداء"))
-        compose.waitForIdle()
+        assertTrue("the performance card is reachable", scrollToText("الأداء"))
         capture("06-performance")
     }
 
@@ -73,8 +68,7 @@ class KeySheetShotsTest : AppUiTest() {
         // The section lives below the fold in a lazy list: its rows do not exist until the list
         // has scrolled to them, so performScrollTo on the text itself has nothing to hold. Scroll
         // the list to the node instead, then let the frame settle before taking the picture.
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("اللي التطبيق فاكره عنك"))
-        compose.waitForIdle()
+        assertTrue("the memory section is reachable", scrollToText("اللي التطبيق فاكره عنك"))
         capture("07-memory")
     }
 
@@ -96,8 +90,7 @@ class KeySheetShotsTest : AppUiTest() {
 
         // The prices live below the fold; the earlier pictures could not show whether their values
         // are clipped, which is half of what the owner reported.
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("سعر المليون دخل"))
-        compose.waitForIdle()
+        assertTrue("the price fields are reachable", scrollToText("سعر المليون دخل"))
         capture("04-prices")
     }
 }
