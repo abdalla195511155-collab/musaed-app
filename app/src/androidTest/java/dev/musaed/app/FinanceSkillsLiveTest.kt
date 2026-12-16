@@ -2,11 +2,7 @@ package dev.musaed.app
 
 import android.util.Log
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.isDialog
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -149,10 +145,10 @@ class FinanceSkillsLiveTest : AppUiTest() {
         log.put("review_screen_text_lower", screenText())
 
         step("install")
-        // The install button is the last item of a long list, so it is not composed until the list
-        // is scrolled to it; tapExact alone looks only at what is already on screen.
-        scrollToExact("تثبيت")
-        tapExact(if (hasExact("تثبيت")) "تثبيت" else "تحديث")
+        // Through the device, not through Compose: the install button is the last item of a long
+        // list, and performScrollToNode waits for an idle the scan screen never reaches (run
+        // 49842637034 sat there until the runner's own 80 minute ceiling).
+        if (!clickOnDevice("تثبيت")) assertTrue("the install button has to be reachable", clickOnDevice("تحديث"))
         awaitTrue(180_000) { Graph.extensions.records.value.any { it.name == "finance" } }
         val record = Graph.extensions.records.value.first { it.name == "finance" }
         log.put("install_record", recordJson(record))
@@ -437,9 +433,9 @@ class FinanceSkillsLiveTest : AppUiTest() {
                 // The card is the newest item of the message list, so it can be above the fold:
                 // scroll to the label before tapping it, the way a thumb would.
                 if (alwaysAllowed.add(key)) {
-                    if (!tapInList("السماح دايماً")) tapInList("السماح مرة")
+                    if (!clickOnDevice("السماح دايماً")) clickOnDevice("السماح مرة")
                 } else {
-                    tapInList("السماح مرة")
+                    clickOnDevice("السماح مرة")
                 }
                 Thread.sleep(300)
                 continue
@@ -550,33 +546,26 @@ class FinanceSkillsLiveTest : AppUiTest() {
 
     // ---------------------------------------------------------------- output
 
-    /** Taps a label inside the message list: scroll to it first, then tap it. */
-    private fun tapInList(label: String): Boolean {
-        scrollToExact(label)
-        return runCatching { tapExact(label); true }.getOrDefault(false)
-    }
-
     /**
-     * A matcher for a node whose whole text is this.
-     *
-     * The base class has its own hasText(String): Boolean, which hides the Compose matcher of the
-     * same name inside this class, so the matcher is named here instead of called by its own name.
+     * Taps a label through the accessibility tree, scrolling with real swipes if it is not on
+     * screen. No Compose synchronization: a screen that animates forever (the scan spinner is one)
+     * never reports idle, and the Compose scroll helpers wait for exactly that.
      */
-    private fun exact(text: String): SemanticsMatcher =
-        androidx.compose.ui.test.hasText(text, substring = false)
-
-    private fun hasExact(text: String): Boolean =
-        compose.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
-
-    /** Scrolls the first list that can reach a node whose whole text is this. */
-    private fun scrollToExact(text: String): Boolean {
-        val count = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().size
-        for (index in 0 until count) {
-            val reached = runCatching {
-                compose.onAllNodes(hasScrollAction())[index]
-                    .performScrollToNode(exact(text))
-            }.isSuccess
-            if (reached) {
+    private fun clickOnDevice(label: String): Boolean {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.findObject(By.text(label))?.let { node ->
+            node.click()
+            settle()
+            return true
+        }
+        repeat(5) {
+            device.swipe(
+                device.displayWidth / 2, (device.displayHeight * 0.75).toInt(),
+                device.displayWidth / 2, (device.displayHeight * 0.25).toInt(), 15
+            )
+            Thread.sleep(250)
+            device.findObject(By.text(label))?.let { node ->
+                node.click()
                 settle()
                 return true
             }
