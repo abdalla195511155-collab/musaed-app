@@ -70,9 +70,15 @@ class FileWorkspaceTest {
     private fun add(name: String, bytes: ByteArray) =
         ingestor.ingest(name) { ByteArrayInputStream(bytes) }
 
-    private fun png(): ByteArray = byteArrayOf(
-        0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4
-    )
+    /** A PNG header with its IHDR, which is what the type detector checks before it says PNG. */
+    private fun png(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(byteArrayOf(0x00, 0x00, 0x00, 0x0D))
+        out.write("IHDR".toByteArray())
+        out.write(ByteArray(13) { 0x01 })
+        return out.toByteArray()
+    }
 
     @Test
     fun `a file the user added is searchable by a word inside it`() {

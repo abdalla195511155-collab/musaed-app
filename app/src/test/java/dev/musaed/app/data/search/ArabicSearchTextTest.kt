@@ -51,15 +51,54 @@ class ArabicSearchTextTest {
     @Test
     fun `a query is its words, once each, and never full-text syntax`() {
         val tokens = ArabicSearchText.tokens("  الفاتورة، الفاتورة فاتورة ")
-        assertEquals(listOf("الفاتوره", "فاتوره"), tokens)
-        assertEquals("الفاتوره* فاتوره*", ArabicSearchText.matchExpression(tokens))
+        assertEquals("the article is not part of what the user is looking for", listOf("فاتوره"), tokens)
+        assertEquals("فاتوره*", ArabicSearchText.matchExpression(tokens))
         assertEquals("", ArabicSearchText.matchExpression(emptyList()))
+    }
+
+    @Test
+    fun `the article is not part of the word`() {
+        assertEquals("فاتوره", ArabicSearchText.withoutArticle("الفاتوره"))
+        assertEquals("فاتوره", ArabicSearchText.withoutArticle("والفاتوره"))
+        assertEquals("حساب", ArabicSearchText.withoutArticle("للحساب"))
+        assertEquals("a two letter remainder is not a word, so the ك stays", "كلب", ArabicSearchText.withoutArticle("كلب"))
+        assertEquals("فاتوره", ArabicSearchText.withoutArticle("فاتوره"))
+    }
+
+    @Test
+    fun `the index also strips the one letter particles, which the query does not`() {
+        assertEquals("ملف", ArabicSearchText.stem("بملف"))
+        assertEquals("ملف", ArabicSearchText.stem("وملف"))
+        assertEquals(
+            "the query side must not strip a ف that is part of the word itself",
+            "فاتوره",
+            ArabicSearchText.withoutArticle("فاتوره")
+        )
+    }
+
+    @Test
+    fun `the index holds the word both as written and without its prefix`() {
+        val indexed = ArabicSearchText.indexText("إجمالي الفاتورة 1450")
+
+        assertTrue(indexed.contains("الفاتوره"))
+        assertTrue("the bare word has to be there too: $indexed", indexed.contains("فاتوره"))
     }
 
     @Test
     fun `a query of more than eight words is cut, not refused`() {
         val tokens = ArabicSearchText.tokens((1..20).joinToString(" ") { "كلمة$it" })
         assertEquals(ArabicSearchText.MAX_TOKENS, tokens.size)
+    }
+
+    @Test
+    fun `a document that says the invoice is found by the word without its article`() {
+        val document = ArabicSearchText.indexText("إجمالي الفاتورة 1450.75 جنيه")
+
+        assertTrue(ArabicSearchText.matches(document, ArabicSearchText.tokens("فاتورة")))
+        assertTrue(
+            "and the other way round",
+            ArabicSearchText.matches(ArabicSearchText.indexText("فاتورة 1450"), ArabicSearchText.tokens("الفاتورة"))
+        )
     }
 
     @Test

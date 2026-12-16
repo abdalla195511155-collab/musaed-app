@@ -15,6 +15,28 @@ object ArabicSearchText {
     /** A query is a handful of words; more than this is a paste, not a search. */
     const val MAX_TOKENS = 8
 
+    /** What is left after a prefix has to still be a word, not two letters that mean nothing. */
+    const val MIN_STEM = 3
+
+    /**
+     * The article, and the article behind a particle. These are what a query is stripped of: a
+     * user who types «الفاتورة» and a document that says «فاتورة» are the same search.
+     *
+     * Longest first, so «وال» is taken as one prefix and not as «و» followed by «ال».
+     */
+    private val ARTICLE_PREFIXES = listOf("وال", "بال", "كال", "فال", "لل", "ال")
+
+    /**
+     * Everything the *index* also strips: the article, plus the one-letter particles that mean
+     * and, with, for, as, in and so.
+     *
+     * Wider than the query side on purpose. Taking a letter off a word that only looks like it
+     * carries one («فاتورة» also indexes «اتورة») costs a few bytes and can only ever be found by
+     * a query that is that same string, so it is harmless; the reverse, a document word the user
+     * cannot find, is not.
+     */
+    private val ALL_PREFIXES = listOf("وال", "بال", "كال", "فال", "لل", "ال", "و", "ب", "ل", "ك", "ف", "س")
+
     /** How much of the file's text a result shows around the match. */
     const val SNIPPET_CHARS = 120
 
@@ -39,8 +61,45 @@ object ArabicSearchText {
     fun tokens(query: String): List<String> =
         normalise(query).split(' ')
             .filter { it.isNotEmpty() }
+            .map { withoutArticle(it) }
             .distinct()
             .take(MAX_TOKENS)
+
+    /**
+     * The word without its article, when what is left is still a word.
+     *
+     * «الفاتورة» is how a document writes «فاتورة», and a search that only matches the beginning
+     * of a word finds neither from the other. «كلب» keeps its ك: what is left would be two
+     * letters, and two letters are not a word.
+     */
+    fun withoutArticle(word: String): String = strip(word, ARTICLE_PREFIXES)
+
+    /** The word without any prefix the index knows about. Only the index side uses this. */
+    fun stem(word: String): String = strip(word, ALL_PREFIXES)
+
+    private fun strip(word: String, prefixes: List<String>): String {
+        for (prefix in prefixes) {
+            if (word.length - prefix.length >= MIN_STEM && word.startsWith(prefix)) {
+                return word.substring(prefix.length)
+            }
+        }
+        return word
+    }
+
+    /**
+     * The text as it goes into the index: every word as written, and every word with its prefix
+     * taken off.
+     *
+     * Both, not one or the other: the user may search either spelling, and the query side strips
+     * its own prefixes, so a document that says «الفاتورة» is found by «فاتورة» and a document
+     * that says «فاتورة» is found by «الفاتورة».
+     */
+    fun indexText(text: String): String {
+        val normalised = normalise(text)
+        if (normalised.isEmpty()) return ""
+        val stems = normalised.split(' ').joinToString(" ") { stem(it) }
+        return if (stems == normalised) normalised else normalised + " " + stems
+    }
 
     /**
      * The query as the full-text table wants it: every word a prefix, all of them required.
