@@ -127,7 +127,9 @@ class ExtensionReviewTest {
         }
 
         compose.onNodeWithText("الأوامر اللي هتتثبت").assertExists()
-        compose.onNodeWithText("/brainstorm <topic>").assertExists()
+        // The command is drawn with its name isolated so the slash stays in front of it, so the
+        // line is matched by what it says rather than by its exact characters.
+        compose.onNodeWithText("/brainstorm <topic>", substring = true).assertExists()
         compose.onNodeWithText("الوكلاء اللي هيتثبتوا").assertExists()
         // The tools an agent asks for are named, because the app cannot give it any of them.
         compose.onNodeWithText("quality-assurance (بيسأل على: Read، Grep)").assertExists()

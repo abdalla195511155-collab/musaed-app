@@ -123,7 +123,12 @@ class ComposerFlowTest : AppUiTest() {
 
         waitForText("مفيش مهارة اسمها")
         // The message stays in the composer so it can be fixed, and nothing went to the model.
-        assertEquals("/ghost اكتب حاجة", composerText())
+        // What it holds is the line as typed; what is drawn wraps the command in a left-to-right
+        // isolate so the slash stays in front of the name, and those two characters are part of the
+        // field's own text as far as anything reading it is concerned.
+        val drawn = composerText()
+        assertTrue("the command is drawn as its own run: $drawn", drawn.contains('\u2066'))
+        assertEquals("/ghost اكتب حاجة", drawn.filterNot { it == '\u2066' || it == '\u2069' })
         assertTrue(Graph.chat.messages.value.isEmpty())
         assertNull(Graph.chat.selectedSkill.value)
         shoot("28-unknown-skill")

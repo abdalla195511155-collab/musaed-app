@@ -2,7 +2,6 @@ package dev.musaed.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -155,9 +154,15 @@ class CommandsAndAgentsDeviceTest : AppUiTest() {
      */
     private fun assertCommandReadsLeftToRight(layout: TextLayoutResult, where: String) {
         val shown = layout.layoutInput.text.text
+        // The code points go into every message: a directional mark is invisible in a log, and
+        // "the string looks right" is exactly the judgement that let this defect through twice.
+        val codes = shown.map { it.code }.joinToString(" ")
         val slash = shown.indexOf('/')
-        assertTrue("$where: the line carries the command at all: $shown", slash >= 0)
-        assertTrue("$where: the command is drawn as its own left-to-right run: $shown", shown.contains('\u2066'))
+        assertTrue("$where: the line carries the command at all: $shown ($codes)", slash >= 0)
+        assertTrue(
+            "$where: the command is drawn as its own left-to-right run: $shown ($codes)",
+            shown.contains('\u2066')
+        )
         val name = shown.substring(slash + 1).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' }
         assertTrue("$where: the name is on the line: $shown", name.isNotEmpty())
 
@@ -205,8 +210,16 @@ class CommandsAndAgentsDeviceTest : AppUiTest() {
         tapDesc("إرسال")
 
         waitForText("خلصت", 60_000)
+        // The bubble, not the field: the field carries a set-text action and the bubble does not,
+        // and the argument's own words are what only the bubble holds once the command has been
+        // sent and the field is empty again.
         assertCommandReadsLeftToRight(
-            laidOut(compose.onAllNodes(androidx.compose.ui.test.hasText("brainstorm", substring = true)).onLast()),
+            laidOut(
+                compose.onAllNodes(
+                    androidx.compose.ui.test.hasText("ربحية الربع", substring = true) and
+                        !hasSetTextAction()
+                ).onFirst()
+            ),
             "the bubble"
         )
         shoot("command-in-chat")
