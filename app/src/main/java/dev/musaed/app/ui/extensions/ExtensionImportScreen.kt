@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.ui.CommandBidi
 import dev.musaed.app.data.extensions.Capabilities
 import dev.musaed.app.data.extensions.ExtensionException
 import dev.musaed.app.data.extensions.ExtensionInstaller
@@ -525,7 +526,9 @@ fun ReviewContent(
                         Text("الأوامر اللي هتتثبت", style = MaterialTheme.typography.labelLarge)
                         for (line in plan.commandLines()) {
                             Text(
-                                line,
+                                // Isolated so a command name reads `/name` inside the Arabic
+                                // list rather than `name/`.
+                                CommandBidi.isolate(line),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

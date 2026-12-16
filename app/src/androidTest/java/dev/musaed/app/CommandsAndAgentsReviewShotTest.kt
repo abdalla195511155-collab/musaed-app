@@ -3,11 +3,16 @@ package dev.musaed.app
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.extensions.ClaudePluginReader
@@ -18,10 +23,12 @@ import dev.musaed.app.data.extensions.Hashing
 import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TreeFile
+import dev.musaed.app.data.extensions.commandLines
 import dev.musaed.app.ui.extensions.ReviewContent
 import dev.musaed.app.ui.theme.MusaedTheme
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -127,6 +134,31 @@ class CommandsAndAgentsReviewShotTest {
             }
         }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("الأوامر اللي هتتثبت"))
+
+        // Each command reads `/name`, not `name/`: the name is Latin inside an Arabic list, and
+        // without an isolate the slash is placed at the far end of the run. The picture showed it;
+        // this reads where the characters were actually laid out.
+        for (line in shown.commandLines()) {
+            val node = compose.onAllNodesWithText(line.take(12), substring = true).onFirst()
+            val results = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.first()
+            val drawn = layout.layoutInput.text.text
+            val slash = drawn.indexOf('/')
+            assertTrue("the command is drawn with its slash: $drawn", slash >= 0)
+            assertEquals("and the command is the first thing on the line: $drawn", 0, drawn.indexOf('\u2066'))
+            val name = drawn.substring(slash + 1).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' }
+            assertTrue(
+                "the slash sits in front of the name, not behind it: $drawn",
+                layout.getBoundingBox(slash).right <= layout.getBoundingBox(slash + 1).left + 1f
+            )
+            for (i in slash + 2..slash + name.length) {
+                assertTrue(
+                    "the name reads left to right: $drawn",
+                    layout.getBoundingBox(i).left > layout.getBoundingBox(i - 1).left
+                )
+            }
+        }
 
         // The same place the UI harness writes, so the emulator workflow collects this picture with
         // the rest: the review of a real plugin, its commands and agents named as things that will

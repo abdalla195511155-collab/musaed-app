@@ -89,6 +89,8 @@ import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillSelection
+import dev.musaed.app.ui.CommandBidi
+import dev.musaed.app.ui.CommandTokenIsolation
 import dev.musaed.app.ui.composer.ComposerAddMenuSheet
 import kotlinx.coroutines.launch
 
@@ -656,7 +658,10 @@ private fun MessageRow(
                 modifier = Modifier.fillMaxWidth(0.85f)
             ) {
                 Text(
-                    text = message.content,
+                    // Drawn with the command isolated, so the slash stays in front of the name
+                    // instead of moving to the far end of the Arabic line. Display only: the
+                    // message itself keeps the plain line.
+                    text = CommandBidi.isolate(message.content),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -1092,6 +1097,9 @@ internal fun Composer(
                     field = it
                     onValueChange(it.text)
                 },
+                // The field draws `/name` as one left-to-right run for the same reason the bubble
+                // does; its value, and what is sent, keep the plain token.
+                visualTransformation = CommandTokenIsolation,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp, max = 160.dp),

@@ -1,5 +1,11 @@
 package dev.musaed.app
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import dev.musaed.app.data.extensions.Hashing
 import dev.musaed.app.data.extensions.ComponentKind
 import dev.musaed.app.data.extensions.ComponentRuntime
@@ -14,6 +20,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -130,13 +137,78 @@ class CommandsAndAgentsDeviceTest : AppUiTest() {
         )
     }
 
+    /**
+     * The drawn line of a node, read back from the layout rather than from the text it was given:
+     * where each character ended up is the thing a person sees, and it is the thing that was wrong.
+     */
+    private fun laidOut(node: androidx.compose.ui.test.SemanticsNodeInteraction): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertTrue("the node had no layout to read", results.isNotEmpty())
+        return results.first()
+    }
+
+    /**
+     * The command reads `/name` with the slash in front of it, in a line whose other words are
+     * Arabic. Before the isolate went in, the same line drew as `name/` with the slash pushed to the
+     * far end of the run, which is what the picture of the review and of the bubble both showed.
+     */
+    private fun assertCommandReadsLeftToRight(layout: TextLayoutResult, where: String) {
+        val shown = layout.layoutInput.text.text
+        val slash = shown.indexOf('/')
+        assertTrue("$where: the line carries the command at all: $shown", slash >= 0)
+        assertTrue("$where: the command is drawn as its own left-to-right run: $shown", shown.contains('\u2066'))
+        val name = shown.substring(slash + 1).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' }
+        assertTrue("$where: the name is on the line: $shown", name.isNotEmpty())
+
+        assertEquals(
+            "$where: the slash and the name are on one line: $shown",
+            layout.getLineForOffset(slash),
+            layout.getLineForOffset(slash + 1)
+        )
+        val slashBox = layout.getBoundingBox(slash)
+        val firstBox = layout.getBoundingBox(slash + 1)
+        assertTrue(
+            "$where: the slash sits in front of the name, not behind it: $shown",
+            slashBox.right <= firstBox.left + 1f
+        )
+        for (i in slash + 2..slash + name.length) {
+            val previous = layout.getBoundingBox(i - 1)
+            val current = layout.getBoundingBox(i)
+            assertTrue(
+                "$where: the name reads left to right at character $i: $shown",
+                current.left > previous.left
+            )
+        }
+        val arabic = shown.indexOfFirst { it.code in 0x0600..0x06FF }
+        if (arabic >= 0) {
+            val argument = layout.getBoundingBox(arabic)
+            val lastOfName = layout.getBoundingBox(slash + name.length)
+            assertTrue(
+                "$where: the Arabic argument sits outside the name, not inside it: $shown",
+                argument.left < slashBox.left || argument.left > lastOfName.right
+            )
+        }
+    }
+
     @Test
     fun theCommandBodyReachesTheRequestWithItsArguments() {
         waitForText("إيه اللي في دماغك")
         typeIntoField(0, "/brainstorm ربحية الربع")
+        // What the field draws while the command is still being typed: the same defect, in the same
+        // place a person sees it first.
+        assertCommandReadsLeftToRight(
+            laidOut(compose.onAllNodes(hasSetTextAction()).onFirst()),
+            "the composer"
+        )
+        shoot("command-in-composer")
         tapDesc("إرسال")
 
         waitForText("خلصت", 60_000)
+        assertCommandReadsLeftToRight(
+            laidOut(compose.onAllNodes(androidx.compose.ui.test.hasText("brainstorm", substring = true)).onLast()),
+            "the bubble"
+        )
         shoot("command-in-chat")
         val sent = bodies.firstOrNull { it.contains("Brainstorm the topic the user named") }
         assertTrue("the command's own body reached the model: ${bodies.size} requests", sent != null)
@@ -151,6 +223,10 @@ class CommandsAndAgentsDeviceTest : AppUiTest() {
         assertTrue(
             "the command's front matter is not sent as instruction: $sent",
             !sent.contains("argument-hint") && !sent.contains("description: Brainstorm")
+        )
+        assertTrue(
+            "and nothing that is only drawn for the screen reaches the request: $sent",
+            !sent.contains('\u2066') && !sent.contains('\u2069')
         )
     }
 
