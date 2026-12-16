@@ -64,7 +64,7 @@ object SpreadsheetStatement {
             fun at(index: Int): String = if (index in cells.indices) cells[index].trim() else ""
 
             val date = parseDate(at(dateCol))
-            val amount = amount(at, amountCol, debitCol, creditCol)
+            val amount = amount(cells, amountCol, debitCol, creditCol)
             val balance = if (balanceCol >= 0) Money.parseCell(at(balanceCol)) else null
 
             if (date == null) {
