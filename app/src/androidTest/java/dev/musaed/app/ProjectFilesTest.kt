@@ -85,7 +85,11 @@ class ProjectFilesTest : AppUiTest() {
         assertEquals(2, Graph.fileRecords.inProject(projectId).size)
         shoot("01-project-with-files")
 
-        // The set is picked on the Files screen, where every file of the app is listed.
+        // The set is picked on the Files screen, where every file of the app is listed. The
+        // project screen is a screen of its own with a back arrow and no drawer, so the way out is
+        // back to the project list and back to the chat, which is where the drawer lives.
+        back()
+        back()
         drawer("الملفات")
         waitForText("ملفاتك")
         tapExact("اختار")
@@ -111,6 +115,8 @@ class ProjectFilesTest : AppUiTest() {
         addFilesToProject(projectId, "كشف الحساب.pdf" to asset("statement-august-september-2026.pdf"))
         waitForText("ملفات المشروع (1)")
 
+        back()
+        back()
         drawer("الملفات")
         waitForText("ملفاتك")
         tapExact("اختار")

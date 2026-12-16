@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasText
@@ -398,6 +399,55 @@ abstract class AppUiTest {
     }
 
     protected fun fieldCount(): Int = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
+
+    /**
+     * Types into the field that carries [label], not into "the third field on screen".
+     *
+     * The key dialog gained a field and the indexes in the tests silently started pointing at the
+     * wrong one: a test typed an API key into the model field and still passed, because it only
+     * checked that something was typed. The label is the thing the user reads, so the label is
+     * what a test should follow. A label sits inside its field's bounds, which is how the field is
+     * found here.
+     */
+    protected fun typeIntoLabelledField(label: String, value: String) {
+        val fields = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+        val labelNode = compose.onAllNodesWithText(label, substring = false).fetchSemanticsNodes()
+            .firstOrNull { it.boundsInRoot.height > 0f }
+            ?: throw AssertionError("no field labelled «$label» on screen")
+        val band = labelNode.boundsInRoot
+        val index = fields.indexOfFirst { field ->
+            val box = field.boundsInRoot
+            box.top <= band.top && band.top <= box.bottom
+        }
+        if (index < 0) throw AssertionError("the label «$label» is not inside any field")
+        val node = compose.onAllNodes(hasSetTextAction())[index]
+        runCatching { node.performScrollTo() }
+        node.performTextClearance()
+        node.performTextInput(value)
+        settle()
+    }
+
+    /**
+     * Clicks the switch on the row that carries [label].
+     *
+     * "The last toggle on screen" was how the failover test found its switch, and a new settings
+     * section below it turned that into a different switch: the assertion failed while the app was
+     * right. The row's own label is stable, so the switch is the toggle that shares its band.
+     */
+    protected fun tapToggleOnRowOf(label: String) {
+        scrollToText(label)
+        val band = compose.onAllNodesWithText(label, substring = false).fetchSemanticsNodes()
+            .firstOrNull { it.boundsInRoot.height > 0f }
+            ?.boundsInRoot ?: throw AssertionError("no row labelled «$label»")
+        val toggles = compose.onAllNodes(isToggleable()).fetchSemanticsNodes()
+        val index = toggles.indexOfFirst { toggle ->
+            val box = toggle.boundsInRoot
+            box.top < band.bottom && band.top < box.bottom
+        }
+        if (index < 0) throw AssertionError("no switch on the row labelled «$label»")
+        compose.onAllNodes(isToggleable())[index].performClick()
+        compose.waitForIdle()
+    }
 
     protected fun tapField(index: Int) {
         compose.onAllNodes(hasSetTextAction())[index].performClick()

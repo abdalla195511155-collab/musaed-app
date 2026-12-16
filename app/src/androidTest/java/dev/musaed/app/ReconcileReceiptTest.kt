@@ -97,9 +97,16 @@ class ReconcileReceiptTest {
             "the result has to name the file the store kept: ${result.text.takeLast(300)}",
             result.text.contains(artifact.name)
         )
+        // The old sentence ("pass them to write_file") must be gone; the new one says the opposite
+        // and contains the same words, so the check is on the two sentences themselves rather than
+        // on a substring that both of them contain.
         assertFalse(
             "the result must not ask for a write_file pass: ${result.text.take(300)}",
-            result.text.contains("pass them to write_file")
+            result.text.contains(dev.musaed.app.data.reconcile.ReconcileReport.BLOCKS_HINT)
+        )
+        assertTrue(
+            "the result has to say the workbook is already written",
+            result.text.contains(dev.musaed.app.data.reconcile.ReconcileReport.BLOCKS_WRITTEN)
         )
     }
 

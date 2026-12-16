@@ -26,12 +26,10 @@ class SettingsTest : AppUiTest() {
     fun togglesAndAppearance() {
         waitForText("المفاتيح والموديل")
 
-        // Auto failover: the key card's switch is first, this one is the last toggle on screen.
+        // Auto failover: the switch on its own row. "The last toggle on screen" stopped being this
+        // switch the moment a settings section was added below it.
         assertTrue(Graph.settings.settings.value.autoFailover)
-        scrollToText("تبديل المفاتيح تلقائياً")
-        val failoverSwitch = compose.onAllNodes(isToggleable()).fetchSemanticsNodes().size - 1
-        compose.onAllNodes(isToggleable())[failoverSwitch].performClick()
-        compose.waitForIdle()
+        tapToggleOnRowOf("تبديل المفاتيح تلقائياً")
         assertFalse(Graph.settings.settings.value.autoFailover)
 
         tap("غامق")

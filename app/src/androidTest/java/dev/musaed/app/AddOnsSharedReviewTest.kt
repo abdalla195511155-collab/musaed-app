@@ -37,7 +37,12 @@ class AddOnsSharedReviewTest : AppUiTest() {
         val legacyBefore = Graph.addOns.addOns.value.size
         val componentsBefore = Graph.extensions.records.value.size
         preview("https://github.com/anthropics/knowledge-work-plugins.git")
-        awaitTrue(90_000) { hasText("البلجنات اللي في الريبو") }
+        // The catalog screen says the same thing in two wordings: one when the repo is a single
+        // plugin, one when it holds many and the app lists them. Either is the catalog; waiting
+        // for one exact heading turned a correct screen into a failure.
+        awaitTrue(90_000) {
+            hasText("البلجنات اللي في الريبو") || hasText("اختار بلجن من القائمة تحت")
+        }
         assertTrue("Finance is missing from the catalog", scrollToText("Finance") || scrollToText("finance"))
         tap(if (hasText("Finance")) "Finance" else "finance")
         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
