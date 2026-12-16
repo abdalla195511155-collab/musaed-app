@@ -38,8 +38,13 @@ class CommandsAndAgentsReviewShotTest {
     @get:Rule
     val compose = createComposeRule()
 
+    // The bundle is checked in under `assets/brandvoice`, without the dot-directory the plugin
+    // itself uses: Android's asset packaging drops hidden paths, so `.claude-plugin/plugin.json`
+    // never reaches the device. The tree the parser sees still has the plugin's own layout.
+    private val manifestAsset = "brand-voice/plugin.json"
+    private val manifestPath = "brand-voice/.claude-plugin/plugin.json"
+
     private val paths = listOf(
-        "brand-voice/.claude-plugin/plugin.json",
         "brand-voice/commands/discover-brand.md",
         "brand-voice/commands/enforce-voice.md",
         "brand-voice/commands/generate-guidelines.md",
@@ -56,16 +61,20 @@ class CommandsAndAgentsReviewShotTest {
     // The bundle lives in the instrumented test's own assets, which the test class loader does not
     // see: the instrumentation's context is what opens them, the same way the device opens any
     // asset it ships.
-    private fun read(path: String): String =
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            .context.assets.open(path).bufferedReader().use { it.readText() }
+    private fun read(treePath: String): String {
+        // The parser is given the plugin's own layout; the asset folder is the dot-free copy of it.
+        val asset = treePath.replaceFirst("brand-voice/", "brandvoice/")
+        return androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .context.assets.open(asset).bufferedReader().use { it.readText() }
+    }
 
     private fun plan(): InstallPlan {
-        val texts = paths.associateWith { read(it) }
+        val texts = paths.associateWith { read(it) }.toMutableMap()
+        texts[manifestPath] = read(manifestAsset)
         val tree = texts.map { (path, text) ->
             TreeFile(path, text.toByteArray(Charsets.UTF_8).size.toLong(), Hashing.sha256(text))
         }
-        val plugin = ClaudePluginReader.parsePlugin(texts.getValue("brand-voice/.claude-plugin/plugin.json"))!!
+        val plugin = ClaudePluginReader.parsePlugin(texts.getValue(manifestPath))!!
         val scan = ClaudePluginReader.scan(tree, root = "brand-voice", plugin = plugin, connectors = emptyList())
         val commands = ClaudePluginReader.refineCommands(scan.commands, texts)
         val agents = ClaudePluginReader.refineAgents(scan.agents, texts)
