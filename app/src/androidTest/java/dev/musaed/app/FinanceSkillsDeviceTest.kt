@@ -481,7 +481,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
 
     private fun awaitNode(selector: BySelector, timeoutMs: Long): UiObject2 {
         val node = device.wait(Until.findObject(selector), timeoutMs)
-        check(node != null) { "nothing on screen matched $selector within ${timeoutMs}ms" }
+            ?: failWithEvidence("no-node", "nothing on screen matched $selector within ${timeoutMs}ms")
         return node
     }
 
@@ -538,17 +538,22 @@ class FinanceSkillsDeviceTest : AppUiTest() {
      */
     private fun openDrawerItem(label: String) {
         repeat(2) { attempt ->
-            awaitNode(By.descContains("القائمة"), 20_000).click()
+            // The icon, then what the tap actually did: a picture and the tree while the drawer is
+            // supposed to be open, because four red runs said only that the row never appeared.
+            val icon = awaitNode(By.descContains("القائمة"), 20_000)
+            val bounds = icon.visibleBounds
+            icon.click()
             Thread.sleep(600)
+            captureFailureEvidence("drawer-attempt-${attempt + 1}")
             val row = awaitNodeOrNull(By.textContains(label), 20_000)
             if (row != null) {
                 row.click()
                 Thread.sleep(400)
                 return
             }
-            step("drawer: $label not there on attempt ${attempt + 1}")
+            step("drawer: $label not there on attempt ${attempt + 1}, icon bounds $bounds")
         }
-        throw AssertionError("the drawer never offered $label")
+        failWithEvidence("drawer", "the drawer never offered $label")
     }
 
     private fun awaitState(timeoutMs: Long, condition: () -> Boolean) {
