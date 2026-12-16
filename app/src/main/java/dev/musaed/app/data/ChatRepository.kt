@@ -629,6 +629,10 @@ class ChatRepository(
         val modelOverride = policy?.model?.takeIf { it.isNotBlank() }
 
         var lastError: String? = null
+        // The same failing call coming back is noticed here, per turn: a model that repeats it is
+        // told what to change on the second failure and stopped on the third, instead of spending
+        // the rest of the round budget on it.
+        val repeatGuard = RepeatGuard()
         // Every key that failed this turn, so the final line can say which were tried and why.
         val attempts = mutableListOf<Pair<String, String>>()
 
@@ -862,10 +866,39 @@ class ChatRepository(
                                     durationMs = System.currentTimeMillis() - startedAt
                                 )
                             )
+                            val repeat = repeatGuard.record(
+                                use.name,
+                                use.argumentsJson,
+                                result.isError
+                            )
+                            if (repeat is RepeatGuard.Decision.Warn) {
+                                // Said in the turn as well as in the result: the person watching
+                                // sees the app notice, and the model reads what to change.
+                                val noticed = TurnSteps.begin(
+                                    _progress.value.steps,
+                                    "نفس النداء فشل تاني — بغيّر اللي فشل",
+                                    clock()
+                                )
+                                _progress.value = _progress.value.copy(
+                                    steps = TurnSteps.finish(
+                                        noticed.first,
+                                        noticed.second.id,
+                                        true,
+                                        "",
+                                        clock()
+                                    )
+                                )
+                            }
+                            if (repeat is RepeatGuard.Decision.Stop) {
+                                closing = true
+                                noteStop("وقفت: نفس النداء فشل ${repeat.times} مرات")
+                            }
                             setMessages(
                                 _messages.value + ChatMessage(
                                     role = ChatMessage.Role.TOOL,
-                                    content = result.text,
+                                    content = if (repeat is RepeatGuard.Decision.Warn ||
+                                        repeat is RepeatGuard.Decision.Stop
+                                    ) result.text + "\n\n" + RepeatGuard.NOTE else result.text,
                                     toolCallId = use.callId,
                                     at = System.currentTimeMillis()
                                 )

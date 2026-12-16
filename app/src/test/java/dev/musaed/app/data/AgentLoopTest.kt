@@ -196,6 +196,56 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `the same failing call is said out loud and stops the tool work on the third`() = runBlocking {
+        // The measured turn wrote the same failing script twelve, seven and four times. Here the
+        // model repeats one call that cannot succeed, and the app has to notice: the second result
+        // carries the note naming what to change, the third ends the tool work in words instead of
+        // the round cap doing it silently.
+        val repeated = """{"path":"لا-يوجد.md"}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                bodies += body
+                return if (body.contains("\"tools\"")) {
+                    toolCall("c-${bodies.size}", "musaed__read_skill_file", repeated)
+                } else {
+                    answer("وقفت باللي معايا.")
+                }
+            }
+        }
+
+        val chat = repository()
+        chat.send("اقرا الملف ده")
+
+        val toolResults = chat.messages.value.filter { it.role == ChatMessage.Role.TOOL }
+        assertTrue("the call has to fail: ${toolResults.map { it.content }}",
+            toolResults.all { it.content.contains("مش") || it.content.contains("not") || it.content.contains("no such") })
+        assertTrue(
+            "the first failure is just a failure: ${toolResults.first().content}",
+            !toolResults.first().content.contains(RepeatGuard.NOTE)
+        )
+        assertTrue(
+            "the second identical failure tells the model what to change",
+            toolResults[1].content.contains(RepeatGuard.NOTE)
+        )
+        assertEquals("the third identical failure ends the tool work", 3, toolResults.size)
+
+        val progress = chat.progress.value
+        assertTrue(
+            "the turn says why it stopped: ${progress.summary}",
+            progress.summary.contains("نفس النداء فشل")
+        )
+        assertTrue(
+            "the panel shows the repeat as it happens",
+            progress.steps.any { it.title.contains("نفس النداء فشل") }
+        )
+        assertFalse(
+            "the closing request must not offer tools",
+            bodies.last().contains("\"tools\"")
+        )
+    }
+
+    @Test
     fun `the round ceiling asks the model to close out instead of cutting the turn`() = runBlocking {
         script({ toolCall("c1", "musaed__write_file", """{"name":"a.csv","format":"csv","content":"x"}""") },
             { answer("قفلت باللي معايا.") })
