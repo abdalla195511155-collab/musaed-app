@@ -1,0 +1,95 @@
+name: visual-r10d
+
+on:
+  push:
+    branches: [ abdalla195511155-collab-patch-1 ]
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the patches and prove the app subtree
+        run: |
+          set -euo pipefail
+          git apply "$(ls .github/patches/*.patch | head -1)"
+          git apply "$(ls *.patch | head -1)"
+          app=$(git write-tree --prefix=app/)
+          scripts=$(git write-tree --prefix=.github/scripts/)
+          echo "APP=$app"; echo "SCRIPTS=$scripts"
+          test "$app" = "ec1994cc8457a4a30a7fdb9e5dd83309572b0047"
+          test "$scripts" = "bba0488e777ed4aa3a5c0cc19aac01d09023ff8c"
+          echo "TREE GATE OK: app subtree and scripts subtree"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SHARD_INDEX: 0
+      NUM_SHARDS: '1'
+      TEST_CLASS: dev.musaed.app.FinanceChatFlowTest
+      TEST_TIMEOUT_MSEC: '300000'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the patches and prove the app subtree
+        run: |
+          set -euo pipefail
+          git apply "$(ls .github/patches/*.patch | head -1)"
+          git apply "$(ls *.patch | head -1)"
+          app=$(git write-tree --prefix=app/)
+          scripts=$(git write-tree --prefix=.github/scripts/)
+          echo "APP=$app"; echo "SCRIPTS=$scripts"
+          test "$app" = "ec1994cc8457a4a30a7fdb9e5dd83309572b0047"
+          test "$scripts" = "bba0488e777ed4aa3a5c0cc19aac01d09023ff8c"
+          echo "TREE GATE OK: app subtree and scripts subtree"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: UI test
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          profile: pixel_5
+          target: default
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/run-instrumented.sh
+      - name: Pull the pictures and the workbook
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p screenshots exports
+          base=/data/data/dev.musaed.app/files
+          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null | tar -xf - -C . || true
+          shopt -s nullglob
+          for f in exports/*; do
+            [ -f "$f" ] || continue
+            echo "PULLED $(basename "$f") $(stat -c%s "$f") bytes"
+            base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
+            echo
+          done

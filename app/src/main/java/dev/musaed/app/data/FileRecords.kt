@@ -37,7 +37,15 @@ data class FileRecord(
     val status: FileStatus = FileStatus.READY,
     /** Arabic and user-facing. Empty for a file that is ready. */
     val failureReason: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * The project this file is filed in, or null for a file that only sits in the Files list.
+     *
+     * Filing is a label, not a copy: the bytes stay in one place in the content store and a file
+     * in a project is the same blob as it was before. A file that was stored before projects
+     * existed reads back with no project, which is what it was.
+     */
+    val projectId: String? = null
 ) {
     val isReady: Boolean get() = status == FileStatus.READY
 }
@@ -89,6 +97,24 @@ class FileRecordStore(private val index: File) {
         if (_records.value.none { it.id == id }) return
         write(_records.value.filterNot { it.id == id })
     }
+
+    /**
+     * Files a file into a project, or takes it out of one when [projectId] is null.
+     *
+     * Returns the record as it now is, or null when there is no such file. Nothing is copied and
+     * nothing is deleted: only the label changes, so moving a file between projects costs a write
+     * of the index file and no bytes at all.
+     */
+    fun setProject(id: String, projectId: String?): FileRecord? {
+        val current = find(id) ?: return null
+        if (current.projectId == projectId) return current
+        val updated = current.copy(projectId = projectId)
+        write(_records.value.map { if (it.id == id) updated else it })
+        return updated
+    }
+
+    /** The files filed in one project, newest first, which is the order the project screen shows. */
+    fun inProject(projectId: String): List<FileRecord> = _records.value.filter { it.projectId == projectId }
 
     private fun read(): List<FileRecord> {
         val loaded = when (val stored = JsonFile.load(index)) {

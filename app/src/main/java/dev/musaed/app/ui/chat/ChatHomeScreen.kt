@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material.icons.Icons
@@ -37,10 +39,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +83,8 @@ import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.ErrorText
 import dev.musaed.app.data.ToolApproval
+import dev.musaed.app.data.TurnProgress
+import dev.musaed.app.data.TurnStep
 import dev.musaed.app.data.composer.AddOnComponent
 import dev.musaed.app.data.composer.ComponentSkill
 import dev.musaed.app.data.composer.SelectedSkill
@@ -97,6 +104,9 @@ fun ChatHomeScreen(
     onPickSkill: (AddOnComponent, ComponentSkill) -> Unit = { _, _ -> },
     onOpenComponent: (AddOnComponent) -> Unit = {}
 ) {
+    // The screen is on the user's clock from here: one mark says how long the app took to show
+    // the thing it opens on.
+    LaunchedEffect(Unit) { dev.musaed.app.data.Timings.mark("screen:chat") }
     val messages by viewModel.messages.collectAsState()
     val status by viewModel.status.collectAsState()
     val progress by viewModel.progress.collectAsState()
@@ -110,9 +120,14 @@ fun ChatHomeScreen(
     val conversations by viewModel.conversations.collectAsState()
     val currentId by viewModel.currentId.collectAsState()
     val selectedSkill by viewModel.selectedSkill.collectAsState()
+    val artifacts by viewModel.artifacts.collectAsState()
     val pendingInsertion by viewModel.composerInsertion.collectAsState()
     val projectName = conversations.firstOrNull { it.id == currentId }
         ?.projectId?.let { id -> projects.firstOrNull { it.id == id }?.name }
+
+    // The file the person tapped in the chat, shown here rather than thrown to another app.
+    var viewer by remember { mutableStateOf<dev.musaed.app.data.Artifact?>(null) }
+    val artifactStore = dev.musaed.app.Graph.artifacts
 
     val context = LocalContext.current
     val filePicker = rememberLauncherForActivityResult(
@@ -123,9 +138,20 @@ fun ChatHomeScreen(
     val activeKey = keys.firstOrNull { it.id == settings.activeKeyId } ?: keys.firstOrNull()
 
     var showModels by remember { mutableStateOf(false) }
+    var showEffort by remember { mutableStateOf(false) }
     var showProjects by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
+
+    // A set of files picked on the Files screen can arrive asking for a skill: the files are
+    // already attached, and the sheet is what turns them into "run this skill over these".
+    val skillPickerRequested by viewModel.skillPickerRequested.collectAsState()
+    LaunchedEffect(skillPickerRequested) {
+        if (skillPickerRequested) {
+            showSkills = true
+            viewModel.skillPickerShown()
+        }
+    }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -147,6 +173,21 @@ fun ChatHomeScreen(
             approval != null -> listState.scrollToItem(messages.size + 2)
             messages.isNotEmpty() -> listState.animateScrollToItem(messages.size)
         }
+    }
+
+    // A file opened from the chat is a screen of its own, the same viewer the outputs screen uses,
+    // with back returning to the conversation it came from.
+    viewer?.let { open ->
+        // Back closes the file and returns to the conversation. Without this the system back left
+        // the app entirely, because the viewer is drawn in place of the chat rather than pushed.
+        androidx.activity.compose.BackHandler { viewer = null }
+        dev.musaed.app.ui.artifacts.ArtifactViewer(
+            artifact = open,
+            store = artifactStore,
+            onBack = { viewer = null },
+            onDelete = { viewer = null }
+        )
+        return
     }
 
     Scaffold(
@@ -202,11 +243,35 @@ fun ChatHomeScreen(
             } else {
                 Conversation(
                     messages = messages,
+                    progress = progress,
+                    artifacts = artifacts,
                     listState = listState,
                     approval = approval,
                     onSaveCode = { language, code -> viewModel.saveArtifact(language, code) },
                     onVerify = { id -> viewModel.verifyWithAnotherKey(id) },
                     onSaveAttachment = { attachment -> viewModel.saveAttachment(attachment) },
+                    onRegenerate = viewModel::regenerate,
+                    // A tap on the card previews the file here, in the app, the way Claude shows a
+                    // file in the conversation. Handing it to another app is the button beside it.
+                    onOpenArtifact = { artifact -> viewer = artifact },
+                    onOpenArtifactExternal = { artifact ->
+                        val file = viewModel.fileFor(artifact)
+                        if (file == null) {
+                            scope.launch { snackbar.showSnackbar("الملف مش موجود على الجهاز دلوقتي") }
+                        } else {
+                            // The chooser is the honest answer: what it lists is what the device
+                            // says can open this type. If nothing can, starting it fails and the
+                            // person is told, rather than a preflight guessing on their behalf.
+                            runCatching { context.startActivity(ArtifactOpen.chooser(context, artifact, file)) }
+                                .onFailure {
+                                    scope.launch {
+                                        snackbar.showSnackbar(
+                                            "مفيش تطبيق على الجهاز بيفتح الملف ده. الملف موجود في «المخرجات»"
+                                        )
+                                    }
+                                }
+                        }
+                    },
                     onAllowOnce = { viewModel.resolveApproval(true) },
                     onAlways = { viewModel.resolveApproval(true, always = true) },
                     onDeny = { viewModel.resolveApproval(false) },
@@ -224,12 +289,49 @@ fun ChatHomeScreen(
                 )
             }
 
+            if (showEffort) {
+                // Three levels and a default. The choice is stored on the active key, so it holds
+                // for every chat that key answers and survives a restart.
+                AlertDialog(
+                    onDismissRequest = { showEffort = false },
+                    title = { Text("قوة التفكير") },
+                    text = {
+                        Column {
+                            listOf(
+                                "" to "افتراضي المزوّد",
+                                "low" to "منخفض",
+                                "medium" to "متوسط",
+                                "high" to "عالي"
+                            ).forEach { (level, name) ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.setReasoningEffort(level)
+                                            showEffort = false
+                                        }
+                                        .padding(vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        if (activeKey?.reasoningEffort.orEmpty() == level) "✓" else " ",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.width(18.dp)
+                                    )
+                                    Text(name, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showEffort = false }) { Text("إغلاق") } }
+                )
+            }
+
             dev.musaed.app.ui.DamagedDataBanner(
                 report = conversationsDamage,
                 onDismiss = viewModel::dismissConversationsDamage
             )
-
-            TurnStepsPanel(progress = progress)
 
             StatusLine(status = status)
 
@@ -237,6 +339,13 @@ fun ChatHomeScreen(
                 value = input,
                 busy = status is ChatStatus.Thinking || status is ChatStatus.RunningTool,
                 modelLabel = activeKey?.let { "${it.model}" } ?: "مفيش موديل",
+                effortLabel = "تفكير: " + when (activeKey?.reasoningEffort.orEmpty()) {
+                    "low" -> "منخفض"
+                    "medium" -> "متوسط"
+                    "high" -> "عالي"
+                    else -> "افتراضي"
+                },
+                onEffort = { showEffort = true },
                 onValueChange = { value ->
                     viewModel.onInputChange(value)
                     if (value == "/" || value.endsWith(" /")) showSkills = true
@@ -432,11 +541,16 @@ private fun Greeting(
 @Composable
 private fun Conversation(
     messages: List<ChatMessage>,
+    progress: TurnProgress,
+    artifacts: List<dev.musaed.app.data.Artifact>,
     listState: androidx.compose.foundation.lazy.LazyListState,
     approval: ToolApproval?,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
+    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
+    onOpenArtifactExternal: (dev.musaed.app.data.Artifact) -> Unit,
+    onRegenerate: () -> Unit,
     onAllowOnce: () -> Unit,
     onAlways: () -> Unit,
     onDeny: () -> Unit,
@@ -450,23 +564,31 @@ private fun Conversation(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Spacer(Modifier.size(6.dp)) }
+        // The turn in flight is the last assistant message, so that is the one block that shows
+        // the steps: an older turn keeps its reasoning and never borrows the running turn's steps.
+        val turnMessageId = messages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id
         items(messages, key = { it.id }) { message ->
+            // Every call the turn made, not just the last round's: a turn that ran a tool and then
+            // answered is two assistant messages, and the person sees one line for it.
+            val turnCalls = run {
+                val from = messages.indexOfLast { it.role == ChatMessage.Role.USER }
+                messages.drop(if (from < 0) 0 else from).flatMap { it.toolCalls }
+            }
             MessageRow(
                 message = message,
+                turnToolCalls = turnCalls,
+                turnProgress = progress.takeIf {
+                    message.role == ChatMessage.Role.ASSISTANT && message.id == turnMessageId
+                },
+                isLastAssistant = message.id == turnMessageId,
+                artifacts = artifacts,
                 onSaveCode = onSaveCode,
                 onVerify = onVerify,
-                onSaveAttachment = onSaveAttachment
+                onSaveAttachment = onSaveAttachment,
+                onOpenArtifact = onOpenArtifact,
+                onOpenArtifactExternal = onOpenArtifactExternal,
+                onRegenerate = onRegenerate
             )
-        }
-        approval?.let { pending ->
-            item(key = "approval-${pending.id}") {
-                ToolApprovalCard(
-                    approval = pending,
-                    onAllowOnce = onAllowOnce,
-                    onAlways = onAlways,
-                    onDeny = onDeny
-                )
-            }
         }
         item { Spacer(Modifier.size(8.dp)) }
     }
@@ -475,9 +597,17 @@ private fun Conversation(
 @Composable
 private fun MessageRow(
     message: ChatMessage,
+    turnProgress: TurnProgress? = null,
+    isLastAssistant: Boolean = false,
+    artifacts: List<dev.musaed.app.data.Artifact>,
+    /** Every tool call of the turn this message belongs to, so one line can carry them all. */
+    turnToolCalls: List<dev.musaed.app.data.ToolCallRecord>,
     onSaveCode: (String, String) -> Unit,
     onVerify: (String) -> Unit,
-    onSaveAttachment: (Attachment) -> Unit
+    onSaveAttachment: (Attachment) -> Unit,
+    onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
+    onOpenArtifactExternal: (dev.musaed.app.data.Artifact) -> Unit,
+    onRegenerate: () -> Unit
 ) {
     when (message.role) {
         ChatMessage.Role.SYSTEM -> Text(
@@ -536,50 +666,104 @@ private fun MessageRow(
         }
 
         ChatMessage.Role.TOOL -> Column(Modifier.fillMaxWidth()) {
+            // One line while the turn runs, the body only when it is asked for: a tool result can
+            // be two hundred thousand characters and the step is what the person needs here.
+            var open by remember(message.id) { mutableStateOf(false) }
+            val more = ChatToolSummary.hasDetail(message.content)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (more) Modifier.clickable { open = !open } else Modifier
+                    )
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text(
-                        text = "نتيجة الأداة",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = message.content.take(1200),
-                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.TaskAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = ChatToolSummary.line(message.content),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (more) {
+                            Text(
+                                text = if (open) "أقل" else "التفاصيل",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (open) {
+                        Text(
+                            text = ChatToolSummary.detail(message.content),
+                            style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodySmall),
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
                 }
             }
         }
 
         ChatMessage.Role.ASSISTANT -> Column(Modifier.fillMaxWidth()) {
-            if (message.toolCalls.isNotEmpty()) {
-                Column(Modifier.padding(bottom = 6.dp)) {
-                    message.toolCalls.forEach { call ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Outlined.Build,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = call.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+            // One block per turn: the reasoning and the steps of the turn in the same place, above
+            // the reply. The thinking is carried onto the last message of the turn, so a turn with
+            // three tool rounds still shows one block and never a stack of them.
+            val stopReason = turnProgress?.stoppedBy.orEmpty()
+            val noReply = !message.streaming && message.content.isBlank() &&
+                (stopReason.isNotBlank() || message.error != null)
+            // One line per turn: a round that only called a tool says nothing to the person, and
+            // drawing its own block put two collapsed lines above one answer.
+            val showsBlock = message.thinking.isNotBlank() || turnProgress != null ||
+                (isLastAssistant && turnToolCalls.isNotEmpty())
+            if (showsBlock) {
+                // What the turn has spent so far. While it streams there is no usage figure from
+                // the provider yet, so the count is what has actually arrived, divided the way the
+                // app has always estimated; the moment the turn ends the settled figure replaces it.
+                val settledTokens = message.inputTokens + message.outputTokens
+                val spentTokens = if (settledTokens > 0) {
+                    settledTokens
+                } else {
+                    (message.content.length + message.thinking.length) / 4
                 }
+                ThinkingTurnBlock(
+                    id = message.id,
+                    text = message.thinking,
+                    live = message.streaming,
+                    thoughtMs = message.thinkingMs,
+                    tokens = spentTokens,
+                    tokensEstimated = settledTokens == 0,
+                    steps = turnProgress?.steps.orEmpty(),
+                    toolCalls = turnToolCalls,
+                    noReply = noReply,
+                    stopReason = stopReason.ifBlank {
+                        message.error?.let { ErrorText.arabic(it) }.orEmpty()
+                    }
+                )
             }
             if (message.content.isNotBlank()) {
                 MarkdownText(text = message.content, onSaveCode = onSaveCode)
+            }
+            // A file card appears here only when a call of this turn really wrote a file: the
+            // binding is the store's own record, not the model's sentence about it.
+            ChatArtifacts.forTurn(message, artifacts).forEach { artifact ->
+                ArtifactCard(
+                    artifact = artifact,
+                    onOpen = { onOpenArtifact(artifact) },
+                    onOpenExternal = { onOpenArtifactExternal(artifact) }
+                )
             }
             if (message.streaming) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -607,7 +791,9 @@ private fun MessageRow(
             if (!message.streaming && message.error == null && message.outputTokens > 0) {
                 Text(
                     text = buildString {
-                        append("≈ ${message.inputTokens + message.outputTokens} توكن")
+                        // The provider's own count is exact; only an estimated one gets the "≈".
+                        val settled = message.inputTokens + message.outputTokens
+                        append((if (settled > 0) "" else "≈ ") + "$settled توكن")
                         if (message.costUsd > 0) append(" · ≈ \$${String.format("%.4f", message.costUsd)}")
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -623,19 +809,166 @@ private fun MessageRow(
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
-            if (message.verificationOf == null && !message.streaming && message.error == null &&
-                message.content.isNotBlank() && message.servedBy != null
-            ) {
-                TextButton(onClick = { onVerify(message.id) }) {
-                    Text("تحقّق بمزوّد تاني", style = MaterialTheme.typography.labelSmall)
+            // Copy is the thing a person reaches for first after reading an answer, and it was
+            // missing from the message itself: only code blocks inside it could be copied.
+            if (!message.streaming && message.content.isNotBlank()) {
+                val clipboard = LocalClipboardManager.current
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
+                        Text("نسخ", style = MaterialTheme.typography.labelSmall)
+                    }
+                    // The answer is not always the one worth keeping: running the same question
+                    // again replaces it rather than stacking a second answer under the first.
+                    if (isLastAssistant) {
+                        TextButton(onClick = onRegenerate) {
+                            Text("إعادة توليد", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
+            // «تحقّق بمزوّد تاني» used to sit here. The owner had it removed from the chat: the
+            // second-provider comparison stays in the repository (ChatRepository.verifyWithAnotherKey,
+            // its view-model call and their tests) but nothing on screen offers it any more.
             if (!message.streaming && message.error == null) {
                 message.servedBy?.let {
                     Text(
                         text = it,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One block per turn, above the reply: the model's own reasoning and the steps the turn ran.
+ *
+ * Open while the turn is thinking, because that is the only thing on screen that says the turn is
+ * alive and what it is doing; folded to a single line the moment the reply starts, because the
+ * reasoning is how the answer was reached and not the answer. A tap decides it after that, and the
+ * choice sticks for that block. A turn that ends with nothing to show stays open: then the block is
+ * the whole of what the user has, and it says why the turn stopped.
+ */
+@Composable
+private fun ThinkingTurnBlock(
+    id: String,
+    text: String,
+    live: Boolean,
+    thoughtMs: Long,
+    tokens: Int,
+    tokensEstimated: Boolean,
+    steps: List<TurnStep>,
+    toolCalls: List<dev.musaed.app.data.ToolCallRecord>,
+    noReply: Boolean,
+    stopReason: String
+) {
+    var opened by remember(id) { mutableStateOf<Boolean?>(null) }
+    val open = opened ?: (live || noReply)
+    val seconds = if (thoughtMs > 0L) thoughtMs / 1000 else 0L
+    // One line carries the turn: how long it thought, how many steps it ran, and what it cost. The
+    // steps panel's own list wins while a turn is running; once it ends the calls it made are the
+    // steps, so the line still says what happened.
+    val stepCount = if (steps.isNotEmpty()) steps.size else toolCalls.size
+    val base = when {
+        live -> "بيفكّر…"
+        stepCount > 0 && seconds >= 1 -> "فكّر $seconds ثواني · ${dev.musaed.app.data.ArabicCount.steps(stepCount)}"
+        stepCount > 0 -> dev.musaed.app.data.ArabicCount.steps(stepCount)
+        seconds >= 1 -> "فكّر $seconds ثواني"
+        else -> "التفكير"
+    }
+    // The tokens the turn has spent, beside the thinking it is spending them on. A count that has
+    // not been pinned to a settled figure yet says so with the approximation sign, because a number
+    // the app worked out from what arrived is not the same as the provider's own.
+    val header = if (tokens > 0) {
+        base + if (tokensEstimated) " · ≈ $tokens توكن" else " · $tokens توكن"
+    } else {
+        base
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { opened = !open }
+            ) {
+                Text(
+                    text = if (open) "▾" else "▸",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = header,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (open) {
+                if (text.isNotBlank()) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                // The steps of the turn, in the order they happened: the one running is marked and
+                // the ones still to come are greyed, so the list says where the turn is.
+                if (steps.isNotEmpty()) {
+                    Column(Modifier.padding(top = 6.dp)) {
+                        steps.forEach { step -> StepRow(step = step, glyph = glyphOf(step)) }
+                    }
+                } else if (toolCalls.isNotEmpty()) {
+                    // A finished turn keeps its own record: each call it made, said in the same
+                    // plain words the panel uses, not the raw function name.
+                    Column(Modifier.padding(top = 6.dp)) {
+                        toolCalls.forEach { call ->
+                            Text(
+                                text = "• " + dev.musaed.app.data.TurnSteps.label(
+                                    call.name,
+                                    runCatching { call.argumentsJson }.getOrDefault("{}")
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                if (noReply) {
+                    // Nothing came back: the last thing the model said is the last thing there is,
+                    // and the turn's own reason for stopping goes next to it in red.
+                    val lastLine = text.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
+                    if (lastLine.isNotBlank()) {
+                        Text(
+                            text = lastLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    if (stopReason.isNotBlank()) {
+                        Text(
+                            text = stopReason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = "الدور خلص من غير رد",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
@@ -670,6 +1003,7 @@ internal fun Composer(
     value: String,
     busy: Boolean,
     modelLabel: String,
+    effortLabel: String,
     pending: List<Attachment>,
     readingFiles: Boolean,
     selectedSkill: SelectedSkill?,
@@ -686,6 +1020,7 @@ internal fun Composer(
     onVoice: () -> Unit,
     onSkills: () -> Unit,
     onModels: () -> Unit,
+    onEffort: () -> Unit,
     onProjects: () -> Unit,
     onAddMenu: () -> Unit
 ) {
@@ -721,6 +1056,10 @@ internal fun Composer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Chip(text = modelLabel, onClick = onModels)
+                Spacer(Modifier.width(6.dp))
+                // How hard the model thinks, where the turn is written rather than three screens
+                // away: the level is stored on the active key and applies to the turns that follow.
+                Chip(text = effortLabel, onClick = onEffort)
                 Spacer(Modifier.width(6.dp))
                 Chip(text = "مفيش مشروع", icon = true, onClick = onProjects)
             }
@@ -789,11 +1128,38 @@ internal fun Composer(
                 selectedSkill != null -> "المهارة «${selectedSkill.name}» مش متاحة دلوقتي" to false
                 else -> null
             }
+            // No skill chosen yet: say how to choose one, in the same place the chosen one will
+            // be named, so the state and the way to change it are the same row.
+            if (line == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+                        .clickable { onSkills() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "مفيش مهارة مختارة · اضغط تختار مهارة",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             line?.let { (text, ok) ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 4.dp, top = 2.dp),
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp)
+                        .clickable { onSkills() },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -884,7 +1250,12 @@ internal fun Composer(
 private fun AttachmentChip(
     attachment: Attachment,
     onRemove: (() -> Unit)?,
-    onSave: (() -> Unit)? = null
+    onSave: (() -> Unit)? = null,
+    /**
+     * In the composer the chip owns its row: the whole file name on one line, because a name cut
+     * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
+     */
+    fullWidth: Boolean = false
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -915,7 +1286,7 @@ private fun AttachmentChip(
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 150.dp)
+                modifier = if (fullWidth) Modifier.weight(1f) else Modifier.widthIn(max = 150.dp)
             )
             // The kind pill the Claude composer shows under a file name, said in the file's own
             // extension so nothing has to be guessed from the name alone.
@@ -986,6 +1357,85 @@ private fun Chip(text: String, icon: Boolean = false, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+/**
+ * A file the assistant wrote, in the turn that wrote it.
+ *
+ * The card is drawn only from a stored artifact, so it cannot appear for a file that does not
+ * exist. Tapping it asks Android to open it, and when nothing can, the app says that instead of
+ * pretending the tap worked.
+ */
+@Composable
+private fun ArtifactCard(
+    artifact: dev.musaed.app.data.Artifact,
+    onOpen: () -> Unit,
+    onOpenExternal: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clickable { onOpen() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Outlined.Description,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = artifact.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOf(
+                        artifact.name.substringAfterLast('.', "").uppercase(),
+                        dev.musaed.app.ui.extensions.bytesText(artifact.sizeBytes),
+                        "افتحه في تطبيق متوافق"
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            // Two actions, said apart: the card previews the file inside the app, which is what he
+            // asked for and what Claude does, and this button hands it to another app. The button
+            // takes the tap itself so a thumb aiming at it never lands on the preview.
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.clickable { onOpenExternal() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "فتح باستخدام",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
     }
 }

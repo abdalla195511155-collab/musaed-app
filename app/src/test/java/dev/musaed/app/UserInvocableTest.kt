@@ -151,7 +151,7 @@ argument-hint: "<account> [period]"
             )
         )
         settings.setActiveKey("k1")
-        settings.setConfirmToolCalls(false)
+        settings.setAllowAllTools(true)
     }
 
     @Test

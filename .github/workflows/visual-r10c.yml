@@ -1,0 +1,95 @@
+name: visual-r10c
+
+on:
+  push:
+    branches: [ abdalla195511155-collab-patch-1 ]
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the patches and prove the files
+        run: |
+          set -euo pipefail
+          git apply "$(ls .github/patches/*.patch | head -1)"
+          git apply "$(ls *.patch | head -1)"
+          t1=$(git hash-object app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt)
+          t2=$(git hash-object app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt)
+          t3=$(git hash-object app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt)
+          t4=$(git hash-object app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.java)
+          echo "H1=$t1"; echo "H2=$t2"; echo "H3=$t3"; echo "H4=$t4"
+          test "$t1" = "949bb0c6551a7a37aa953bf7e6c4a1e7ddc06c6f"
+          test "$t2" = "44a7f3ca28243c86911cf7ff858a7265f8517839"
+          test "$t3" = "5ba8f4359e3fdfb09df43ccbd9162c8dd132677c"
+          test "$t4" = "01593fedd6ea152a0d2ac13324d9cc5b43e2787e"
+          echo "FILE GATE OK"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SHARD_INDEX: 0
+      NUM_SHARDS: '1'
+      TEST_CLASS: dev.musaed.app.FinanceChatFlowTest
+      TEST_TIMEOUT_MSEC: '300000'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the patches and prove the files
+        run: |
+          set -euo pipefail
+          git apply "$(ls .github/patches/*.patch | head -1)"
+          git apply "$(ls *.patch | head -1)"
+          t1=$(git hash-object app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt)
+          t2=$(git hash-object app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt)
+          t3=$(git hash-object app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt)
+          t4=$(git hash-object app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.java)
+          echo "H1=$t1"; echo "H2=$t2"; echo "H3=$t3"; echo "H4=$t4"
+          test "$t1" = "949bb0c6551a7a37aa953bf7e6c4a1e7ddc06c6f"
+          test "$t2" = "44a7f3ca28243c86911cf7ff858a7265f8517839"
+          test "$t3" = "5ba8f4359e3fdfb09df43ccbd9162c8dd132677c"
+          test "$t4" = "01593fedd6ea152a0d2ac13324d9cc5b43e2787e"
+          echo "FILE GATE OK"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: UI test
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          profile: pixel_5
+          target: default
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/run-instrumented.sh
+      - name: Pull the pictures and the workbook
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p screenshots exports
+          base=/data/data/dev.musaed.app/files
+          adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null | tar -xf - -C . || true
+          shopt -s nullglob
+          for f in exports/*; do
+            [ -f "$f" ] || continue
+            echo "PULLED $(basename "$f") $(stat -c%s "$f") bytes"
+            base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
+            echo
+          done

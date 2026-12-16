@@ -2,6 +2,8 @@ package dev.musaed.app
 
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,10 +24,12 @@ class KeysTest : AppUiTest() {
         tapDesc("ضيف مفتاح")
         waitForText("ضيف مفتاح API")
 
-        typeIntoDialogField(0, "مفتاحي الأول")
-        typeIntoDialogField(1, "https://api.openai.com/v1")
-        typeIntoDialogField(2, "gpt-4o-mini")
-        typeIntoDialogField(3, "sk-instrumented-test")
+        // By label: the dialog gained a field (the price per million tokens), and the indexes
+        // below it silently moved, so a key was typed into the model field and the test still
+        // passed on the wrong thing.
+        typeIntoLabelledField("الاسم", "مفتاحي الأول")
+        typeIntoLabelledField("الرابط الأساسي", "https://api.openai.com/v1")
+        typeIntoLabelledField("مفتاح API", "sk-instrumented-test")
         tap("حفظ")
 
         val keys = Graph.settings.settings.value.keys
@@ -42,7 +46,13 @@ class KeysTest : AppUiTest() {
         tapDesc("تعديل")
         waitForText("تعديل المفتاح")
 
-        typeIntoDialogField(2, "gpt-4o")
+        // The model is chosen from the app's own list, which is the path a person takes.
+        tapDesc("اختَر الموديل")
+        waitForText("اختَر الموديل")
+        // The sheet offers "not in the list? type it" for exactly this, so the test uses it instead
+        // of hunting for a search field behind a modal sheet.
+        tap("مش في القائمة؟ اكتبه")
+        typeIntoLabelledField("الموديل", "gpt-4o")
         tap("حفظ")
 
         assertEquals("gpt-4o", Graph.settings.settings.value.keys[0].model)

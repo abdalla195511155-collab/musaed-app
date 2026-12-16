@@ -1,0 +1,88 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/Diagnostics.kt b/app/src/main/java/dev/musaed/app/data/Diagnostics.kt
+index b7a75cb..a04883b 100644
+--- a/app/src/main/java/dev/musaed/app/data/Diagnostics.kt
++++ b/app/src/main/java/dev/musaed/app/data/Diagnostics.kt
+@@ -46,6 +46,21 @@ object Diagnostics {
+             appendLine("  - ${entry.connector}/${entry.tool} · ${entry.decision} · " +
+                 "error=${entry.isError} · ${entry.durationMs}ms")
+         }
++        // A failed call is the one thing a report has to explain, and the row above says only that
++        // it failed. The arguments and the tool's own answer are what turn "it failed" into a
++        // cause, and they are already on the phone: the audit store keeps both. A run that failed
++        // at 21:40 on 2026-12-13 could not be diagnosed from the app at all for want of these two
++        // lines.
++        val failed = audit.filter { it.isError }.takeLast(3)
++        if (failed.isNotEmpty()) {
++            appendLine()
++            appendLine("failed calls, with what they were asked and what they answered:")
++            failed.forEach { entry ->
++                appendLine("  - ${entry.connector}/${entry.tool} · ${entry.durationMs}ms")
++                appendLine("    arguments: " + oneLine(entry.argumentsJson).take(400))
++                appendLine("    answer: " + oneLine(entry.result).take(600))
++            }
++        }
+         appendLine()
+         if (crashReport.isNullOrBlank()) {
+             appendLine("last crash: none recorded")
+@@ -54,4 +69,8 @@ object Diagnostics {
+             appendLine(crashReport.take(3000))
+         }
+     }
++
++    /** One line, so a tool's answer cannot turn one report entry into forty. */
++    private fun oneLine(text: String): String =
++        text.replace(Regex("\\s+"), " ").trim()
+ }
+diff --git a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+index 04b1cf5..b9eafa2 100644
+--- a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
++++ b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+@@ -1,5 +1,6 @@
+ package dev.musaed.app.data
+ 
++import dev.musaed.app.data.scale.ScaleTools
+ import kotlinx.serialization.json.contentOrNull
+ import java.util.UUID
+ 
+@@ -243,7 +244,18 @@ object TurnSteps {
+         val cut = qualifiedName.indexOf("__")
+         val server = if (cut > 0) qualifiedName.substring(0, cut) else ""
+         val tool = if (cut > 0) qualifiedName.substring(cut + 2) else qualifiedName
++        // The app's own file tools are the steps of a finance turn, and their wire names are what
++        // the panel used to print: "تشغيل profile_file على musaed" on the one row that failed is
++        // how the owner met this list. They say what they did instead, with the file they were on.
++        val own = server.isBlank() || server == SkillFiles.SERVER
+         return when {
++            own && tool == ScaleTools.PROFILE -> "تحليل الملف" + suffix(fileIn(argumentsJson))
++            own && tool == ScaleTools.READ_ROWS -> "قراءة صفوف من الملف" + suffix(fileIn(argumentsJson))
++            own && tool == ScaleTools.QUERY_ROWS -> "تصفية صفوف الملف" + suffix(fileIn(argumentsJson))
++            own && tool == ScaleTools.AGGREGATE -> "تجميع صفوف الملف" + suffix(fileIn(argumentsJson))
++            own && tool == ScaleTools.JOIN -> "مطابقة ملفين" + suffix(pairIn(argumentsJson, "left", "right"))
++            own && tool == ScaleTools.WRITE_QUERY -> "كتابة ملف" + suffix(nameIn(argumentsJson))
++            own && tool == ScaleTools.PDF_PAGES -> "قراءة صفحات PDF" + suffix(fileIn(argumentsJson))
+             tool == PlanSteps.TOOL -> "ترتيب خطوات الدور"
+             tool == ArtifactWriter.TOOL -> "كتابة الملف" + suffix(nameIn(argumentsJson))
+             tool == SkillFiles.TOOL -> "قراءة ملف المهارة" + suffix(pathIn(argumentsJson))
+@@ -289,11 +301,18 @@ object TurnSteps {
+     /** The `name` argument, if the call carries one. */
+     private fun nameIn(argumentsJson: String): String = argument(argumentsJson, "name")
+ 
++    /** The `file` argument: the name the model asked the file tools to work on. */
++    private fun fileIn(argumentsJson: String): String = argument(argumentsJson, "file")
++
+     /** The two file names a reconciliation call carries, in the order the model sent them. */
+-    private fun pairIn(argumentsJson: String): String {
+-        val bank = argument(argumentsJson, "bank_file")
+-        val ledger = argument(argumentsJson, "ledger_file")
+-        return listOf(bank, ledger).filter { it.isNotBlank() }.joinToString(" + ")
++    private fun pairIn(argumentsJson: String): String =
++        pairIn(argumentsJson, "bank_file", "ledger_file")
++
++    /** Two file names a call carries under the given keys. */
++    private fun pairIn(argumentsJson: String, left: String, right: String): String {
++        val first = argument(argumentsJson, left)
++        val second = argument(argumentsJson, right)
++        return listOf(first, second).filter { it.isNotBlank() }.joinToString(" + ")
+     }
+ 
+     private fun argument(argumentsJson: String, key: String): String = runCatching {

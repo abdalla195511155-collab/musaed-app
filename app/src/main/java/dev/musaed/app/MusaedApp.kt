@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import android.app.Application
+import kotlin.concurrent.thread
 
 class MusaedApp : Application() {
 
@@ -35,9 +36,19 @@ class MusaedApp : Application() {
     }
     override fun onCreate() {
         super.onCreate()
+        // The clock starts here, before anything is built, so the first mark is the real start.
+        runCatching { dev.musaed.app.data.Timings.install(filesDir) }
         // The handler goes in first: a failure while the graph is being built would otherwise be
         // an app that closes on every launch, with nothing on screen and nothing to send us.
         installCrashHandler()
         Graph.init(this)
+        // Reading the files starts here, before any screen is drawn: whatever was still waiting
+        // when the app was last closed is picked up where it stopped, instead of waiting for the
+        // user to open the Files screen. It is started on its own thread because building the two
+        // stores it needs reads their indexes, and nothing a screen may never open belongs on the
+        // launch path.
+        thread(name = "musaed-file-reader") {
+            runCatching { Graph.fileWorkspace.resume() }
+        }
     }
 }

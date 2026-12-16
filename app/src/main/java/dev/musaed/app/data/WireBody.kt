@@ -14,6 +14,23 @@ import kotlinx.serialization.json.putJsonObject
  * Pure on purpose: tool calls and tool results are the fiddliest part of the wire format and
  * the part most likely to break silently, so they are unit tested here without a network.
  */
+/**
+ * What a key asked the provider to do about its own thinking.
+ *
+ * Both fields are opt-in and travel only when the key set them: `chat_template_kwargs` and
+ * `reasoning_effort` are outside the OpenAI schema, and a server that does not know them answers
+ * 400 for the whole request. A key that never touched the setting sends exactly the body every
+ * earlier build sent.
+ */
+data class ReasoningRequest(
+    /** true sends `enable_thinking: true`, false sends `enable_thinking: false`, null sends nothing. */
+    val thinking: Boolean? = null,
+    /** `low`, `medium`, `high`, or empty for nothing. */
+    val effort: String = ""
+) {
+    val sends: Boolean get() = thinking != null || effort.isNotBlank()
+}
+
 object WireBody {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -72,12 +89,24 @@ object WireBody {
         // Same ceiling and the same reason as the Anthropic path below: without it the provider
         // applies its own output limit, a whole file written through write_file is cut mid-call,
         // and the app only finds out from finish_reason afterwards.
-        maxTokens: Int = 8192
+        maxTokens: Int = 8192,
+        /**
+         * The key's own answer to "should this model think, and how hard". Empty by default, so a
+         * provider that never heard of these fields never sees them.
+         */
+        reasoning: ReasoningRequest = ReasoningRequest()
     ): JsonObject = buildJsonObject {
         put("model", model)
         put("stream", true)
+        // The provider's own usage figure, in the last chunk of the stream. Without it the app can
+        // only estimate from the characters it saw, and an estimate is not what the user paid.
+        putJsonObject("stream_options") { put("include_usage", true) }
         put("temperature", 0.7)
         put("max_tokens", maxTokens)
+        if (reasoning.thinking != null) {
+            putJsonObject("chat_template_kwargs") { put("enable_thinking", reasoning.thinking) }
+        }
+        if (reasoning.effort.isNotBlank()) put("reasoning_effort", reasoning.effort)
         if (tools.isNotEmpty()) {
             put("tools", json.parseToJsonElement(ToolBridge.openAiTools(tools)))
             put("tool_choice", "auto")

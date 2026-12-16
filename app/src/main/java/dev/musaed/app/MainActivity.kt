@@ -92,6 +92,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            // The first composition is the first frame the user sees; nothing before it is a
+            // screen, so this is the mark that says how long the app took to become one.
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                dev.musaed.app.data.Timings.mark("app:firstFrame")
+            }
             val settings by Graph.settings.settings.collectAsState()
             val dark = when (settings.themeMode) {
                 "light" -> false
@@ -279,7 +284,10 @@ private fun RootScreen(startRoute: String? = null) {
                         onOpenLocalSkills = { navController.navigate("skills") },
                         onOpenAddOn = { id -> navController.navigate("addon/${android.net.Uri.encode(id)}") },
                         importedCount = imported.size,
-                        onOpenImported = { navController.navigate("extensions") }
+                        onOpenImported = { navController.navigate("extensions") },
+                        onImportComponent = { source ->
+                            navController.navigate("extensions-import?source=${android.net.Uri.encode(source)}")
+                        }
                     )
                 }
                 composable("skills") { SkillsScreen(skillsViewModel) }
@@ -301,12 +309,16 @@ private fun RootScreen(startRoute: String? = null) {
                         onImport = { navController.navigate("extensions-import") }
                     )
                 }
-                composable("extensions-import") {
+                composable(
+                    route = "extensions-import?source={source}",
+                    arguments = listOf(androidx.navigation.navArgument("source") { defaultValue = "" })
+                ) { entry ->
                     dev.musaed.app.ui.extensions.ExtensionImportScreen(
                         installer = Graph.extensionInstaller,
                         store = Graph.extensions,
                         onBack = { navController.popBackStack() },
-                        onOpenLibrary = { navController.navigate("extensions") }
+                        onOpenLibrary = { navController.navigate("extensions") },
+                        initialSource = entry.arguments?.getString("source").orEmpty()
                     )
                 }
                 composable("github") {
@@ -336,6 +348,7 @@ private fun RootScreen(startRoute: String? = null) {
                     val projectId = entry.arguments?.getString("projectId").orEmpty()
                     dev.musaed.app.ui.projects.ProjectDetailScreen(
                         viewModel = chatViewModel,
+                        files = filesViewModel,
                         projectId = projectId,
                         onBack = { navController.popBackStack() },
                         onOpenChat = { navController.popBackStack("chat", inclusive = false) },
@@ -352,7 +365,14 @@ private fun RootScreen(startRoute: String? = null) {
                     dev.musaed.app.ui.files.FilesScreen(
                         viewModel = filesViewModel,
                         artifacts = Graph.artifacts,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onSendToChat = { picked, withSkill ->
+                            // The set leaves the Files screen here: the chat already holds the
+                            // attachments, and the screen goes back to it the way a pick does.
+                            chatViewModel.attachRecords(picked)
+                            if (withSkill) chatViewModel.requestSkillPicker()
+                            navController.popBackStack("chat", inclusive = false)
+                        }
                     )
                 }
                 composable("explore") {

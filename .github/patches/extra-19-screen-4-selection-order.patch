@@ -1,0 +1,23 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+index c73bf84..da19713 100644
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -149,12 +149,17 @@ class DesignCaptureTest : AppUiTest() {
+         screen(4, "skill-list") {
+             withManualClock { tapExact(ADD_ON) }
+             awaitTrue(30_000) { hasText(SKILL) && hasText("استخدم المهارة") }
++            // The map's frame 4 is the state after a skill is picked: the row marked and the
++            // button live. Photographed before the tap it was the honest but wrong moment,
++            // nothing picked and a grey button, so the pick moved here and screen 5 inherits it.
++            withManualClock { tapExact(SKILL) }
++            awaitTrue(20_000) { hasDesc("مختارة") }
+             capture(4, "skill-list", needsPaint = true)
+         }
+ 
+         // 5 - the skill and one file in the composer, not yet sent.
+         screen(5, "skill-and-file") {
+-            withManualClock { tapExact(SKILL) }
++            // The skill was picked on screen 4; this screen only presses the button that commits it.
+             withManualClock { tapExact("استخدم المهارة") }
+             awaitTrue(30_000) { Graph.chat.selectedSkill.value?.name == SKILL && hasDesc("شيل المهارة") }
+             attachFromDevice("gl.xlsx", 1)

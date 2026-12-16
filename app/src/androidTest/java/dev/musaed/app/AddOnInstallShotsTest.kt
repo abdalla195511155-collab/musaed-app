@@ -22,7 +22,16 @@ import org.junit.Test
  */
 class AddOnInstallShotsTest : AppUiTest() {
 
-    override val startRoute: String? get() = null
+    /**
+     * The screen starts on the plugin's own folder link. This test used to walk the library
+     * screen, tap its import button, type the link and tap "افحص" — and a tap that landed on the
+     * wrong one of two nodes with the same words left the screen with no plan, while the app's
+     * own static copy ("the app refuses code and says so") was read by this test as an error
+     * banner. Starting on the route the app itself navigates to removes both.
+     */
+    override val startRoute: String
+        get() = "extensions-import?source=" + android.net.Uri.encode(FINANCE_FOLDER)
+
     override val manualClock: Boolean get() = true
 
     override fun onBeforeLaunch() {
@@ -31,10 +40,15 @@ class AddOnInstallShotsTest : AppUiTest() {
         // reachable, so this test waited for an import screen it could not get to. Every other UI
         // test that needs a usable app seeds one the same way.
         seedKey()
+        // The workflow's own GitHub token, when it has one: unauthenticated reads are 60 an hour
+        // per IP, which a suite that reads a 123-plugin repository runs through.
+        val token = InstrumentationRegistry.getArguments().getString("musaedGithubToken").orEmpty()
+        if (token.isNotBlank()) Graph.settings.setGithubToken(token)
     }
 
     @Test
     fun the_finance_add_on_is_installed_and_photographed() {
+        requireGitHub("installing the finance add-on")
         val started = System.currentTimeMillis()
         // Start from nothing installed. The emulator's AVD is cached between runs, so a copy left
         // by an earlier run makes the install finish in zero seconds and hides whether the button
@@ -43,58 +57,21 @@ class AddOnInstallShotsTest : AppUiTest() {
             .filter { it.name == "finance" }
             .forEach { Graph.extensions.uninstall(it.id) }
         step("removed any earlier copy: " + Graph.extensions.records.value.joinToString(",") { it.name })
-        step("open the library")
-        drawer("مكتبة المكوّنات")
-        waitForText("استيراد من GitHub")
-        step("library open after ${since(started)}s")
 
-        // The scan is the only network call in this suite, so a scan that hung and a network that
-        // was gone produced the same failure. This measures GitHub from inside the emulator first,
-        // in the same test, so the log says which of the two it was.
+        // The scan is the only network call in this suite, so a scan that hung, a network that was
+        // gone and a rate-limited runner produced the same failure. This measures a real read from
+        // inside the emulator first, so the log says which of the three it was.
         val probe = githubProbe()
         step("github from the emulator: $probe")
 
         val scanFrom = System.currentTimeMillis()
-        // The library screen's own import button, not the drawer row with the same words: a closed
-        // drawer keeps its content composed, so the last match is the offscreen row and clicking
-        // it does nothing. The screen's button comes first in the tree. The wait below decides.
-        tap("استيراد من GitHub")
-        awaitTrue(20_000) { hasText("الصق لينك ريبو GitHub") }
-        awaitTrue(15_000) { fieldCount() > 0 }
-        typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
-        // Three things can happen after the tap, and they mean different things: the review screen
-        // (the scan worked), the app's own error banner or refusal (the scan failed and says why),
-        // or neither inside the ceiling (still scanning, or the tap did nothing). Waiting only for
-        // the review screen reported the same sentence for all three, so a run that sat there for
-        // 242 s looked exactly like a run the app refused, and the cause was a guess.
-        var reviewed = false
-        var lastSaid = "the scan was never tapped"
-        for (attempt in 1..2) {
-            val attemptFrom = System.currentTimeMillis()
-            tap("افحص")
-            val settled = runCatching {
-                awaitTrue(SCAN_CEILING_MS) { reviewShown() || failedShown() }
-            }.isSuccess
-            lastSaid = when {
-                reviewShown() -> "the review screen"
-                failedShown() -> "a message from the app: ${saidSoFar()}"
-                !settled -> "still scanning after ${since(attemptFrom)}s, nothing said: ${saidSoFar()}"
-                else -> "something else on screen: ${saidSoFar()}"
-            }
-            step("scan attempt $attempt settled after ${since(attemptFrom)}s with $lastSaid")
-            reviewed = reviewShown()
-            if (reviewed) break
-            // A second tap only means something when the first one finished: while the scan is
-            // running the button ignores taps, and a blind retry buys another two minutes of the
-            // same silence.
-            if (!settled) break
-        }
+        val reviewed = runCatching { awaitTrue(SCAN_CEILING_MS) { reviewShown() } }.isSuccess
+        step("scan settled after ${since(scanFrom)}s, review=$reviewed")
         assertTrue(
-            "the scan never reached the review screen; last attempt: $lastSaid; " +
-                "github from the emulator: $probe",
+            "the scan of $FINANCE_FOLDER never reached the review screen. On screen: " +
+                screenText().take(600) + " · github from the emulator: $probe",
             reviewed
         )
-        step("scan took ${since(scanFrom)}s")
 
         val installFrom = System.currentTimeMillis()
         scrollToExactText("تثبيت")
@@ -155,7 +132,9 @@ class AddOnInstallShotsTest : AppUiTest() {
         step("install took ${since(installFrom)}s via touch")
 
         val shotFrom = System.currentTimeMillis()
-        back()
+        // The screen says the component is installed and offers the library itself: the import
+        // screen has no drawer, and back() from a deep link lands on the chat.
+        tap("افتح المكتبة")
         waitForText("finance", 20_000)
         shoot("addons-list-finance")
         tap("finance")
@@ -169,22 +148,14 @@ class AddOnInstallShotsTest : AppUiTest() {
 
     private fun step(name: String) = Log.i("MusaedShots", "step: $name")
 
-    /** The review screen's own button, exactly: "التثبيت فشل" also contains the word as a substring. */
-    private fun reviewShown() = compose
-        .onAllNodesWithText("تثبيت", substring = false)
-        .fetchSemanticsNodes()
-        .isNotEmpty()
-
-    /** The app said something back: an error banner, or its own refusal of the repository. */
-    private fun failedShown() = hasText("رفض") || hasText("خطأ") || hasText("فشل")
-
-    /** The sentence the app is showing, so a failure names the app's words and not the test's. */
-    private fun saidSoFar(): String {
-        val onScreen = screenText()
-        val line = onScreen.split(" | ")
-            .firstOrNull { it.contains("خطأ") || it.contains("رفض") || it.contains("فشل") }
-        return line ?: onScreen.take(400)
-    }
+    /**
+     * The review is what the scan produces, and it says so at its top: "الفحص قبل التثبيت".
+     *
+     * This used to look for the install button, which is further down the sheet and only exists
+     * once the sheet is scrolled — so a scan that had worked perfectly was reported as one that
+     * never reached the review.
+     */
+    private fun reviewShown() = hasText("الفحص قبل التثبيت")
 
     /**
      * Whether this emulator can reach GitHub at all, measured here instead of assumed. It runs off
@@ -195,7 +166,9 @@ class AddOnInstallShotsTest : AppUiTest() {
         var said = "the probe did not finish within 15s"
         val worker = Thread {
             said = runCatching {
-                val connection = java.net.URL("https://api.github.com/rate_limit")
+                val connection = java.net.URL(
+                    "https://api.github.com/repos/anthropics/knowledge-work-plugins"
+                )
                     .openConnection() as java.net.HttpURLConnection
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 10_000
@@ -216,6 +189,10 @@ class AddOnInstallShotsTest : AppUiTest() {
     }
 
     private companion object {
+        /** The plugin's own folder, which is the link a person actually copies. */
+        const val FINANCE_FOLDER =
+            "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance"
+
         /** How long one scan may take before the test calls it stuck and says what it saw. */
         const val SCAN_CEILING_MS = 120_000L
     }

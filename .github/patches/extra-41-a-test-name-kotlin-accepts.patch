@@ -1,0 +1,12 @@
+--- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+@@ -56,7 +56,7 @@
+         assertTrue(meta["license"].orEmpty().startsWith("Complete terms"))
+     }
+ 
+     @Test
+-    fun `a folded description comes out as one sentence, not a '>'`() {
++    fun `a folded description comes out as one sentence, not a closing angle bracket`() {
+         val description = FrontMatter.parse(File(dir("academy-guide"), "SKILL.md").readText())
+             .get("description").orEmpty()
+         assertNotEquals(">", description)

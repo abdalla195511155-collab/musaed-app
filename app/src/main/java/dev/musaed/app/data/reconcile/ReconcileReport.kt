@@ -17,6 +17,33 @@ object ReconcileReport {
      */
     const val MAX_CHARS = 200_000
 
+    /**
+     * The sentence written for the days when the model had to build the workbook itself. The tool
+     * writes the workbook now, so this sentence is a lie by the time the model reads it - and a
+     * costly one: it asks for four blocks that the tool does not return, so the model retypes them
+     * from memory and then reports a file it never wrote.
+     */
+    const val BLOCKS_HINT =
+        "The four blocks below are the four sheets of the workbook: pass them to " +
+            "write_file as they are, in this order, in one call with format xlsx. Each block " +
+            "starts with '## ' and its sheet name, then a header row; a row starting with " +
+            "'==' is a coloured band. Amounts are signed the way the statement prints them: " +
+            "positive is money in, negative is money out."
+
+    /** What the model is told instead once the tool has written the workbook itself. */
+    const val BLOCKS_WRITTEN =
+        "The four sheets are already written to the workbook named at the end of this result. " +
+            "The rows below are here so you can quote a figure or a row; do not pass them to " +
+            "write_file, and do not build the workbook again. Amounts are signed the way the " +
+            "statement prints them: positive is money in, negative is money out."
+
+    /**
+     * The report with the build-it-yourself sentence replaced by the truth, for the path where the
+     * tool wrote the workbook. Anything else is left exactly as computed.
+     */
+    fun withoutWriteInstruction(text: String): String =
+        if (!text.contains(BLOCKS_HINT)) text else text.replace(BLOCKS_HINT, BLOCKS_WRITTEN)
+
     fun text(
         bankName: String,
         statement: StatementTable,
@@ -122,11 +149,7 @@ object ReconcileReport {
             }
         }
 
-        out.append("\nThe four blocks below are the four sheets of the workbook: pass them to ")
-            .append("write_file as they are, in this order, in one call with format xlsx. Each block ")
-            .append("starts with '## ' and its sheet name, then a header row; a row starting with ")
-            .append("'==' is a coloured band. Amounts are signed the way the statement prints them: ")
-            .append("positive is money in, negative is money out.\n")
+        out.append("\n").append(BLOCKS_HINT).append('\n')
 
         val blocks = ArrayList<String>()
 
@@ -148,10 +171,9 @@ object ReconcileReport {
         summary.append(row(period, "", "")).append('\n')
         summary.append(row("", "", "")).append('\n')
 
-        // The formulas below point at rows on the sheets this report writes, so the last row of
-        // each is needed before the summary is built: the ledger sheet is its header plus one row
-        // per pair, the daily sheet its header plus one row per day that had any activity.
-        val ledgerLastRow = 1 + result.pairs.size
+        // The summary needs both matched and unmatched ledger postings. The ledger sheet holds
+        // all of them so its totals equal the attached GL and its rows can still be audited.
+        val ledgerLastRow = 1 + ledger.rows.size
         val dailyLastRow = 1 + (statement.rows.map { it.date } + ledger.rows.map { it.date })
             .distinct()
             .count { day ->
@@ -300,30 +322,28 @@ object ReconcileReport {
 
         blocks += summary.toString()
 
-        // 2. The pairs themselves, one row per pair, in the reference workbook's thirteen columns:
-        //    the row's own number, the sheet row it came from, the date, the journal number, the
-        //    document number, the type, the description, the two money sides, the net, the match
-        //    status, the statement row it paired with, and how many days apart they are. The three
-        //    reference columns are read out of the ledger file; when a file does not carry them the
-        //    cells are empty rather than filled with something invented.
+        // 2. All posted ledger lines, in source order. Match metadata is present only when a
+        // pair actually exists. The summary sums this complete ledger, not just matched lines.
+        val pairsByLedger = result.pairs.associateBy { it.ledger.index }
         blocks += "## دفتر الأستاذ\n" +
             "م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع,البيان,مدين (قبض)," +
             "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)\n" +
-            result.pairs.joinToString("\n") { pair ->
+            ledger.rows.joinToString("\n") { posting ->
+                val pair = pairsByLedger[posting.index]
                 row(
-                    pair.ledger.index.toString(),
-                    pair.ledger.sheetRow.toString(),
-                    pair.ledger.date,
-                    pair.ledger.journal,
-                    pair.ledger.document,
-                    pair.ledger.type,
-                    pair.ledger.description,
-                    Money.format(pair.ledger.debit),
-                    Money.format(pair.ledger.credit),
-                    Money.format(pair.ledger.signed),
-                    "مطابق 1:1",
-                    pair.bank.index.toString(),
-                    pair.dayGap.toString()
+                    posting.index.toString(),
+                    posting.sheetRow.toString(),
+                    posting.date,
+                    posting.journal,
+                    posting.document,
+                    posting.type,
+                    posting.description,
+                    Money.format(posting.debit),
+                    Money.format(posting.credit),
+                    Money.format(posting.signed),
+                    if (pair == null) "غير مطابق" else "مطابق 1:1",
+                    pair?.bank?.index?.toString().orEmpty(),
+                    pair?.dayGap?.toString().orEmpty()
                 )
             } + "\n"
 

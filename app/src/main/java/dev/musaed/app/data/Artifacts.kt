@@ -24,6 +24,13 @@ data class Artifact(
     val sizeBytes: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val conversationId: String? = null,
+    /**
+     * The tool call that produced this file, bound when the call returned successfully.
+     *
+     * The chat shows a file card only for a call that has one of these: a name in the model's
+     * words is not a receipt, and two turns can write the same name.
+     */
+    val callId: String? = null,
     /** File name inside the artifacts folder; text is stored there too, so nothing lives only in memory. */
     val fileName: String = ""
 )
@@ -70,9 +77,21 @@ class ArtifactStore(context: Context) {
         _damaged.value = DamagedData.report("المخرجات", index)
     }
 
-    private fun write(list: List<Artifact>) {
+    /**
+     * Writes the index, and says whether it landed.
+     *
+     * A receipt is a promise that the file and its index are both on disk, so the caller needs to
+     * know when the index write failed rather than being told the file is there.
+     */
+    private fun write(list: List<Artifact>): Boolean {
+        // writeAtomic returns its own Boolean and catches I/O itself, so a failed write comes back
+        // false rather than throwing. The published list changes only after the index is on disk:
+        // a card must never appear for a file the index does not know about.
+        val encoded = json.encodeToString(ListSerializer(Artifact.serializer()), list)
+        val written = runCatching { JsonFile.writeAtomic(index, encoded) }.getOrDefault(false)
+        if (!written) return false
         _artifacts.value = list.sortedByDescending { it.createdAt }
-        runCatching { JsonFile.writeAtomic(index, json.encodeToString(ListSerializer(Artifact.serializer()), list)) }
+        return true
     }
 
     fun save(
@@ -81,13 +100,15 @@ class ArtifactStore(context: Context) {
         content: String,
         language: String = "",
         mime: String = "text/plain",
-        conversationId: String? = null
-    ): Artifact {
+        conversationId: String? = null,
+        callId: String? = null
+    ): Artifact? {
         val safeName = name.trim().ifBlank { "artifact" }.take(60)
             .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
         val id = UUID.randomUUID().toString()
         val fileName = "$id-$safeName"
-        runCatching { File(folder, fileName).writeText(content) }
+        val file = File(folder, fileName)
+        if (runCatching { file.writeText(content) }.isFailure) return null
         val artifact = Artifact(
             id = id,
             name = safeName,
@@ -96,10 +117,21 @@ class ArtifactStore(context: Context) {
             language = language,
             sizeBytes = content.toByteArray().size.toLong(),
             conversationId = conversationId,
+            callId = callId,
             fileName = fileName
         )
-        write(_artifacts.value + artifact)
+        if (!write(_artifacts.value + artifact)) {
+            runCatching { file.delete() }
+            return null
+        }
         return artifact
+    }
+
+    /** The file behind an artifact, when it is still on disk. */
+    fun fileFor(artifact: Artifact): File? {
+        if (artifact.fileName.isBlank()) return null
+        val file = File(folder, artifact.fileName)
+        return if (file.isFile) file else null
     }
 
     /** Saves binary content (an image, a document) without pretending it is text. */
@@ -108,13 +140,15 @@ class ArtifactStore(context: Context) {
         kind: ArtifactKind,
         mime: String,
         bytes: ByteArray,
-        conversationId: String? = null
-    ): Artifact {
+        conversationId: String? = null,
+        callId: String? = null
+    ): Artifact? {
         val safeName = name.trim().ifBlank { "artifact" }.take(60)
             .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
         val id = UUID.randomUUID().toString()
         val fileName = "$id-$safeName"
-        runCatching { File(folder, fileName).writeBytes(bytes) }
+        val file = File(folder, fileName)
+        if (runCatching { file.writeBytes(bytes) }.isFailure) return null
         val artifact = Artifact(
             id = id,
             name = safeName,
@@ -122,9 +156,13 @@ class ArtifactStore(context: Context) {
             mime = mime,
             sizeBytes = bytes.size.toLong(),
             conversationId = conversationId,
+            callId = callId,
             fileName = fileName
         )
-        write(_artifacts.value + artifact)
+        if (!write(_artifacts.value + artifact)) {
+            runCatching { file.delete() }
+            return null
+        }
         return artifact
     }
 
@@ -141,8 +179,9 @@ class ArtifactStore(context: Context) {
         kind: ArtifactKind,
         mime: String,
         source: File,
-        conversationId: String? = null
-    ): Artifact {
+        conversationId: String? = null,
+        callId: String? = null
+    ): Artifact? {
         val safeName = name.trim().ifBlank { "artifact" }.take(60)
             .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
         val id = UUID.randomUUID().toString()
@@ -150,11 +189,12 @@ class ArtifactStore(context: Context) {
         val target = File(folder, fileName)
         val moved = runCatching { source.renameTo(target) }.getOrDefault(false)
         if (!moved) {
-            runCatching {
+            val copied = runCatching {
                 source.inputStream().use { input ->
                     target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
                 }
             }
+            if (copied.isFailure) return null
         }
         val artifact = Artifact(
             id = id,
@@ -163,6 +203,7 @@ class ArtifactStore(context: Context) {
             mime = mime,
             sizeBytes = target.length(),
             conversationId = conversationId,
+            callId = callId,
             fileName = fileName
         )
         write(_artifacts.value + artifact)

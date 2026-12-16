@@ -45,7 +45,7 @@ object ReconcileTool {
             "dropped rather than counted twice. Every file must already be in the app's files " +
             "(attached in this conversation). " +
             "Writes the reconciliation workbook itself, with its four sheets - the summary, the " +
-            "matched pairs, every statement row with its running balance, and the day by day " +
+            "full ledger with match status, every statement row with its running balance, and the day by day " +
             "match - and returns the counts, the opening and closing balances for each side, the " +
             "difference and both unmatched lists with the reason each row did not match. Matching " +
             "is done here, in code: do not match rows yourself, and do not claim a pair this tool " +
@@ -68,7 +68,9 @@ object ReconcileTool {
         files: FileRecordStore,
         argumentsJson: String,
         artifacts: ArtifactStore? = null,
-        conversationId: String? = null
+        conversationId: String? = null,
+        /** The call writing the workbook, so its record carries the id of the turn that made it. */
+        callId: String = ""
     ): McpToolResult {
         val bankNames = bankNames(argumentsJson)
         val ledgerName = argument(argumentsJson, "ledger_file")
@@ -113,14 +115,27 @@ object ReconcileTool {
             conversationId = conversationId,
             name = name,
             format = ArtifactWriter.FORMAT_XLSX,
-            content = content
+            content = content,
+            callId = callId,
+            // This is the one workbook held to the reference a finance person reads: its widths and
+            // its merged note lines are the reference's own, and the style is asked for by name
+            // here instead of being guessed from the sheet's title inside the writer.
+            style = ArtifactWriter.WorkbookStyle.RECONCILIATION
         )
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
+        // Do not include a success sentence or a receipt if the store could not save the file.
+        val truthful = if (written.isError) {
+            figures.replace(ReconcileReport.BLOCKS_HINT, "").trimEnd()
+        } else {
+            ReconcileReport.withoutWriteInstruction(figures).trimEnd()
+        }
         return McpToolResult(
-            figures.trimEnd() + "\n\n" + written.text +
+            truthful + "\n\n" + written.text +
                 if (written.isError) "" else
                     "\nIt holds the four sheets already; there is nothing to pass to write_file.",
-            written.isError
+            written.isError,
+            // The chat draws the file card from this id, so it never has to read the prose.
+            artifactId = written.artifactId
         )
     }
 

@@ -106,7 +106,7 @@ class SkillNamespaceTest {
             )
         )
         settings.setActiveKey("k1")
-        settings.setConfirmToolCalls(false)
+        settings.setAllowAllTools(true)
     }
 
     private fun chat(app: Application, skills: SkillsRepository): ChatRepository {

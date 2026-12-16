@@ -4,6 +4,7 @@ import android.content.Context
 import dev.musaed.app.data.AddOnInstaller
 import dev.musaed.app.data.AddOnStore
 import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.MemoryStore
 import dev.musaed.app.data.AuditStore
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.ContentStore
@@ -20,6 +21,9 @@ import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.ExtensionStore
 import dev.musaed.app.data.extensions.HttpToolRunner
+import dev.musaed.app.data.search.ExtractionQueue
+import dev.musaed.app.data.search.FileIndex
+import dev.musaed.app.data.search.FileWorkspace
 
 /**
  * Tiny service locator. The app is small enough that a DI framework would add more
@@ -66,11 +70,25 @@ object Graph {
         )
     }
     val projects: ProjectStore by lazy { ProjectStore(app()) }
+    /** What the app remembers between turns and chats; the chat reads the same instance. */
+    val memory: MemoryStore by lazy { MemoryStore(app()) }
     val artifacts: ArtifactStore by lazy { ArtifactStore(app()) }
     val audit: AuditStore by lazy { AuditStore(app()) }
     val fileRecords: FileRecordStore by lazy { FileRecordStore(app()) }
     val fileContent: ContentStore by lazy { ContentStore(app()) }
-    val ingest: FileIngestor by lazy { FileIngestor(fileRecords, fileContent) }
+    /** The text read out of every file once, and the full-text search over it. */
+    val fileIndex: FileIndex by lazy { FileIndex(app()) }
+    val extractionQueue: ExtractionQueue by lazy { ExtractionQueue(app()) }
+    /**
+     * Reads the files in the background and answers the Files screen's search. One instance, so
+     * the queue, the index and the screen's view of both cannot disagree.
+     */
+    val fileWorkspace: FileWorkspace by lazy {
+        FileWorkspace(fileRecords, artifacts, fileIndex, extractionQueue)
+    }
+    val ingest: FileIngestor by lazy {
+        FileIngestor(fileRecords, fileContent) { record -> fileWorkspace.onStored(record) }
+    }
     val extensionInstaller: ExtensionInstaller by lazy {
         ExtensionInstaller(
             github = github,
@@ -84,7 +102,8 @@ object Graph {
             gateway = extensionGateway,
             pluginSkills = extensionSkills,
             artifacts = artifacts,
-            fileRecords = fileRecords
+            fileRecords = fileRecords,
+            memory = memory
         )
     }
 

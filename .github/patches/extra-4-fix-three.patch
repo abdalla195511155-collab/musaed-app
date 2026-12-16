@@ -1,0 +1,144 @@
+diff --git a/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt b/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt
+--- a/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/TurnStepsTest.kt
+@@ -35,9 +35,15 @@
+                 """{"bank_file":"statement.pdf","ledger_file":"gl.xlsx"}"""
+             )
+         )
++        // A tool the app knows is spoken about by name, and write_file is one of them: it says what
++        // it does rather than falling through to the generic sentence.
++        assertEquals(
++            "كتابة الملف",
++            TurnSteps.approval("musaed", "write_file", """{"path":"notes.md"}""")
++        )
+         // Anything else says that it will work on the files in the card, and never prints the
+         // tool's own name or the server it came from.
+-        val unknown = TurnSteps.approval("musaed", "write_file", """{"path":"notes.md"}""")
++        val unknown = TurnSteps.approval("srv", "frobnicate", """{"path":"notes.md"}""")
+         assertEquals("أداة هتشتغل على notes.md", unknown)
+         val nameless = TurnSteps.approval("srv", "sync", "{}")
+         assertEquals("أداة هتشتغل على الملفات اللي تحت", nameless)
+diff --git a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+--- a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+@@ -149,10 +149,12 @@
+         compose.onNodeWithText("متاحة").assertExists()
+         // No published catalogue yet, so the section says so rather than inventing rows.
+         compose.onNodeWithText("مفيش إضافات معلنة", substring = true).assertExists()
+-        // The three kinds stay, as rows inside the list, and one footer goes out.
+-        compose.onNodeWithText("المهارات").assertExists()
+-        compose.onNodeWithText("الوكلاء").assertExists()
+-        compose.onNodeWithText("الأدوات").assertExists()
++        // The kinds of component are not a section of this list any more: the map has no
++        // «أنواع المكوّنات», and its rows are a mark, a name, one line and a chevron. The assertion
++        // is that the section is gone, not that the strings quietly stopped matching.
++        compose.onNodeWithText("أنواع المكوّنات").assertDoesNotExist()
++        compose.onNodeWithText("الوكلاء").assertDoesNotExist()
++        compose.onNodeWithText("الأدوات").assertDoesNotExist()
+         compose.onNodeWithText("إضافة أو إدارة الإضافات").assertExists()
+ 
+         compose.onNodeWithText("إضافة المالية").performClick()
+diff --git a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
+--- a/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/AddOnDetailScreensTest.kt
+@@ -172,9 +172,11 @@
+         }
+         compose.waitForIdle()
+ 
+-        // The header, and the skills as rows with a mark rather than as tabs.
++        // The header is the map's: the name, how many skills, then «اختار مهارة». The source is
++        // still on the page, in «عن الإضافة» at the bottom, so it is asserted there rather than
++        // here.
+         compose.onAllNodesWithText("Finance").onFirst().assertExists()
+-        compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
++        compose.onNodeWithText("اختار مهارة").assertExists()
+ 
+         // Connectors are listed, and say they are not connected rather than hiding.
+         compose.onNodeWithText("الكونكتورز").assertExists()
+@@ -187,9 +189,13 @@
+         compose.onNodeWithText("عرض كل الـ 8 مهارات").performClick()
+         compose.onNodeWithText("reconciliation").assertExists()
+ 
+-        // Opening it shows the full description and the file the instructions live in.
++        // Opening it marks it. The row no longer prints the file's path: the map draws a name and
++        // a line, and the file is with the rest of what was installed, so the page is scrolled to
++        // where those really are rather than to where they used to be.
+         compose.onNodeWithText("reconciliation").performClick()
+-        compose.onNodeWithText("skills/reconciliation/SKILL.md").assertExists()
++        compose.onAllNodes(hasScrollAction()).onFirst()
++            .performScrollToNode(hasText("anthropics/knowledge-work-plugins"))
++        compose.onNodeWithText("anthropics/knowledge-work-plugins").assertExists()
+         // The row marks the skill; the full-width button at the bottom is what uses it.
+         compose.onNodeWithText("استخدم المهارة").performClick()
+         assertEquals("plugin:finance" to "s6", picked)
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatSheets.kt
+@@ -302,22 +302,14 @@
+                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                 )
+                 Spacer(Modifier.height(4.dp))
+-                preview.fields.forEach { field ->
+-                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+-                        Text(
+-                            text = field.name,
+-                            style = MaterialTheme.typography.bodySmall,
+-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+-                            modifier = Modifier.widthIn(max = 120.dp)
+-                        )
+-                        Spacer(Modifier.width(8.dp))
+-                        Text(
+-                            text = field.value,
+-                            style = MaterialTheme.typography.bodySmall,
+-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+-                        )
+-                    }
+-                }
++                // The values, in a sentence, and not the tool's own field names: a person giving
++                // consent reads what will be sent, and the keys are wire material. They are one tap
++                // away in «التفاصيل التقنية», with the raw request they belong to.
++                Text(
++                    text = preview.fields.joinToString(" · ") { it.value },
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onPrimaryContainer
++                )
+             }
+ 
+             // Code execution is the one call where a summary is not enough: the card shows the
+@@ -411,16 +403,9 @@
+             }
+             Spacer(Modifier.height(8.dp))
+             Row(Modifier.fillMaxWidth()) {
+-                OutlinedButton(
+-                    onClick = onAlways,
+-                    shape = RoundedCornerShape(14.dp),
+-                    modifier = Modifier
+-                        .weight(1f)
+-                        .height(46.dp)
+-                ) {
+-                    Text("السماح دايماً", style = MaterialTheme.typography.bodyMedium)
+-                }
+-                Spacer(Modifier.width(8.dp))
++                // The refusal leads the row: the reading edge is where the eye lands first, and on
++                // a card whose job is to make someone think, the safe answer is the easy one to
++                // reach. The standing permission is the more dangerous of the two, so it is second.
+                 OutlinedButton(
+                     onClick = onDeny,
+                     shape = RoundedCornerShape(14.dp),
+@@ -437,6 +422,16 @@
+                 ) {
+                     Text("رفض", style = MaterialTheme.typography.bodyMedium)
+                 }
++                Spacer(Modifier.width(8.dp))
++                OutlinedButton(
++                    onClick = onAlways,
++                    shape = RoundedCornerShape(14.dp),
++                    modifier = Modifier
++                        .weight(1f)
++                        .height(46.dp)
++                ) {
++                    Text("السماح دايماً", style = MaterialTheme.typography.bodyMedium)
++                }
+             }
+         }
+     }

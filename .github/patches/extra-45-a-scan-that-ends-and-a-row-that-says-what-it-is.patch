@@ -1,0 +1,62 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt b/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt
+index 20b7b39..7725631 100644
+--- a/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt
+@@ -69,7 +69,9 @@ import dev.musaed.app.data.extensions.headerLines
+ import dev.musaed.app.data.extensions.signInLines
+ import dev.musaed.app.data.extensions.userConfigLines
+ import dev.musaed.app.data.extensions.shownName
++import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withTimeout
+ import java.util.Locale
+
+ /**
+@@ -108,13 +110,19 @@ fun ExtensionImportScreen(
+             // How long the scan took, and whether it ended at all. Without this line a scan that is
+             // still running and a scan that came back with nothing read the same in a test log.
+             val began = System.currentTimeMillis()
+-            runCatching { installer.analyse(url) }
++            // A scan with no ceiling is a button that never comes back: the guard below refuses a
++            // second tap while `busy` is true, and a request that never answers leaves it true for
++            // the life of the screen. The ceiling is what turns "stuck" into a sentence and a
++            // button the reader can press again.
++            runCatching { withTimeout(SCAN_TIMEOUT_MS) { installer.analyse(url) } }
+                 .onSuccess { fresh ->
+                     plan = fresh
+                     diff = fresh.existing?.let { InstallDiff.compute(it, fresh) }
+                 }
+                 .onFailure { throwable ->
+                     error = when (throwable) {
++                        is TimeoutCancellationException ->
++                            "الريبو ماردّش في ${SCAN_TIMEOUT_MS / 1000} ثانية. جرّب تاني، أو الصق لينك الفولدر نفسه."
+                         is ExtensionException -> throwable.message
+                         else -> "حصل خطأ وأنا بقرا الريبو: ${throwable.message ?: "مش معروف"}"
+                     }
+@@ -795,5 +803,8 @@ private fun LazyListScope.pluginChoiceItems(
+                 }
+             }
+         }
+-
++
+ }
++
++/** How long a repository scan may run before the screen says so and frees the button again. */
++private const val SCAN_TIMEOUT_MS = 45_000L
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+index 1b096ab..91402b8 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+@@ -228,7 +228,10 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         // The list names the plugin the way the map does, and the skill row is Arabic too: the
+         // declared name is still what the conversation stores, it is only not what is printed.
+         waitForText("التمويل")
+-        assertTrue(hasText("مفعّل · مهارة واحدة"))
++        // The row draws the component's own description now, not the old "مفعّل · مهارة واحدة"
++        // status line: the fixture below declares "Financial workflows", and that is what the list
++        // prints. The assertion follows the screen instead of the wording it used to have.
++        assertTrue(hasText("Financial workflows"))
+         shoot("26-plugin-in-the-list")
+
+         tap("التمويل")

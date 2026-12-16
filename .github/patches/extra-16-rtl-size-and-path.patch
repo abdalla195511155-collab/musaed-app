@@ -1,0 +1,101 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/BidiText.kt b/app/src/main/java/dev/musaed/app/ui/BidiText.kt
+index 0b69e38..5e9b7c9 100644
+--- a/app/src/main/java/dev/musaed/app/ui/BidiText.kt
++++ b/app/src/main/java/dev/musaed/app/ui/BidiText.kt
+@@ -19,3 +19,16 @@ fun TextStyle.forText(text: String): TextStyle {
+     val latin = firstStrong != null && firstStrong.code < 0x0590
+     return if (latin) copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Right) else this
+ }
++
++/**
++ * One Latin value, held together inside an Arabic sentence.
++ *
++ * "31 B" is two Latin runs with a space between them. The letter is a strong left-to-right
++ * character and the digits are weak, so an Arabic paragraph lays the letter out first and the size
++ * reads "B 31". A path that begins with a slash is the same problem at the other end: the slash is
++ * neutral, so it is placed at the visual end of the line. The Unicode isolates (LRI and PDI) say
++ * "everything between these marks is one left-to-right object", so the paragraph cannot reorder
++ * anything inside it and the value keeps the order it was written in. Nothing about the string
++ * itself changes, which is the point: no reassembling values by hand.
++ */
++fun isolate(value: String): String = "\u2066$value\u2069"
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
+index e542d90..e899cec 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/AddOnDetailScreen.kt
+@@ -58,6 +58,8 @@ import dev.musaed.app.data.composer.ComponentSkill
+ import dev.musaed.app.ui.SelectionDot
+ import dev.musaed.app.ui.chat.SparkleStar
+ import dev.musaed.app.ui.forText
++import dev.musaed.app.ui.isolate
++import dev.musaed.app.ui.ltr
+ 
+ /**
+  * One add-on, opened, in the design's shape: the skills as rows with the one in use marked, and one
+@@ -500,14 +502,14 @@ private fun FileRow(file: ComponentFile, open: Boolean, onClick: () -> Unit) {
+             Spacer(Modifier.width(8.dp))
+             Text(
+                 file.path,
+-                style = MaterialTheme.typography.bodySmall,
++                style = MaterialTheme.typography.bodySmall.ltr(),
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f)
+             )
+             if (file.size.isNotBlank()) {
+                 Text(
+-                    file.size,
++                    isolate(file.size),
+                     style = MaterialTheme.typography.labelSmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                 )
+@@ -529,7 +531,7 @@ private fun FilePreview(path: String, codeView: Boolean, onToggleCode: () -> Uni
+             Row(verticalAlignment = Alignment.CenterVertically) {
+                 Text(
+                     "/" + path,
+-                    style = MaterialTheme.typography.labelSmall,
++                    style = MaterialTheme.typography.labelSmall.ltr(),
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     modifier = Modifier.weight(1f),
+                     maxLines = 1,
+diff --git a/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt b/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt
+new file mode 100644
+index 0000000..9f015d0
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ui/BidiTextTest.kt
+@@ -0,0 +1,35 @@
++package dev.musaed.app.ui
++
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.style.TextDirection
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++/**
++ * The two ways a Latin value keeps its own order inside an Arabic screen.
++ *
++ * Pure, so the wording a person ends up reading is asserted here instead of looked at on a
++ * screenshot: a size that reads "B 31" and a path whose leading slash has travelled to the end are
++ * exactly the two defects these cover.
++ */
++class BidiTextTest {
++
++    @Test
++    fun `a size is one value, isolated from the sentence around it`() {
++        // LRI before it and PDI after it: what the paragraph sees is a single left-to-right object.
++        assertEquals("\u206631 B\u2069", isolate("31 B"))
++        assertEquals("\u206612 KB\u2069", isolate("12 KB"))
++    }
++
++    @Test
++    fun `isolating keeps every character of the value and adds only the two marks`() {
++        val value = "/finance/skills/reconciliation/SKILL.md"
++        assertEquals(2 + value.length, isolate(value).length)
++        assertEquals(value, isolate(value).removePrefix("\u2066").removeSuffix("\u2069"))
++    }
++
++    @Test
++    fun `a whole Latin field takes its own direction instead`() {
++        assertEquals(TextDirection.Ltr, TextStyle().ltr().textDirection)
++    }
++}

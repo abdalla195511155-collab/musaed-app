@@ -83,9 +83,9 @@ class ComposerScreensTest {
             }
         }
 
-        val attachY = compose.onNodeWithText("إرفاق أو إضافة ملفات").fetchSemanticsNode().positionInRoot.y
+        val attachY = compose.onNodeWithText("إرفاق ملف أو صورة").fetchSemanticsNode().positionInRoot.y
         val designY = compose.onNodeWithText("نظام التصميم").fetchSemanticsNode().positionInRoot.y
-        val addOnsY = compose.onNodeWithText("الإضافات").fetchSemanticsNode().positionInRoot.y
+        val addOnsY = compose.onNodeWithText("المهارات والإضافات").fetchSemanticsNode().positionInRoot.y
         val memoryY = compose.onNodeWithText("الذاكرة").fetchSemanticsNode().positionInRoot.y
         assertTrue("files, then design system, then add-ons, then memory",
             attachY < designY && designY < addOnsY && addOnsY < memoryY)
@@ -95,11 +95,11 @@ class ComposerScreensTest {
         compose.onNode(hasText("الذاكرة") and hasClickAction()).assertDoesNotExist()
         assertTrue(shows("لسه مش متاح"))
 
-        compose.onNode(hasText("إرفاق أو إضافة ملفات") and hasClickAction()).performClick()
+        compose.onNode(hasText("إرفاق ملف أو صورة") and hasClickAction()).performClick()
         assertEquals("attach", last)
 
         // Add-ons opens in place now; managing and adding is the row at the bottom of it.
-        compose.onNode(hasText("الإضافات") and hasClickAction()).performClick()
+        compose.onNode(hasText("المهارات والإضافات") and hasClickAction()).performClick()
         compose.waitForIdle()
         compose.onNode(hasText("إدارة الإضافات وإضافة جديدة") and hasClickAction()).performClick()
         assertEquals("addons", last)

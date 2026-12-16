@@ -22,6 +22,12 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
 
     fun setAutoFailover(enabled: Boolean) = store.setAutoFailover(enabled)
 
+    /** The permission choice: on means every tool and skill runs without a question in the chat. */
+    fun setAllowAllTools(enabled: Boolean) = store.setAllowAllTools(enabled)
+
+    /** Which provider answers the web search tool, and its key. Empty key means keyless. */
+    fun setSearchProvider(provider: String, key: String) = store.setSearchProvider(provider, key)
+
     fun setThemeMode(mode: String) = store.setThemeMode(mode)
 
     fun setSystemPrompt(prompt: String) = store.setSystemPrompt(prompt)

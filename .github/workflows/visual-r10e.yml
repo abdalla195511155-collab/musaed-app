@@ -1,0 +1,182 @@
+name: visual-r10e
+'on':
+  push:
+    branches:
+    - abdalla195511155-collab-patch-1
+  workflow_dispatch: null
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - &id001
+      name: Apply the two patches and prove the staged subtrees
+      run: 'set -euo pipefail
+
+        git apply "$(ls .github/patches/*.patch | head -1)"
+
+        git apply "$(ls *.patch | head -1)"
+
+        git add -A app .github/scripts
+
+        app=$(git write-tree --prefix=app/)
+
+        scripts=$(git write-tree --prefix=.github/scripts/)
+
+        echo "APP=$app"
+
+        echo "SCRIPTS=$scripts"
+
+        test "$app" = "ec1994cc8457a4a30a7fdb9e5dd83309572b0047"
+
+        test "$scripts" = "bba0488e777ed4aa3a5c0cc19aac01d09023ff8c"
+
+        echo "TREE GATE OK"'
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools platforms;android-35 build-tools;35.0.0
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: false
+    - name: Test the retry rule
+      run: bash .github/scripts/gradle-retry-selftest.sh
+    - name: Fixtures are byte-stable
+      run: 'python3 -m pip install --quiet openpyxl reportlab
+
+        python3 .github/scripts/check-fixtures-stable.py .
+
+        '
+    - name: Unit tests
+      run: bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest --no-daemon --stacktrace
+    - name: Compile the instrumented tests
+      if: always()
+      run: bash .github/scripts/gradle-retry.sh ./gradlew compileDebugAndroidTestKotlin --no-daemon --stacktrace
+    - name: Build debug APK
+      if: always()
+      run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug --no-daemon --stacktrace
+    - name: Job summary
+      if: always()
+      run: "python3 .github/scripts/test-summary.py \"Unit tests (JVM)\" \\\n  \"app/build/test-results/testDebugUnitTest/TEST-*.xml\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n"
+    - name: Upload debug APK
+      if: always()
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: musaed-debug-apk-${{ github.sha }}
+        path: app/build/outputs/apk/debug/*.apk
+        if-no-files-found: ignore
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    name: UI tests focused FinanceChatFlowTest
+    env:
+      SHARD_INDEX: 0
+      NUM_SHARDS: '1'
+      TEST_CLASS: dev.musaed.app.FinanceChatFlowTest
+      TEST_TIMEOUT_MSEC: '300000'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - *id001
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: false
+    - name: Free disk space
+      run: 'df -h / | tail -1
+
+        sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+        sudo rm -rf /usr/local/lib/android/sdk/ndk
+
+        sudo rm -rf /usr/local/lib/android/sdk/system-images
+
+        sudo rm -rf /usr/local/lib/android/sdk/emulator
+
+        df -h / | tail -1
+
+        '
+    - name: Enable KVM
+      run: "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' \\\n  | sudo tee /etc/udev/rules.d/99-kvm4all.rules\nsudo udevadm control --reload-rules\nsudo udevadm trigger --name-match=kvm\n"
+    - name: AVD cache
+      uses: actions/cache@v4
+      id: avd-cache
+      with:
+        path: '~/.android/avd/*
+
+          ~/.android/adb*
+
+          ~/.android/debug.keystore
+
+          '
+        key: avd-api30-pixel5-x86_64-v2
+    - name: Create AVD and generate snapshot for caching
+      if: steps.avd-cache.outputs.cache-hit != 'true'
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: false
+        script: echo "AVD created for the cache"
+    - name: Warm the Gradle cache
+      run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+    - name: UI tests (shard ${{ matrix.shard }})
+      timeout-minutes: 25
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: true
+        script: bash .github/scripts/run-instrumented.sh
+    - name: Pull the app's pictures and the workbook it wrote
+      if: always()
+      run: "set -uo pipefail\nmkdir -p screenshots exports\nbase=/data/data/dev.musaed.app/files\nadb exec-out run-as dev.musaed.app tar -cf - -C \"$base\" screenshots exports 2>/dev/null \\\n  | tar -xf - -C . || true\necho \"--- pulled ---\"\nls -l screenshots exports 2>/dev/null || true\necho \"--- the test's own steps ---\"\ncat exports/live-steps.log 2>/dev/null || echo \"no step log was written\"\nshopt -s nullglob\nfor f in exports/*; do\n  [ -f \"$f\" ] || continue\n  echo \"PULLED $(basename \"$f\") $(stat -c%s \"$f\") bytes\"\n  base64 -w0 \"$f\" | sed \"s|^|BASE64 $(basename \"$f\") |\"\n  echo\ndone\n"
+    - name: Say which test failed and where
+      if: always()
+      run: "shopt -s nullglob\nfor f in app/build/outputs/androidTest-results/connected/**/TEST-*.xml; do\n  python3 - \"$f\" <<'PYEOF'\nimport sys, xml.etree.ElementTree as ET\npath = sys.argv[1]\ntry:\n    root = ET.parse(path).getroot()\nexcept Exception as e:\n    print(f\"unreadable report {path}: {e}\")\n    sys.exit(0)\nfor case in root.iter(\"testcase\"):\n    for bad in list(case.findall(\"failure\")) + list(case.findall(\"error\")):\n        print(f\"FAILED {case.get('classname')}.{case.get('name')}\")\n        body = (bad.text or \"\").strip().splitlines()\n        for line in body[:40]:\n            print(\"    \" + line)\nPYEOF\ndone\n"
+    - name: Check the workbook against figures computed outside the app
+      if: always()
+      env:
+        LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+      run: "set -uo pipefail\nshopt -s nullglob\nbooks=(exports/*.xlsx)\nif [ ${#books[@]} -eq 0 ]; then\n  # A live run was asked for a workbook and wrote none: that has proved nothing, and a\n  # green step here is the skip that reads like a pass - the next person sees the tick\n  # and believes a file exists. An ordinary run never asked for one, so it says so and\n  # moves on rather than going red for a file it was never going to produce.\n  if [ \"${LIVE_TEST:-false}\" = \"true\" ]; then\n    echo \"this live run was asked for a workbook and wrote none, so there is nothing to check\" >> \"$GITHUB_STEP_SUMMARY\"\n    echo \"::error::no workbook was written in this live run\"\n    exit 1\n  fi\n  echo \"not a live run: no workbook was asked for, so there is nothing to check\" >> \"$GITHUB_STEP_SUMMARY\"\n  echo \"no workbook was asked for in this run\"\n  exit 0\nfi\npython3 -m pip install --quiet openpyxl\nfailed=0\nfor b in \"${books[@]}\"; do\n  echo \"== $b\"\n  ls -l \"$b\"\n  if\
+        \ ! python3 .github/scripts/check-workbook.py \"$b\" | tee -a \"$GITHUB_STEP_SUMMARY\"; then\n    echo \"WORKBOOK CHECK FAILED for $b\"\n    failed=1\n  fi\ndone\nexit \"$failed\"\n"
+    - name: No document outside the fixture generator
+      if: always()
+      run: python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Shard summary
+      if: always()
+      run: "python3 .github/scripts/test-summary.py \"Instrumented UI tests, shard ${{ matrix.shard }} of 3\" \\\n  \"app/build/outputs/androidTest-results/connected/**/TEST-*.xml\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n"

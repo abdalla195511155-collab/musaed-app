@@ -159,7 +159,7 @@ class SkillChoiceByDescriptionTest {
             )
         )
         settings.setActiveKey("k1")
-        settings.setConfirmToolCalls(false)
+        settings.setAllowAllTools(true)
         bodies.clear()
     }
 

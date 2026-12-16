@@ -1,0 +1,219 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt b/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt
+index 046ddc2..284879d 100644
+--- a/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/extensions/ExtensionImportScreen.kt
+@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.LazyListScope
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardActions
+@@ -58,6 +59,7 @@ import dev.musaed.app.data.extensions.ExtensionStore
+ import dev.musaed.app.data.extensions.FileChange
+ import dev.musaed.app.data.extensions.InstallDiff
+ import dev.musaed.app.data.extensions.InstallPlan
++import dev.musaed.app.data.extensions.PluginChoice
+ import dev.musaed.app.data.extensions.InstallRecord
+ import dev.musaed.app.data.extensions.PlannedFile
+ import dev.musaed.app.data.extensions.TrustPolicy
+@@ -395,59 +397,18 @@ fun ReviewContent(
+                     Text("تمام")
+                 }
+             }
++            // The refusal above ends with "اختار بلجن من القائمة تحت", so the list has to be under
++            // it. It was not: the early return skipped the pluginChoices section further down, so
++            // a repository root that holds many plugins - the exact case this branch exists for -
++            // promised a list and rendered none. The choices now come before the return.
++            if (plan.pluginChoices.isNotEmpty()) {
++                pluginChoiceItems(plan.pluginChoices, onPickPlugin)
++            }
+             return@LazyColumn
+         }
+
+         if (plan.pluginChoices.isNotEmpty()) {
+-            item { SectionTitle("البلجنات اللي في الريبو") }
+-            items(plan.pluginChoices, key = { "plugin-" + it.root }) { choice ->
+-                Surface(
+-                    color = MaterialTheme.colorScheme.surface,
+-                    shape = RoundedCornerShape(12.dp),
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .clickable(enabled = choice.installable) { onPickPlugin(choice.root) }
+-                ) {
+-                    Row(
+-                        modifier = Modifier.padding(12.dp),
+-                        verticalAlignment = Alignment.CenterVertically
+-                    ) {
+-                        Column(Modifier.weight(1f)) {
+-                            Text(choice.shownName, style = MaterialTheme.typography.bodyLarge)
+-                            if (choice.description.isNotBlank()) {
+-                                Text(
+-                                    choice.description,
+-                                    style = MaterialTheme.typography.labelSmall,
+-                                    maxLines = 2
+-                                )
+-                            }
+-                            // A catalog entry can point at another repository. Saying so here is
+-                            // the difference between a plugin that can be imported and a name
+-                            // that leads nowhere when tapped.
+-                            if (choice.elsewhere.isNotBlank()) {
+-                                Text(
+-                                    "ملفاته في ريبو تاني: ${choice.elsewhere}",
+-                                    style = MaterialTheme.typography.labelSmall,
+-                                    color = MaterialTheme.colorScheme.error
+-                                )
+-                            }
+-                            Text(
+-                                "${choice.skills} مهارة · ${choice.files} ملف" +
+-                                    if (choice.hasScripts) " · فيه سكربتات" else "",
+-                                style = MaterialTheme.typography.labelSmall,
+-                                color = if (choice.hasScripts) MaterialTheme.colorScheme.error
+-                                else MaterialTheme.colorScheme.onSurfaceVariant
+-                            )
+-                        }
+-                        Text(
+-                            if (choice.installable) "افحص" else "مش مدعوم",
+-                            style = MaterialTheme.typography.labelMedium,
+-                            color = if (choice.installable) MaterialTheme.colorScheme.primary
+-                            else MaterialTheme.colorScheme.onSurfaceVariant
+-                        )
+-                    }
+-                }
+-            }
++            pluginChoiceItems(plan.pluginChoices, onPickPlugin)
+         }
+
+         if (plan.candidates.isNotEmpty()) {
+@@ -775,3 +736,64 @@ fun bytesText(bytes: Long): String = when {
+     bytes >= 1024 -> String.format(Locale.US, "%.1f ك.ب", bytes / 1024.0)
+     else -> "$bytes بايت"
+ }
++
++/**
++ * The plugins a repository root holds, as a list the reader can pick from. It lives in one function
++ * because the refusal branch renders it too: a refusal that names the plugins and then shows none
++ * is the bug this exists to prevent.
++ */
++private fun LazyListScope.pluginChoiceItems(
++    choices: List<PluginChoice>,
++    onPickPlugin: (String) -> Unit
++) {
++        item { SectionTitle("البلجنات اللي في الريبو") }
++        items(choices, key = { "plugin-" + it.root }) { choice ->
++            Surface(
++                color = MaterialTheme.colorScheme.surface,
++                shape = RoundedCornerShape(12.dp),
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .clickable(enabled = choice.installable) { onPickPlugin(choice.root) }
++            ) {
++                Row(
++                    modifier = Modifier.padding(12.dp),
++                    verticalAlignment = Alignment.CenterVertically
++                ) {
++                    Column(Modifier.weight(1f)) {
++                        Text(choice.shownName, style = MaterialTheme.typography.bodyLarge)
++                        if (choice.description.isNotBlank()) {
++                            Text(
++                                choice.description,
++                                style = MaterialTheme.typography.labelSmall,
++                                maxLines = 2
++                            )
++                        }
++                        // A catalog entry can point at another repository. Saying so here is
++                        // the difference between a plugin that can be imported and a name
++                        // that leads nowhere when tapped.
++                        if (choice.elsewhere.isNotBlank()) {
++                            Text(
++                                "ملفاته في ريبو تاني: ${choice.elsewhere}",
++                                style = MaterialTheme.typography.labelSmall,
++                                color = MaterialTheme.colorScheme.error
++                            )
++                        }
++                        Text(
++                            "${choice.skills} مهارة · ${choice.files} ملف" +
++                                if (choice.hasScripts) " · فيه سكربتات" else "",
++                            style = MaterialTheme.typography.labelSmall,
++                            color = if (choice.hasScripts) MaterialTheme.colorScheme.error
++                            else MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                    }
++                    Text(
++                        if (choice.installable) "افحص" else "مش مدعوم",
++                        style = MaterialTheme.typography.labelMedium,
++                        color = if (choice.installable) MaterialTheme.colorScheme.primary
++                        else MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
++            }
++        }
++
++}
+
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index 1c0b3e8..33b28e9 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -74,6 +74,8 @@ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalFocusManager
++import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.vector.ImageVector
+@@ -173,6 +175,8 @@ fun ChatHomeScreen(
+     var showProjects by remember { mutableStateOf(false) }
+     var showSkills by remember { mutableStateOf(false) }
+     var showAddMenu by remember { mutableStateOf(false) }
++    val focusManager = LocalFocusManager.current
++    val keyboardController = LocalSoftwareKeyboardController.current
+     var showAddOns by remember { mutableStateOf(false) }
+     var openAddOnId by remember { mutableStateOf<String?>(null) }
+
+@@ -308,7 +312,14 @@ fun ChatHomeScreen(
+                 onSkills = { showSkills = true },
+                 onModels = { showModels = true },
+                 onProjects = { showProjects = true },
+-                onAddMenu = { showAddMenu = true },
++                // A menu under an open keyboard is a menu nobody can read: the composer keeps
++                // focus when the add button is tapped, so the keyboard stayed up and covered the
++                // bottom of the sheet. Screen 2 of the design walk was photographed through it.
++                onAddMenu = {
++                    focusManager.clearFocus()
++                    keyboardController?.hide()
++                    showAddMenu = true
++                },
+                 hint = ComposerHint.line(
+                     skills = if (composerSkillInPlay) 1 else 0,
+                     files = pending.size
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt b/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt
+index df68f03..7da5f45 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt
+@@ -68,7 +68,11 @@ class ReconcileReceiptTest {
+             )
+         )
+         val artifacts = ArtifactStore(context)
+-        val before = artifacts.artifacts.value.size
++        // ArtifactStore keeps the list newest-first, so a position cannot say which artifact this
++        // call wrote: after an insert, drop(before) hands back the tail, which is the oldest record
++        // already in the store - an artifact an earlier test left with another conversation id.
++        // The ids are what tell the new record from the old ones.
++        val beforeIds = artifacts.artifacts.value.map { it.id }.toSet()
+
+         val result = ReconcileTool.run(
+             files = files,
+@@ -82,7 +86,7 @@ class ReconcileReceiptTest {
+             "the call has to return the artifact id the chat persists",
+             !result.artifactId.isNullOrBlank()
+         )
+-        val added = artifacts.artifacts.value.drop(before)
++        val added = artifacts.artifacts.value.filterNot { it.id in beforeIds }
+         assertEquals("exactly one workbook has to be written", 1, added.size)
+         val artifact = added.single()
+         assertTrue("the name has to be an xlsx: ${artifact.name}", artifact.name.endsWith(".xlsx"))

@@ -1,5 +1,8 @@
 package dev.musaed.app.ui.composer
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,7 +104,7 @@ internal fun ComposerAddMenuContent(
         )
         Spacer(Modifier.height(10.dp))
         AddMenuRow(
-            label = "إرفاق أو إضافة ملفات",
+            label = "إرفاق ملف أو صورة",
             description = "ملفات من الموبايل تتقرا مع رسالتك.",
             icon = Icons.Outlined.AttachFile,
             enabled = true,
@@ -115,10 +118,11 @@ internal fun ComposerAddMenuContent(
             onClick = {}
         )
         AddMenuRow(
-            label = "الإضافات",
-            description = "الإضافات المتثبتة ومهاراتها، وتختار مهارة للمحادثة.",
+            label = "المهارات والإضافات",
+            description = "اختار مهارة جاهزة وابدأ بيها.",
             icon = Icons.Outlined.Extension,
             enabled = true,
+            accent = true,
             trailing = if (addOnsOpen) "︿" else "﹀",
             onClick = {
                 addOnsOpen = !addOnsOpen
@@ -318,12 +322,15 @@ private fun PluginSkills(
         )
     }
 
+    // Tapping a skill marks it; the skill is used when the person confirms. A tap that
+    // immediately changed the conversation is how a wrong skill got used by accident.
+    var picked by remember(component.id, selectedSkillId) { mutableStateOf(selectedSkillId) }
     component.skills.forEach { skill ->
-        val selected = skill.id == selectedSkillId
+        val selected = skill.id == picked
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onPick(skill) }
+                .clickable { picked = skill.id }
                 .padding(vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -364,6 +371,23 @@ private fun PluginSkills(
         }
     }
 
+    val chosen = component.skills.firstOrNull { it.id == picked }
+    Button(
+        onClick = { chosen?.let(onPick) },
+        enabled = chosen != null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Text("استخدم المهارة")
+    }
+    Text(
+        "تقدر تغيّرها في أي وقت من زر الإضافة.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp)
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -386,6 +410,8 @@ private fun AddMenuRow(
     icon: ImageVector,
     enabled: Boolean,
     trailing: String? = null,
+    /** The row that leads somewhere the person came for is tinted, as in the approved design. */
+    accent: Boolean = false,
     onClick: () -> Unit
 ) {
     val dim = if (enabled) 1f else 0.55f
@@ -393,7 +419,13 @@ private fun AddMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 12.dp),
+            .then(
+                if (accent) Modifier.background(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    RoundedCornerShape(12.dp)
+                ) else Modifier
+            )
+            .padding(horizontal = if (accent) 8.dp else 0.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(

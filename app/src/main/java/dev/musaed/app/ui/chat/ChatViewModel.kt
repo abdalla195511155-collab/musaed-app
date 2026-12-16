@@ -12,6 +12,7 @@ import dev.musaed.app.data.AttachmentKind
 import dev.musaed.app.data.AttachmentReader
 import dev.musaed.app.data.scale.Limits
 import dev.musaed.app.data.FileIngestor
+import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.ChatRepository
 import dev.musaed.app.data.ChatStatus
 import dev.musaed.app.data.Conversation
@@ -52,6 +53,11 @@ class ChatViewModel(
 ) : ViewModel() {
 
     val messages = chat.messages
+    /** Files the assistant has written, so a turn can show the ones it actually produced. */
+    val artifacts: StateFlow<List<dev.musaed.app.data.Artifact>> = artifactStore.artifacts
+
+    /** The file behind an artifact, when it is still on disk. */
+    fun fileFor(artifact: dev.musaed.app.data.Artifact): java.io.File? = artifactStore.fileFor(artifact)
     val status: StateFlow<ChatStatus> = chat.status
     val conversations: StateFlow<List<Conversation>> = chat.conversations
     val currentId: StateFlow<String> = chat.currentId
@@ -131,6 +137,51 @@ class ChatViewModel(
 
     fun setProject(projectId: String?) = chat.setProject(projectId)
 
+    /**
+     * Attaches files the app already holds, by record instead of by picker URI.
+     *
+     * This is the Files screen's set arriving in the chat: the bytes are already in the content
+     * store, so nothing is copied again and the tools that look a file up by name find the same
+     * record they always did. A file that cannot be read still arrives as an unreadable chip, so
+     * the message says which one it was rather than sending a set one file short.
+     */
+    fun attachRecords(records: List<FileRecord>) {
+        if (records.isEmpty()) return
+        viewModelScope.launch {
+            _readingFiles.value = true
+            val read = withContext(Dispatchers.IO) {
+                records.map { record ->
+                    runCatching { AttachmentReader.from(record) }.getOrElse { error ->
+                        Attachment(
+                            name = record.originalName.ifBlank { "file" },
+                            mime = record.mime,
+                            sizeBytes = record.sizeBytes,
+                            kind = AttachmentKind.UNREADABLE,
+                            note = error.message ?: "could not open this file"
+                        )
+                    }
+                }
+            }
+            _pending.value = _pending.value + read
+            _readingFiles.value = false
+        }
+    }
+
+    /**
+     * Set when a screen elsewhere sent files here to be used with a skill. The chat opens its
+     * skill sheet on it and clears it, so the sheet is shown once and not on every recomposition.
+     */
+    private val _skillPickerRequested = MutableStateFlow(false)
+    val skillPickerRequested: StateFlow<Boolean> = _skillPickerRequested.asStateFlow()
+
+    fun requestSkillPicker() {
+        _skillPickerRequested.value = true
+    }
+
+    fun skillPickerShown() {
+        _skillPickerRequested.value = false
+    }
+
     fun removePending(id: String) {
         _pending.value = _pending.value.filterNot { it.id == id }
     }
@@ -151,6 +202,14 @@ class ChatViewModel(
     }
 
     fun stop() = chat.stop()
+
+    /** How hard the model thinks: "", "low", "medium" or "high". */
+    fun setReasoningEffort(effort: String) = chat.setReasoningEffort(effort)
+
+    /** Runs the last question again, replacing the answer it got. */
+    fun regenerate() {
+        viewModelScope.launch { chat.regenerate() }
+    }
 
     fun verifyWithAnotherKey(messageId: String) {
         viewModelScope.launch { chat.verifyWithAnotherKey(messageId) }

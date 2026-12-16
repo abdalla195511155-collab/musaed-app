@@ -27,6 +27,15 @@ sealed interface ArtifactPreview {
         data class Sheet(val name: String, val rows: List<List<String>>, val rowCount: Int)
     }
 
+    /**
+     * A page, drawn as a page.
+     *
+     * An HTML artifact is a document with behaviour: a table that sorts, a chart, a form. Showing
+     * it as code is showing the recipe instead of the dish, which is why it is its own case: the
+     * viewer draws it in a WebView with no network and no file access.
+     */
+    data class Html(val html: String) : ArtifactPreview
+
     /** A format the app cannot show, with the reason in the user's words. */
     data class Binary(val note: String) : ArtifactPreview
 }
@@ -41,8 +50,20 @@ object ArtifactPreviews {
     const val MAX_SHEETS = 3
     const val MAX_ROWS = 12
 
+    private fun isPage(name: String, mime: String): Boolean {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension == "html" || extension == "htm") return true
+        return mime.equals("text/html", ignoreCase = true)
+    }
+
     fun of(name: String, mime: String, bytes: ByteArray): ArtifactPreview {
         if (bytes.isEmpty()) return ArtifactPreview.Binary("الملف فاضي، مفيش حاجة تتعرض.")
+        // A page is drawn, not listed. Checked before the declared type, because a page written by
+        // the model often arrives as text/plain or with no type at all.
+        if (isPage(name, mime)) {
+            val html = runCatching { bytes.toString(Charsets.UTF_8) }.getOrDefault("")
+            if (html.isNotBlank()) return ArtifactPreview.Html(html)
+        }
 
         val type = DocumentType.fromDeclared(mime.ifBlank { null }, name)
         return when (type) {

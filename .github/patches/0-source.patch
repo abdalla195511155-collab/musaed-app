@@ -1,0 +1,958 @@
+diff --git a/app/src/androidTest/assets/skill-scripts/package_data_skill.py b/app/src/androidTest/assets/skill-scripts/package_data_skill.py
+new file mode 100644
+index 0000000..c71f583
+--- /dev/null
++++ b/app/src/androidTest/assets/skill-scripts/package_data_skill.py
+@@ -0,0 +1,126 @@
++#!/usr/bin/env python3
++"""
++Package a generated data analysis skill into a distributable .skill file (zip format).
++
++Usage:
++    python package_data_skill.py <path/to/skill-folder> [output-directory]
++
++Example:
++    python package_data_skill.py /home/claude/acme-data-analyst
++    python package_data_skill.py /home/claude/acme-data-analyst /tmp/outputs
++"""
++
++import sys
++import zipfile
++from pathlib import Path
++
++
++def validate_skill(skill_path: Path) -> tuple[bool, str]:
++    """Basic validation of skill structure."""
++
++    # Check SKILL.md exists
++    skill_md = skill_path / "SKILL.md"
++    if not skill_md.exists():
++        return False, "Missing SKILL.md"
++
++    # Check SKILL.md has frontmatter
++    content = skill_md.read_text()
++    if not content.startswith("---"):
++        return False, "SKILL.md missing YAML frontmatter"
++
++    # Check for required frontmatter fields
++    if "name:" not in content[:500]:
++        return False, "SKILL.md missing 'name' in frontmatter"
++    if "description:" not in content[:1000]:
++        return False, "SKILL.md missing 'description' in frontmatter"
++
++    # Check for placeholder text that wasn't filled in
++    if "[PLACEHOLDER]" in content or "[COMPANY]" in content:
++        return False, "SKILL.md contains unfilled placeholder text"
++
++    return True, "Validation passed"
++
++
++def package_skill(skill_path: str, output_dir: str = None) -> Path | None:
++    """
++    Package a skill folder into a .skill file.
++
++    Args:
++        skill_path: Path to the skill folder
++        output_dir: Optional output directory
++
++    Returns:
++        Path to the created .skill file, or None if error
++    """
++    skill_path = Path(skill_path).resolve()
++
++    # Validate folder exists
++    if not skill_path.exists():
++        print(f"Error: Skill folder not found: {skill_path}")
++        return None
++
++    if not skill_path.is_dir():
++        print(f"Error: Path is not a directory: {skill_path}")
++        return None
++
++    # Run validation
++    print("Validating skill...")
++    valid, message = validate_skill(skill_path)
++    if not valid:
++        print(f"Validation failed: {message}")
++        return None
++    print(f"{message}\n")
++
++    # Determine output location
++    skill_name = skill_path.name
++    if output_dir:
++        output_path = Path(output_dir).resolve()
++    else:
++        output_path = Path.cwd()
++
++    output_path.mkdir(parents=True, exist_ok=True)
++    skill_filename = output_path / f"{skill_name}.zip"
++
++    # Create the zip file
++    try:
++        with zipfile.ZipFile(skill_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
++            for file_path in skill_path.rglob('*'):
++                if file_path.is_file():
++                    # Skip hidden files and common junk
++                    if any(part.startswith('.') for part in file_path.parts):
++                        continue
++                    if file_path.name in ['__pycache__', '.DS_Store', 'Thumbs.db']:
++                        continue
++
++                    # Calculate relative path within the zip
++                    arcname = file_path.relative_to(skill_path.parent)
++                    zipf.write(file_path, arcname)
++                    print(f"  Added: {arcname}")
++
++        print(f"\nSuccessfully packaged skill to: {skill_filename}")
++        return skill_filename
++
++    except Exception as e:
++        print(f"Error creating zip file: {e}")
++        return None
++
++
++def main():
++    if len(sys.argv) < 2:
++        print(__doc__)
++        sys.exit(1)
++
++    skill_path = sys.argv[1]
++    output_dir = sys.argv[2] if len(sys.argv) > 2 else None
++
++    print(f"Packaging skill: {skill_path}")
++    if output_dir:
++        print(f"   Output directory: {output_dir}")
++    print()
++
++    result = package_skill(skill_path, output_dir)
++    sys.exit(0 if result else 1)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt b/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt
+new file mode 100644
+index 0000000..223470b
+--- /dev/null
++++ b/app/src/androidTest/java/dev/musaed/app/SkillScriptTest.kt
+@@ -0,0 +1,118 @@
++package dev.musaed.app
++
++import android.content.Context
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import dev.musaed.app.data.ArtifactStore
++import dev.musaed.app.data.FileRecord
++import dev.musaed.app.data.FileRecordStore
++import dev.musaed.app.data.python.PythonRuntime
++import dev.musaed.app.data.python.PythonTool
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.buildJsonObject
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import java.io.File
++
++/**
++ * A real Claude skill script, run on the phone.
++ *
++ * The script is `skills/data-context-extractor/scripts/package_data_skill.py` from
++ * github.com/anthropics/knowledge-work-plugins, copied byte for byte into the test APK's assets
++ * and not edited. It is the only script in the finance and data bundles.
++ *
++ * The test does what the model does: the script arrives as a file in the run, it is executed
++ * unmodified through `run_python` on the shipped CPython, and the zip it writes lands in the
++ * app's own file store. Nothing here is a fake interpreter, so a green run is the claim
++ * "a Claude skill's Python runs inside Musaed", not a claim about the reader.
++ */
++@RunWith(AndroidJUnit4::class)
++class SkillScriptTest {
++
++    private lateinit var app: Context
++    private lateinit var dir: File
++    private lateinit var records: FileRecordStore
++    private lateinit var artifacts: ArtifactStore
++
++    @Before
++    fun setUp() {
++        app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
++        dir = File(app.cacheDir, "skill-script-test").apply {
++            deleteRecursively()
++            mkdirs()
++        }
++        records = FileRecordStore(File(dir, "files.json"))
++        artifacts = ArtifactStore(app)
++
++        val stored = File(dir, "package_data_skill.py")
++        InstrumentationRegistry.getInstrumentation().context.assets
++            .open("skill-scripts/package_data_skill.py")
++            .use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
++        records.add(
++            FileRecord(
++                displayName = "package_data_skill",
++                originalName = "package_data_skill.py",
++                mime = "text/x-python",
++                sizeBytes = stored.length(),
++                sha256 = "test",
++                storagePath = stored.absolutePath
++            )
++        )
++    }
++
++    private fun run(code: String, timeoutMs: Long = 120_000): dev.musaed.app.data.McpToolResult =
++        PythonTool.run(
++            files = records,
++            artifacts = artifacts,
++            conversationId = "skill-script",
++            argumentsJson = buildJsonObject {
++                put("code", JsonPrimitive(code))
++                put("timeout_ms", JsonPrimitive(timeoutMs))
++            }.toString(),
++            runner = PythonRuntime(app),
++            root = File(dir, "python")
++        )
++
++    @Test
++    fun the_data_bundles_python_runs_unmodified_and_writes_a_file() {
++        val result = run(
++            """
++            import musaed, pathlib, tempfile
++            # The skill's own script, as read_skill_file would hand it over.
++            source = musaed.read("package_data_skill.py")
++            module = {"__name__": "musaed_skill"}
++            exec(compile(source, "package_data_skill.py", "exec"), module)
++            print("loaded", "package_skill" in module, "validate_skill" in module)
++
++            skill = pathlib.Path(tempfile.mkdtemp()) / "demo-skill"
++            (skill / "references").mkdir(parents=True)
++            (skill / "SKILL.md").write_text(
++                "---\nname: demo-skill\ndescription: A demo skill used by the device test.\n---\n\nDo the thing.\n",
++                encoding="utf-8",
++            )
++            (skill / "references" / "notes.md").write_text("notes\n", encoding="utf-8")
++
++            packed = module["package_skill"](str(skill), musaed.outputs_dir)
++            print("PACKED", bool(packed))
++            """.trimIndent()
++        )
++
++        assertFalse("the run failed: ${result.text}", result.isError)
++        assertTrue(
++            "the script's own functions are defined: ${result.text}",
++            result.text.contains("loaded True True")
++        )
++        assertTrue(
++            "the script's own validation accepted the skill and it zipped it: ${result.text}",
++            result.text.contains("Successfully packaged skill to:")
++        )
++        assertTrue("and the call returned a path: ${result.text}", result.text.contains("PACKED True"))
++
++        val artifact = artifacts.artifacts.value.firstOrNull { it.name == "demo-skill.zip" }
++        assertTrue("the zip is a file the user can open: ${result.text}", artifact != null)
++        assertTrue("and it has the skill in it", artifact!!.sizeBytes > 100)
++    }
++}
+diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt b/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+index d4e08ea..cbbf85f 100644
+--- a/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
++++ b/app/src/main/java/dev/musaed/app/data/extensions/ClaudePlugin.kt
+@@ -167,7 +167,7 @@ data class PluginChoice(
+         get() = if (elsewhereUrl.isBlank()) "" else
+             listOf(elsewhereUrl, elsewherePath, elsewhereSha).filter { it.isNotBlank() }.joinToString(" ")
+
+-    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0 && !hasScripts
++    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0
+     val shownName: String get() = displayName.ifBlank { name }
+ }
+
+@@ -201,6 +201,17 @@ object ClaudePluginReader {
+     const val MCP_DESCRIPTOR = ".mcp.json"
+     const val CONNECTORS_DOC = "CONNECTORS.md"
+
++    /**
++     * How much of a plugin's tree one install may carry.
++     *
++     * These were 60 files and 256 KB, and a real Claude skill is bigger than that: the pdf skill
++     * ships eight scripts, docx and xlsx ship templates, and `small-business` in Anthropic's own
++     * marketplace is 214 files across 44 skills. The cap is here so one import cannot fill the
++     * phone, not so a real skill arrives half of itself.
++     */
++    const val MAX_FILES = 400
++    const val MAX_FILE_BYTES = 512L * 1024
++
+     /** The manifest keys that can name where a component lives. */
+     val COMPONENT_KEYS = listOf("skills", "commands", "agents", "hooks", "mcpServers")
+
+@@ -332,8 +343,8 @@ object ClaudePluginReader {
+         root: String,
+         plugin: ClaudePlugin,
+         connectors: List<DeclaredConnector>,
+-        maxFiles: Int = 60,
+-        maxFileBytes: Long = 256L * 1024
++        maxFiles: Int = MAX_FILES,
++        maxFileBytes: Long = MAX_FILE_BYTES
+     ): PluginScan {
+         val prefix = if (root.isBlank()) "" else "$root/"
+         val scoped = files.filter { it.path.startsWith(prefix) && it.path != root }
+@@ -359,9 +370,9 @@ object ClaudePluginReader {
+             val folder = entry.path.substringBeforeLast('/')
+             val resources = considered.filter { file ->
+                 file.path != entry.path &&
+-                    file.path.startsWith("$folder/") &&
++                    file.path.startsWith(if (folder.isEmpty()) "" else "$folder/") &&
+                     folders.none { other -> other != folder && file.path.startsWith("$other/") } &&
+-                    !isCode(file.path) &&
++                    !ComponentClassifier.isIgnored(file.path) &&
+                     file.bytes <= maxFileBytes
+             }.map { it.path }
+             PluginSkill(
+@@ -382,11 +393,27 @@ object ClaudePluginReader {
+             .firstOrNull { it.endsWith(".json", ignoreCase = true) }
+         val mcpPath = declaredMcp ?: scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
+
++        // Files that belong to the plugin rather than to one skill. Anthropic's small-business
++        // bundle keeps `shared/` at the plugin root and most of its 44 skills point into it; those
++        // files are installed once, at the path the skill's own instructions name.
++        val shared = scoped
++            .filter { file ->
++                folders.none { folder -> folder.isNotEmpty() && file.path.startsWith("$folder/") } &&
++                    file.path.substringAfterLast('/') !in setOf("README.md", CONNECTORS_DOC, "LICENSE") &&
++                    file.path != manifestPath &&
++                    file.path != mcpPath &&
++                    file.path.split('/').none { it.startsWith(".") } &&
++                    !ComponentClassifier.isIgnored(file.path) &&
++                    file.bytes <= maxFileBytes
++            }
++            .map { it.path }
++
+         val ordered = buildList {
+             skills.forEach { skill ->
+                 add(skill.entryPath)
+                 addAll(skill.resources)
+             }
++            addAll(shared)
+             addAll(documentation)
+             if (mcpPath != null) add(mcpPath)
+             if (manifestPath != null) add(manifestPath)
+diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt b/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+index 88b0182..8125497 100644
+--- a/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
++++ b/app/src/main/java/dev/musaed/app/data/extensions/ComponentClassifier.kt
+@@ -183,23 +183,19 @@ object ComponentClassifier {
+         }
+
+         if (skill != null) {
+-            if (code.isNotEmpty()) {
+-                return Detection(
+-                    kind = ComponentKind.SKILL,
+-                    runtime = ComponentRuntime.PROMPT,
+-                    root = root,
+-                    entryPath = skill.path,
+-                    reason = "فيه SKILL.md، بس الريبو كمان فيه ملفات شيفرة.",
+-                    refusal = codeInSkillRefusal(code.first()),
+-                    codeFiles = code
+-                )
+-            }
++            // A skill that ships scripts is a skill, not a refusal. The app carries CPython, so a
++            // skill's `scripts/*.py` can run; what cannot run is said per file at install time
++            // (see ExtensionInstaller.scriptsLine) rather than the whole skill being turned away.
+             return Detection(
+                 kind = ComponentKind.SKILL,
+                 runtime = ComponentRuntime.PROMPT,
+                 root = root,
+                 entryPath = skill.path,
+-                reason = "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}.",
++                reason = if (code.isEmpty()) {
++                    "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}."
++                } else {
++                    "فيه SKILL.md، ومعه ${code.size} ملف شيفرة بيتثبتوا معاه."
++                },
+                 codeFiles = code
+             )
+         }
+@@ -256,14 +252,6 @@ object ComponentClassifier {
+         return roots.take(20).map { classify(files, it) }
+     }
+
+-    private fun codeInSkillRefusal(file: String) = Refusal(
+-        title = "الريبو ده فيه شيفرة، ومش هشغّلها",
+-        reason = "لقيت ملف شيفرة زي $file. أندرويد مش بيشغّل كود من ريبو GitHub، والتطبيق " +
+-            "مش هينزّل الكود ده ولا هينفّذه، ومش هيثبّت نص المهارة وأنا عارف إنها محتاجة سكربت.",
+-        alternative = "أقرب طريق: المؤلف ينشر المهارة بمانيفست runtime=prompt من غير سكربتات، " +
+-            "أو الشيفرة تتحوّل لسيرفر MCP بعيد وتستورد عنوانه ككونكتور."
+-    )
+-
+     private fun codeRefusal(file: String) = Refusal(
+         title = "ده كود برنامج، مش مكوّن قابل للاستيراد",
+         reason = "الريبو فيه شيفرة ($file) ومفيش SKILL.md ولا مانيفست بيقول إنه مكوّن. " +
+diff --git a/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt b/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+index 51ac39e..8bb136e 100644
+--- a/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
++++ b/app/src/main/java/dev/musaed/app/data/extensions/ExtensionInstaller.kt
+@@ -127,7 +127,8 @@ class ExtensionInstaller(
+                         alternative = if (choices.any { it.installable }) {
+                             "اختار بلجن من القائمة تحت وهتلاقي كل ملفاته وأذوناته قبل التثبيت."
+                         } else {
+-                            "كل البلجنات في الريبو ده فيها سكربتات، ومش هتتثبت. أقرب طريق: سيرفر MCP بعيد."
++                            "مفيش بلجن في الريبو ده فيه SKILL.md، فمفيش مهارة تتستورد منه. " +
++                                "لو ده سيرفر MCP، استورد عنوانه من شاشة الكونكتورز."
+                         }
+                     )
+                 )
+@@ -348,19 +349,12 @@ class ExtensionInstaller(
+             connectors = connectors
+         )
+
++        // A plugin with scripts is installed, not refused. What its code can actually do on a
++        // phone is said in one line, per language, instead of the whole bundle being turned away:
++        // the pdf, docx, pptx and xlsx skills all ship Python, and Python is the one runtime this
++        // app has.
+         if (scan.codeFiles.isNotEmpty()) {
+-            return basePlan(source, commit, detection, files = emptyList()).copy(
+-                name = plugin.name,
+-                description = plugin.description,
+-                version = plugin.version,
+-                refusal = Refusal(
+-                    title = "البلجن ده فيه شيفرة، ومش هثبّته",
+-                    reason = "لقيت ملف شيفرة زي ${scan.codeFiles.first()}. أندرويد مش بيشغّل كود من " +
+-                        "ريبو GitHub، ومش هثبّت المهارات وأنا عارف إن جزء منها محتاج سكربت.",
+-                    alternative = "أقرب طريق: نسخة من البلجن من غير scripts، أو تشغيل الشيفرة على " +
+-                        "سيرفر MCP بعيد واستيراد عنوانه ككونكتور."
+-                )
+-            )
++            warnings += scriptsLine(scan.codeFiles)
+         }
+
+         if (scan.skills.isEmpty()) {
+@@ -379,8 +373,16 @@ class ExtensionInstaller(
+
+         val planned = mutableListOf<PlannedFile>()
+         var total = 0L
++        var binary = 0
+         for (file in scan.files) {
+-            val body = fetch(repoRef, file.path, commit, byPath)
++            // A real skill's folder also holds things that are not text: a template image, a
++            // font, a sample workbook. Those cannot be written as text, so they are counted and
++            // named rather than stopping the whole install on the first one.
++            val body = runCatching { fetch(repoRef, file.path, commit, byPath) }.getOrNull()
++            if (body == null) {
++                binary++
++                continue
++            }
+             val bytes = body.toByteArray(Charsets.UTF_8).size.toLong()
+             if (total + bytes > MAX_PLUGIN_BYTES) {
+                 warnings += "وقفنا عند ${MAX_PLUGIN_BYTES / (1024 * 1024)} م.ب: الباقي مش هيتثبت."
+@@ -402,6 +404,10 @@ class ExtensionInstaller(
+             )
+         }
+
++        if (binary > 0) {
++            warnings += "$binary ملف مش نصي (صورة أو قالب) ومش هيتثبت مع البلجن."
++        }
++
+         // The skill's own name and description come from its front matter, now that it is fetched.
+         val refined = ClaudePluginReader.refineSkills(
+             scan.skills,
+@@ -418,7 +424,8 @@ class ExtensionInstaller(
+                 "ومش بيتفعّل قبل ما تحط عنوانه."
+         }
+         if (scan.skippedForSize > 0) {
+-            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد 60 ملف للبلجن)."
++            warnings += "${scan.skippedForSize} ملف مش هيتثبت (الحد ${ClaudePluginReader.MAX_FILES} " +
++                "ملف و${ClaudePluginReader.MAX_FILE_BYTES / 1024} ك.ب للملف الواحد)."
+         }
+         if (scan.configuredConnectors.isNotEmpty()) {
+             warnings += "الموصّلات بتتسجل مع البلجن، وبتتفعّل من شاشة الكونكتورز زي أي كونكتور."
+@@ -566,12 +573,9 @@ class ExtensionInstaller(
+             .filter { path ->
+                 path != entry &&
+                     path.startsWith(prefix) &&
+-                    !ComponentClassifier.isIgnored(path) &&
+-                    (path.endsWith(".md", true) || path.endsWith(".txt", true) ||
+-                        path.endsWith(".json", true) || path.endsWith(".yaml", true) ||
+-                        path.endsWith(".yml", true))
++                    !ComponentClassifier.isIgnored(path)
+             }
+-            .filter { path -> path.count { it == '/' } <= (prefix.count { it == '/' } + 2) }
++            .sorted()
+             .take(MAX_FILES - 2)
+
+         val planned = mutableListOf(
+@@ -602,6 +606,8 @@ class ExtensionInstaller(
+         }
+
+         val name = meta["name"]?.takeIf { it.isNotBlank() } ?: source.repo
++        val scripts = resourcePaths.filter { ComponentClassifier.isCode(it) }
++        if (scripts.isNotEmpty()) warnings += scriptsLine(scripts)
+         return basePlan(source, commit, detection, planned).copy(
+             name = name,
+             description = meta["description"].orEmpty(),
+@@ -693,7 +699,7 @@ class ExtensionInstaller(
+         val entry = byPath[path]
+             ?: throw ExtensionException("المكوّن بيشير لملف مش موجود في الريبو: $path")
+         if (entry.bytes > MAX_FILE_BYTES) {
+-            throw ExtensionException("الملف $path أكبر من 256 ك.ب، ومش هينزل على الجهاز.")
++            throw ExtensionException("الملف $path أكبر من ${MAX_FILE_BYTES / 1024} ك.ب، ومش هينزل على الجهاز.")
+         }
+         val blob = try {
+             github.file(repoRef, path, commit)
+@@ -746,11 +752,37 @@ class ExtensionInstaller(
+         this[key]?.jsonPrimitive?.content
+     }.getOrNull()
+
++    /**
++     * What a bundle's code files mean on this phone, in one line.
++     *
++     * Python runs: the app carries CPython and `run_python` executes a skill's script on the
++     * device. Shell, Node and compiled code have no runtime here, so those files are installed
++     * and readable but never executed. Saying which is which at the review is the difference
++     * between a plugin that works and one that only looks like it does.
++     */
++    private fun scriptsLine(code: List<String>): String {
++        val python = code.filter { it.endsWith(".py", ignoreCase = true) }
++        val other = code.filterNot { it.endsWith(".py", ignoreCase = true) }
++        val parts = mutableListOf<String>()
++        if (python.isNotEmpty()) {
++            parts += "${python.size} سكربت بايثون بيتثبت وبيتشغّل بـ run_python"
++        }
++        if (other.isNotEmpty()) {
++            val kinds = other.map { it.substringAfterLast('.', "").lowercase() }
++                .filter { it.isNotBlank() }
++                .distinct()
++                .take(4)
++            parts += "${other.size} ملف شيفرة (${kinds.joinToString("/")}) بيتثبت بس مش بيتنفّذ: " +
++                "مفيش shell ولا Node على أندرويد"
++        }
++        return "شيفرة البلجن: " + parts.joinToString("، ") + "."
++    }
++
+     private companion object {
+-        const val MAX_FILE_BYTES = 256L * 1024
+-        const val MAX_TOTAL_BYTES = 5L * 1024 * 1024
+-        const val MAX_FILES = 40
+-        const val MAX_PLUGIN_BYTES = 5L * 1024 * 1024
++        const val MAX_FILE_BYTES = 512L * 1024
++        const val MAX_TOTAL_BYTES = 20L * 1024 * 1024
++        const val MAX_FILES = 400
++        const val MAX_PLUGIN_BYTES = 20L * 1024 * 1024
+     }
+ }
+
+diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+new file mode 100644
+index 0000000..f1f89fc
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudeCompatTest.kt
+@@ -0,0 +1,284 @@
++package dev.musaed.app.data.extensions
++
++import java.io.File
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * Claude's own skills and plugins, installed as they are.
++ *
++ * The fixtures are the real files, copied byte for byte from the public repositories and not
++ * edited: `skills/pdf` and `skills/academy-guide` from github.com/anthropics/skills (Apache 2.0,
++ * their LICENSE.txt is next to them) and the `finance` plugin from
++ * github.com/anthropics/knowledge-work-plugins. They are the reason the caps and the refusals
++ * changed: a real skill ships scripts, and a real description is often a YAML block scalar.
++ */
++class ClaudeCompatTest {
++
++    private fun dir(name: String): File {
++        val candidates = listOf(
++            File("src/test/resources/fixtures/claude/$name"),
++            File("app/src/test/resources/fixtures/claude/$name")
++        )
++        return candidates.firstOrNull { it.isDirectory }
++            ?: error("fixture folder not found: $name (looked in ${candidates.map { it.path }})")
++    }
++
++    /** The tree GitHub would return for a folder, taken from the fixture on disk. */
++    private fun treeOf(root: File, prefix: String = ""): List<TreeFile> =
++        root.walkTopDown()
++            .filter { it.isFile }
++            .map { file ->
++                val relative = file.relativeTo(root).path.replace(File.separatorChar, '/')
++                TreeFile(
++                    path = if (prefix.isEmpty()) relative else "$prefix/$relative",
++                    bytes = file.length(),
++                    sha = "fixture"
++                )
++            }
++            .sortedBy { it.path }
++            .toList()
++
++    @Test
++    fun `the real pdf skill's front matter reads its name and its whole description`() {
++        val meta = FrontMatter.parse(File(dir("pdf"), "SKILL.md").readText())
++        assertEquals("pdf", meta["name"])
++        val description = meta["description"].orEmpty()
++        assertTrue(
++            "the description is the skill's own sentence: $description",
++            description.startsWith("Use this skill whenever the user wants to do anything with PDF files")
++        )
++        assertTrue("and it is the whole paragraph, not its first line", description.length > 400)
++        assertTrue(meta["license"].orEmpty().startsWith("Complete terms"))
++    }
++
++    @Test
++    fun `a folded description comes out as one sentence, not a '>'`() {
++        val description = FrontMatter.parse(File(dir("academy-guide"), "SKILL.md").readText())
++            .get("description").orEmpty()
++        assertNotEquals(">", description)
++        assertTrue(description.startsWith("Stop and check this skill"))
++        assertTrue("folded lines are joined into a sentence: $description", description.length > 400)
++        assertFalse("a folded scalar has no line breaks: $description", description.contains("\n"))
++    }
++
++    @Test
++    fun `the real pdf skill is scanned with its scripts instead of being cut down to text`() {
++        val root = dir("pdf")
++        val files = treeOf(root, "skills/pdf")
++
++        val scan = ClaudePluginReader.scan(files, "skills/pdf", ClaudePlugin(name = "pdf"), emptyList())
++
++        assertEquals(1, scan.skills.size)
++        val skill = scan.skills.single()
++        assertEquals("skills/pdf", skill.folder)
++        assertEquals("all eight scripts are seen", 8, scan.codeFiles.size)
++        assertEquals("the whole folder fits the budget", 12, scan.files.size)
++        assertTrue(
++            "a script belongs to the skill it sits in",
++            skill.resources.any { it.endsWith("scripts/extract_form_field_info.py") }
++        )
++        assertTrue(
++            "so does its reference file",
++            skill.resources.any { it.endsWith("FORMS.md") }
++        )
++    }
++
++    @Test
++    fun `the real finance bundle scans as eight skills with their own descriptions`() {
++        val root = dir("finance")
++        val files = treeOf(root)
++        val plugin = ClaudePluginReader.parsePlugin(
++            File(root, ".claude-plugin/plugin.json").readText()
++        )!!
++        val connectors = ClaudePluginReader.parseMcpServers(File(root, ".mcp.json").readText())
++
++        val scan = ClaudePluginReader.scan(files, "", plugin, connectors)
++        assertEquals("finance", plugin.name)
++        assertEquals(8, scan.skills.size)
++        assertTrue("no code in this bundle", scan.codeFiles.isEmpty())
++
++        val refined = ClaudePluginReader.refineSkills(
++            scan.skills,
++            scan.files.associate { it.path to File(root, it.path).readText() }
++        )
++        val reconciliation = refined.first { it.name == "reconciliation" }
++        assertTrue(
++            "the skill's description is what the model chooses by: ${reconciliation.description}",
++            reconciliation.description.startsWith("Reconcile accounts")
++        )
++        assertTrue(
++            "the MCP servers the bundle declares are read",
++            connectors.any { it.name == "slack" && it.configured }
++        )
++    }
++
++    @Test
++    fun `a marketplace-sized bundle is no longer cut at sixty files`() {
++        // small-business in Anthropic's marketplace is 44 skills across 214 files.
++        val files = (1..250).map { TreeFile("skills/s$it/SKILL.md", 100, "sha") } +
++            (1..50).map { TreeFile("skills/s1/references/r$it.md", 100, "sha") }
++
++        val scan = ClaudePluginReader.scan(files, "", ClaudePlugin(name = "big"), emptyList())
++
++        assertEquals(250, scan.skills.size)
++        assertEquals(0, scan.skippedForSize)
++    }
++
++    @Test
++    fun `files that belong to the bundle, not to one skill, are installed too`() {
++        // Anthropic's small-business bundle keeps `shared/` at the plugin root and its skills
++        // point into it; before this, those files were never written and the skills broke.
++        val files = listOf(
++            TreeFile("skills/a/SKILL.md", 100, "s"),
++            TreeFile("shared/voice-profile.md", 100, "s"),
++            TreeFile(".gitignore", 10, "s")
++        )
++
++        val scan = ClaudePluginReader.scan(files, "", ClaudePlugin(name = "p"), emptyList())
++
++        assertTrue(scan.files.any { it.path == "shared/voice-profile.md" })
++        assertFalse("a dotfile is not content", scan.files.any { it.path == ".gitignore" })
++    }
++
++    /** A real bundle on disk, read the way the installer reads it. */
++    private fun bundle(name: String): Triple<File, ClaudePlugin, PluginScan> {
++        val root = dir(name)
++        val plugin = ClaudePluginReader.parsePlugin(
++            File(root, ".claude-plugin/plugin.json").readText()
++        )!!
++        val connectors = File(root, ".mcp.json").takeIf { it.isFile }
++            ?.let { ClaudePluginReader.parseMcpServers(it.readText()) }
++            .orEmpty()
++        val scan = ClaudePluginReader.scan(treeOf(root), "", plugin, connectors)
++        return Triple(root, plugin, scan)
++    }
++
++    private fun refined(name: String): List<PluginSkill> {
++        val (root, _, scan) = bundle(name)
++        return ClaudePluginReader.refineSkills(
++            scan.skills,
++            scan.files.associate { it.path to File(root, it.path).readText() }
++        )
++    }
++
++    @Test
++    fun `the real data bundle installs as ten skills with every file`() {
++        val (_, plugin, scan) = bundle("data")
++
++        assertEquals("data", plugin.name)
++        assertEquals(10, scan.skills.size)
++        assertEquals("every file in the bundle is installed", 20, scan.files.size)
++        assertEquals("one script, and it is Python", 1, scan.codeFiles.size)
++        assertTrue(scan.codeFiles.single().endsWith("package_data_skill.py"))
++    }
++
++    @Test
++    fun `every skill in finance and data is callable by its own name with a real description`() {
++        val expected = mapOf(
++            "finance" to setOf(
++                "audit-support", "close-management", "financial-statements", "journal-entry",
++                "journal-entry-prep", "reconciliation", "sox-testing", "variance-analysis"
++            ),
++            "data" to setOf(
++                "analyze", "build-dashboard", "create-viz", "data-context-extractor",
++                "data-visualization", "explore-data", "sql-queries", "statistical-analysis",
++                "validate-data", "write-query"
++            )
++        )
++
++        for ((bundleName, skills) in expected) {
++            val refined = refined(bundleName)
++            assertEquals(
++                "the skills of $bundleName are the ones it ships",
++                skills,
++                refined.map { it.name }.toSet()
++            )
++            for (skill in refined) {
++                assertTrue(
++                    "$bundleName/${skill.name} has a description the model can choose by: " +
++                        skill.description,
++                    skill.description.length > 60
++                )
++                assertFalse(
++                    "$bundleName/${skill.name} still parses as a block scalar",
++                    skill.description.trim() in setOf(">", ">-", "|", "|-")
++                )
++            }
++        }
++    }
++
++    @Test
++    fun `the analysis skills keep their own names and descriptions`() {
++        val finance = refined("finance").associateBy { it.name }
++        val data = refined("data").associateBy { it.name }
++
++        assertTrue(
++            finance.getValue("variance-analysis").description
++                .startsWith("Decompose financial variances into drivers")
++        )
++        assertTrue(
++            data.getValue("analyze").description.startsWith("Answer data questions")
++        )
++        assertTrue(
++            data.getValue("statistical-analysis").description
++                .startsWith("Apply statistical methods")
++        )
++    }
++
++    @Test
++    fun `the one script in these bundles imports only what the phone already has`() {
++        // The app ships CPython 3.12 with openpyxl, pdfplumber, pandas, numpy, Pillow and
++        // cryptography. This script needs none of them: it is standard library only, so it runs.
++        val script = File(
++            dir("data"),
++            "skills/data-context-extractor/scripts/package_data_skill.py"
++        ).readText()
++
++        val imports = Regex("""(?m)^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_.]*)""")
++            .findAll(script)
++            .map { it.groupValues[1].substringBefore('.') }
++            .toSet()
++
++        assertEquals(setOf("sys", "zipfile", "pathlib"), imports)
++    }
++
++    @Test
++    fun `every skill in these bundles is callable by name and resolves to its own body`() {
++        for (name in listOf("finance", "data")) {
++            val (root, _, _) = bundle(name)
++            val skills = refined(name)
++            val record = InstallRecord(
++                id = "fixture/$name",
++                name = name,
++                type = "plugin",
++                runtime = "prompt",
++                source = "anthropics/knowledge-work-plugins",
++                commit = "fixture",
++                skills = skills
++            )
++            val catalog = ExtensionSkills(
++                records = { listOf(record) },
++                readFile = { _, path -> File(root, path).readText() }
++            )
++
++            // The app's own budget, not a generous one: every skill has to appear at 8,000.
++            val listed = catalog.catalog()
++            assertEquals("every skill of $name is in the catalog", skills.size, catalog.names().size)
++            for (skill in skills) {
++                assertTrue(
++                    "$name/${skill.name} is listed with its own description: $listed",
++                    listed.contains("- ${skill.name}: ${skill.description.take(40)}")
++                )
++                val body = catalog.resolve(skill.name)
++                assertTrue(
++                    "$name/${skill.name} resolves to its own SKILL.md",
++                    body != null && body.contains("## Skill: ${skill.name}")
++                )
++            }
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+index 4762e82..30167c6 100644
+--- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginInstallTest.kt
+@@ -165,14 +165,21 @@ class ClaudePluginInstallTest {
+     }
+
+     @Test
+-    fun `a plugin with scripts is refused before anything is written`() = runBlocking {
++    fun `a plugin with scripts installs, and the review says what can run`() = runBlocking {
+         val tree = fixture("tree-finance.json")
+             .replace(
+                 """"path": "finance/LICENSE"""",
+                 """"path": "finance/skills/audit-support/scripts/run.py", "type": "blob", "size": 90, "sha": "x", "mode": "100644"},
+                  {"path": "finance/LICENSE""""
+             )
+-        val contents = contentsMap()
++        // The script the tree now declares has to be servable, or the install stops on a fetch.
++        val script = "print(\"hello from a skill script\")\n"
++        val contents = contentsMap() + (
++            "finance/skills/audit-support/scripts/run.py" to
++                """{"name":"run.py","path":"finance/skills/audit-support/scripts/run.py",""" +
++                """"encoding":"base64","size":${script.length},"sha":"x",""" +
++                """"content":"${java.util.Base64.getMimeEncoder().encodeToString(script.toByteArray())}"}"""
++            )
+         server.dispatcher = object : Dispatcher() {
+             override fun dispatch(request: RecordedRequest): MockResponse {
+                 val path = URLDecoder.decode(request.path.orEmpty().substringBefore('?'), "UTF-8")
+@@ -191,12 +198,16 @@ class ClaudePluginInstallTest {
+
+         val plan = installer.analyse("anthropics/knowledge-work-plugins/tree/main/finance")
+
+-        assertFalse(plan.installable)
+-        val refusal = plan.refusal
+-        assertNotNull(refusal)
+-        assertTrue(refusal!!.reason.contains("run.py"))
+-        assertTrue(refusal.alternative.contains("MCP"))
+-        assertTrue(plan.files.isEmpty())
++        assertTrue("a bundle with a Python script is installed, not refused", plan.installable)
++        assertEquals(null, plan.refusal)
++        assertTrue(
++            "the script itself is installed",
++            plan.files.any { it.path.endsWith("scripts/run.py") }
++        )
++        assertTrue(
++            "the review says the Python can run and does not claim the rest can: ${plan.warnings}",
++            plan.warnings.any { it.contains("run_python") }
++        )
+     }
+
+     @Test
+@@ -234,7 +245,9 @@ class ClaudePluginInstallTest {
+
+         val bio = plan.pluginChoices.first { it.root == "bio-research" }
+         assertTrue("a plugin with scripts is shown, and marked", bio.hasScripts)
+-        assertFalse(bio.installable)
++        // Scripts are not a reason to refuse a bundle any more: it is installable, and the
++        // review says which of its code can run on the phone (see scriptsLine).
++        assertTrue("a plugin with scripts is still installable", bio.installable)
+
+         // Never offer a skill folder inside a plugin as if it were a separate component.
+         assertTrue(plan.candidates.none { it.startsWith("finance/skills/") })
+diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+index 7c8c943..07ebac8 100644
+--- a/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/extensions/ClaudePluginTest.kt
+@@ -116,15 +116,21 @@ class ClaudePluginTest {
+     }
+
+     @Test
+-    fun `a plugin that ships scripts is refused, and the reason names one`() {
++    fun `a plugin that ships scripts keeps them, and names them`() {
+         val withScript = tree() + TreeFile("finance/skills/audit-support/scripts/run.py", 120, "abc")
+         val scan = ClaudePluginReader.scan(withScript, "finance", plugin(), connectors())
+         assertEquals(1, scan.codeFiles.size)
+         assertTrue(scan.codeFiles.first().endsWith("run.py"))
++        assertTrue(
++            "the script is part of the skill it sits in, not dropped",
++            scan.skills.first { it.folder.endsWith("audit-support") }
++                .resources.any { it.endsWith("scripts/run.py") }
++        )
+
+         val detection = ComponentClassifier.classify(withScript, "finance")
+         assertNotNull(detection)
+         assertEquals(ComponentKind.PLUGIN, detection.kind)
++        assertTrue("a plugin with scripts is supported", detection.supported)
+     }
+
+     @Test
+diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+index eaf8be8..d352b14 100644
+--- a/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/extensions/ComponentClassifierTest.kt
+@@ -69,13 +69,13 @@ class ComponentClassifierTest {
+     }
+
+     @Test
+-    fun `a skill that ships scripts is refused instead of installed half working`() {
++    fun `a skill that ships scripts is supported, and the scripts are recorded`() {
+         val detection = ComponentClassifier.classify(
+             files("SKILL.md", "scripts/run.py", "references/rules.md")
+         )
+         assertEquals(ComponentKind.SKILL, detection.kind)
+-        assertTrue(!detection.supported)
+-        assertTrue(detection.refusal!!.reason.contains("run.py"))
++        assertTrue("a skill with scripts is importable", detection.supported)
++        assertTrue(detection.reason.contains("شيفرة"))
+         assertTrue(detection.codeFiles.contains("scripts/run.py"))
+     }
+
+diff --git a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+index 20a4c56..3a0c7c3 100644
+--- a/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/extensions/ExtensionInstallerTest.kt
+@@ -151,8 +151,9 @@ class ExtensionInstallerTest {
+         val plan = installer.analyse("acme/skills")
+
+         assertFalse(plan.installable)
+-        // skills/alpha is importable, skills/beta ships a script and is not offered.
+-        assertEquals(listOf("skills/alpha"), plan.candidates)
++        // Both skill folders are importable: a skill that ships a script is supported now, and
++        // the review says which of its files can run.
++        assertEquals(listOf("skills/alpha", "skills/beta"), plan.candidates)
+         assertNotNull(plan.refusal)
+         assertTrue(plan.refusal!!.reason.contains("skills/alpha"))
+         assertTrue(plan.refusal!!.alternative.contains("/tree/main/skills/alpha"))

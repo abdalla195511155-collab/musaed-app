@@ -1,0 +1,52 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+index c390a8b..37af458 100644
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -115,7 +115,11 @@ class DesignCaptureTest : AppUiTest() {
+         )
+         // Held back so the step row is on screen for longer than it takes to photograph it. The
+         // delay is on the test's own wire, not in the app: nothing about the app changes.
+-        provider.enqueue(sse("""{"content":${JsonPrimitive(ANSWER)}}""").setBodyDelay(5, TimeUnit.SECONDS))
++        // Twenty seconds, not five: the approval card is clicked before the turn starts, and five
++        // was eaten by that click, so screen 6 was photographed with the work already finished.
++        provider.enqueue(
++            sse("""{"content":${JsonPrimitive(ANSWER)}}""").setBodyDelay(20, TimeUnit.SECONDS)
++        )
+ 
+         // 1 - the empty chat and the button that starts everything else.
+         screen(1, "empty-chat") {
+@@ -155,6 +159,8 @@ class DesignCaptureTest : AppUiTest() {
+             awaitTrue(20_000) { hasText(ComposerHint.line(1, 1)) }
+             typeIntoField(0, PROMPT)
+             awaitTrue(10_000) { hasText(PROMPT) }
++            // This is the screen the typing happens on, so this is where the keyboard is up.
++            dismissKeyboard()
+             capture(5, "skill-and-file", needsPaint = false)
+         }
+ 
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index 91f2964..4bee4c3 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -1116,8 +1116,11 @@ internal fun Composer(
+                     // a chat; the microphone; and send. Attaching and picking a skill both live in
+                     // that "+" (and on the skill row above), so the paperclip and the slash button
+                     // that used to sit here were a second way to the same place.
++                    // The disc is `surface`, not the card's own `surfaceVariant`: the same colour
++                    // on the same colour is a plus with no button behind it, which is what the
++                    // emulator showed.
+                     Surface(
+-                        color = MaterialTheme.colorScheme.surfaceVariant,
++                        color = MaterialTheme.colorScheme.surface,
+                         shape = CircleShape,
+                         modifier = Modifier.size(38.dp)
+                     ) {
+@@ -1144,7 +1147,7 @@ internal fun Composer(
+                         )
+                     }
+                     Surface(
+-                        color = if (value.isBlank() && !busy) MaterialTheme.colorScheme.surfaceVariant
++                        color = if (value.isBlank() && !busy) MaterialTheme.colorScheme.surface
+                         else MaterialTheme.colorScheme.primary,
+                         shape = CircleShape,
+                         modifier = Modifier

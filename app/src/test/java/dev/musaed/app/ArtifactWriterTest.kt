@@ -45,12 +45,12 @@ class ArtifactWriterTest {
         assertFalse(result.isError)
 
         val artifact = store.artifacts.value.single()
-        assertEquals("reconciliation-nov.csv", artifact.name)
+        assertEquals(stamped("reconciliation-nov", "csv"), artifact.name)
         assertEquals("text/csv", artifact.mime)
         assertEquals("conv-1", artifact.conversationId)
         assertEquals(statement + "\n", store.content(artifact))
         assertTrue(File(store.pathOf(artifact)).isFile)
-        assertTrue("the answer should name the file", result.text.contains("reconciliation-nov.csv"))
+        assertTrue("the answer should name the file", result.text.contains(stamped("reconciliation-nov", "csv")))
         assertTrue("and say how many rows", result.text.contains("4 rows"))
     }
 
@@ -61,7 +61,7 @@ class ArtifactWriterTest {
         assertFalse(result.isError)
 
         val artifact = store.artifacts.value.single()
-        assertEquals("reconciliation-nov.xlsx", artifact.name)
+        assertEquals(stamped("reconciliation-nov", "xlsx"), artifact.name)
         assertEquals(xlsxMime, artifact.mime)
         val bytes = File(store.pathOf(artifact)).readBytes()
         assertEquals(artifact.sizeBytes, bytes.size.toLong())
@@ -83,7 +83,14 @@ class ArtifactWriterTest {
         val result = ArtifactWriter.write(store, null, "../../etc/passwd", "csv", statement)
         assertFalse(result.isError)
         val artifact = store.artifacts.value.single()
-        assertEquals("passwd.csv", artifact.name)
+        assertTrue(
+            "the name cannot carry a path out of the folder: ${artifact.name}",
+            !artifact.name.contains("/") && !artifact.name.contains("\\")
+        )
+        assertTrue(
+            "and it keeps what the user asked for: ${artifact.name}",
+            artifact.name.startsWith("passwd") && artifact.name.endsWith(".csv")
+        )
         val path = File(store.pathOf(artifact)).canonicalPath
         val folder = File(ApplicationProvider.getApplicationContext<Application>().filesDir, "artifacts")
             .canonicalPath
@@ -119,7 +126,7 @@ class ArtifactWriterTest {
         val artifact = store.artifacts.value.single()
         assertNotNull(artifact)
         assertEquals("conv-7", artifact.conversationId)
-        assertEquals("reconciliation-nov.xlsx", artifact.name)
+        assertEquals(stamped("reconciliation-nov", "xlsx"), artifact.name)
     }
 
     @Test
@@ -171,4 +178,13 @@ class ArtifactWriterTest {
         assertEquals(CellKind.NUMBER, balance.kind)
         assertEquals(13193.85, balance.number!!, 0.0001)
     }
+
+    /**
+     * The name a file gets: the stem the model asked for, the day it was written, and the format.
+     * The day is part of the name because two runs of the same skill are two files in the list.
+     */
+    private fun stamped(stem: String, format: String): String =
+        stem + "-" +
+            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) +
+            "." + format
 }

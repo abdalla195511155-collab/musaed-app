@@ -75,6 +75,14 @@ internal object WorkbookWriter {
         "مبلغ", "مدين", "دائن", "رصيد", "إجمالي", "فرق", "صافي"
     )
 
+    /**
+     * The ways a statement writes "nothing in this cell". A dash is the common one, and it used to
+     * be the value that turned a whole amount column into text.
+     */
+    private val NIL_MARKERS = setOf(
+        "-", "--", "—", "–", "n/a", "na", "nil", "null", "غ.م", "غ م", "لا شيء", "بدون"
+    )
+
     private val MONEY_TEXT = Regex("""^-?\d{1,3}(,\d{3})*(\.\d{1,2})?$|^-?\d+(\.\d{1,2})?$""")
     private val DATE_TEXT = Regex("""^\d{2}/\d{2}/\d{4}$|^\d{4}-\d{2}-\d{2}$""")
 
@@ -85,11 +93,16 @@ internal object WorkbookWriter {
     fun inferKind(values: List<String>, header: String = ""): Kind {
         // A derived figure is a formula, not data: it must not decide the column's type. Judging a
         // summary column on "=SUM(B5:B7)" turned the whole column text, so the amounts beside it were
-        // stored as strings and the workbook check failed.
-        val present = values.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("=") }
+        // stored as strings and the workbook check failed. A dash is nil rather than a value, and a
+        // total row's own label belongs to the total, not to the column: neither is a vote.
+        val present = values.map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("=") && !isNil(it) }
         if (present.isEmpty()) return Kind.TEXT
-        if (present.all { DATE_TEXT.matches(it) }) return Kind.DATE
-        if (!present.all { MONEY_TEXT.matches(it) }) return Kind.TEXT
+        // A label row inside the data - "الإجمالي" under the dates - used to turn the whole column
+        // text on its own. The vote is on the values that carry data, and a clear majority is
+        // enough: the one cell that does not fit is written as the text it is, by itself.
+        if (present.count { DATE_TEXT.matches(it) } * 10 >= present.size * 8) return Kind.DATE
+        if (present.count { MONEY_TEXT.matches(it) } * 10 < present.size * 8) return Kind.TEXT
         // A column of whole numbers is only money when it says so: a page number or a count is
         // not an amount, and "1.00" on the page column reads like a mistake.
         if (present.any { it.contains('.') }) return Kind.MONEY
@@ -127,7 +140,9 @@ internal object WorkbookWriter {
                 .append("\" sheetId=\"").append(index + 1)
                 .append("\" r:id=\"rId").append(index + 1).append("\"/>")
         }
-        workbook.append("</sheets></workbook>")
+        // Every reader recalculates on open. A formula cell whose cached value this writer could
+        // not compute then still shows its result instead of a blank cell.
+        workbook.append("</sheets><calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>")
 
         val workbookRels = StringBuilder()
         workbookRels.append(XML_DECL)
@@ -217,6 +232,9 @@ internal object WorkbookWriter {
         sheet.append("</sheetView></sheetViews>")
 
         sheet.append("<sheetFormatPr defaultRowHeight=\"15\"/>")
+        // The numbers this sheet already holds, by address: a SUM over them can carry its own
+        // cached value, and a phone preview that never recalculates still shows a total.
+        val numeric = numericCells(plan, headerRow)
         sheet.append(columns(widths))
         sheet.append("<sheetData>")
 
@@ -275,8 +293,9 @@ internal object WorkbookWriter {
                         val value = row.cells.getOrNull(column)?.trim().orEmpty()
                         if (value.isEmpty()) continue
                         val columnKind = kind.getOrNull(column) ?: Kind.TEXT
+                        val header = plan.columns.getOrNull(column)?.header.orEmpty()
                         val total = row.kind == RowKind.TOTAL
-                        appendValue(sheet, rowIndex, column, value, columnKind, total, shared)
+                        appendValue(sheet, rowIndex, column, value, columnKind, header, total, shared, numeric)
                     }
                 }
             }
@@ -326,13 +345,21 @@ internal object WorkbookWriter {
         column: Int,
         value: String,
         style: Int,
-        shared: LinkedHashMap<String, Int>
+        shared: LinkedHashMap<String, Int>,
+        numeric: Map<String, Double> = emptyMap()
     ) {
         if (value.startsWith("=")) {
             // A derived figure is written as the formula that produces it, so the workbook can be
-            // audited: the number is recomputed by the sheet, not copied in as an answer.
+            // audited: the number is recomputed by the sheet, not copied in as an answer. The
+            // value this writer can work out itself is stored beside it, because a cell with a
+            // formula and no value reads as empty in every reader that does not recalculate.
+            val formula = value.removePrefix("=")
             sheet.append("<c r=\"").append(Cell.addressOf(row, column)).append("\" s=\"").append(style)
-                .append("\"><f>").append(escape(value.removePrefix("="))).append("</f></c>")
+                .append("\"><f>").append(escape(formula)).append("</f>")
+            sumOf(formula, numeric)?.let { total ->
+                sheet.append("<v>").append(trimmed(total)).append("</v>")
+            }
+            sheet.append("</c>")
             return
         }
         val id = shared.getOrPut(value) { shared.size }
@@ -340,50 +367,72 @@ internal object WorkbookWriter {
             .append("\" t=\"s\"><v>").append(id).append("</v></c>")
     }
 
-    /** Writes one cell whose kind decides whether it is a number, a date, or text. */
+    /** Writes one cell, deciding the type from the value itself, not from the column around it. */
     private fun appendValue(
         sheet: StringBuilder,
         row: Int,
         column: Int,
         value: String,
-        kind: Kind,
+        columnKind: Kind,
+        header: String,
         total: Boolean,
-        shared: LinkedHashMap<String, Int>
+        shared: LinkedHashMap<String, Int>,
+        numeric: Map<String, Double> = emptyMap()
     ) {
         val address = Cell.addressOf(row, column)
-        when (kind) {
-            Kind.MONEY -> {
-                val number = number(value)
-                if (number == null) {
-                    appendText(sheet, row, column, value, if (total) XF_TOTAL_LABEL else XF_TEXT, shared)
-                } else {
-                    sheet.append("<c r=\"").append(address).append("\" s=\"")
-                        .append(if (total) XF_TOTAL_MONEY else XF_MONEY).append("\"><v>")
-                        .append(trimmed(number)).append("</v></c>")
-                }
+        val textStyle = if (total) XF_TOTAL_LABEL else XF_TEXT
+
+        // A dash or a written "nothing" in an amount column is nil, and a statement prints nil as
+        // a dash. Written as 0 with the money format's third section, it reads as a dash and is
+        // still a number the sheet can add up; in any other column there is nothing to write.
+        if (isNil(value)) {
+            when (columnKind) {
+                Kind.MONEY -> appendNumber(sheet, address, "0", if (total) XF_TOTAL_MONEY else XF_MONEY)
+                Kind.NUMBER -> appendNumber(sheet, address, "0", if (total) XF_TOTAL_LABEL else XF_PLAIN)
+                else -> Unit
             }
-            Kind.DATE -> {
-                val serial = serial(value)
-                if (serial == null) {
-                    appendText(sheet, row, column, value, if (total) XF_TOTAL_LABEL else XF_TEXT, shared)
-                } else {
-                    sheet.append("<c r=\"").append(address).append("\" s=\"").append(XF_DATE)
-                        .append("\"><v>").append(serial).append("</v></c>")
-                }
-            }
-            Kind.NUMBER -> {
-                val number = number(value)
-                if (number == null) {
-                    appendText(sheet, row, column, value, if (total) XF_TOTAL_LABEL else XF_TEXT, shared)
-                } else {
-                    sheet.append("<c r=\"").append(address).append("\" s=\"")
-                        .append(if (total) XF_TOTAL_LABEL else XF_PLAIN).append("\"><v>")
-                        .append(trimmed(number)).append("</v></c>")
-                }
-            }
-            Kind.TEXT -> appendText(sheet, row, column, value, if (total) XF_TOTAL_LABEL else XF_TEXT, shared)
+            return
         }
+
+        // A date column's cell that is not a date is the label of the row it sits on, not a
+        // failure of the column: it is written as the text it is, and the dates around it stay
+        // dates. This is the case a total row used to break for the whole column.
+        if (columnKind == Kind.DATE || DATE_TEXT.matches(value)) {
+            val serial = serial(value)
+            if (serial != null) {
+                appendNumber(sheet, address, serial, XF_DATE)
+            } else {
+                appendText(sheet, row, column, value, textStyle, shared, numeric)
+            }
+            return
+        }
+
+        val parsed = number(value)
+        if (parsed == null) {
+            appendText(sheet, row, column, value, textStyle, shared)
+            return
+        }
+        val money = columnKind == Kind.MONEY || moneyWord(header) || value.contains('.')
+        val style = when {
+            total && money -> XF_TOTAL_MONEY
+            total -> XF_TOTAL_LABEL
+            money -> XF_MONEY
+            else -> XF_PLAIN
+        }
+        appendNumber(sheet, address, trimmed(parsed), style)
     }
+
+    /** One numeric cell, with the value kept as the number it is rather than as its text. */
+    private fun appendNumber(sheet: StringBuilder, address: String, value: String, style: Int) {
+        sheet.append("<c r=\"").append(address).append("\" s=\"").append(style)
+            .append("\"><v>").append(value).append("</v></c>")
+    }
+
+    /** Whether a value is the way a statement writes "nothing in this cell". */
+    private fun isNil(value: String): Boolean = value.trim().lowercase() in NIL_MARKERS
+
+    private fun moneyWord(header: String): Boolean =
+        header.isNotBlank() && MONEY_HEADERS.any { header.lowercase().contains(it) }
 
     /**
      * Column widths in characters: as wide as the longest cell, floored so a header reads, and
@@ -441,7 +490,28 @@ internal object WorkbookWriter {
     }
 
     /** "46,481.00" to 46481.0; null when the text is not a number after all. */
-    private fun number(value: String): Double? = value.replace(",", "").trim().toDoubleOrNull()
+    private fun number(value: String): Double? =
+        normalise(value).replace(",", "").replace("\u00A0", "").trim().toDoubleOrNull()
+
+    /**
+     * Arabic-Indic digits and separators to the ASCII ones every parser here reads.
+     *
+     * A model writing Arabic numbers writes ١٢٣ and ١٢٣٫٤٥, and both are numbers to the person
+     * reading them; without this they are text, and a column of them cannot be added up.
+     */
+    private fun normalise(value: String): String = buildString(value.length) {
+        value.forEach { ch ->
+            append(
+                when (ch) {
+                    in '٠'..'٩' -> '0' + (ch - '٠')
+                    in '۰'..'۹' -> '0' + (ch - '۰')
+                    '٫' -> '.'
+                    '٬' -> ','
+                    else -> ch
+                }
+            )
+        }
+    }
 
     /** Drops the pointless ".0" so the stored value reads like the number it is. */
     private fun trimmed(value: Double): String =
@@ -454,7 +524,7 @@ internal object WorkbookWriter {
     }
 
     private fun parseDate(value: String): LocalDate? {
-        val text = value.trim()
+        val text = normalise(value).trim()
         val iso = runCatching { LocalDate.parse(text) }.getOrNull()
         if (iso != null) return iso
         val parts = text.split('/')
@@ -522,6 +592,70 @@ internal object WorkbookWriter {
         <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
         </styleSheet>
     """.trimIndent()
+
+    /**
+     * The number every cell of this sheet already holds, by address, typed exactly as the cell
+     * will be written. Only what a total can be summed from is kept: numbers and dates.
+     */
+    private fun numericCells(plan: Sheet, firstDataRow: Int): Map<String, Double> {
+        val out = HashMap<String, Double>()
+        plan.rows.forEachIndexed { index, row ->
+            val rowIndex = firstDataRow + index
+            row.cells.forEachIndexed { column, raw ->
+                val value = raw.trim()
+                if (value.isEmpty() || value.startsWith("=") || row.kind == RowKind.BAND) return@forEachIndexed
+                val columnKind = plan.columns.getOrNull(column)?.kind ?: Kind.TEXT
+                val header = plan.columns.getOrNull(column)?.header.orEmpty()
+                val number = when {
+                    isNil(value) && (columnKind == Kind.MONEY || columnKind == Kind.NUMBER) -> 0.0
+                    columnKind == Kind.DATE || DATE_TEXT.matches(value) ->
+                        serial(value)?.toDoubleOrNull() ?: return@forEachIndexed
+                    else -> number(value) ?: return@forEachIndexed
+                }
+                out[Cell.addressOf(rowIndex, column)] = number
+            }
+        }
+        return out
+    }
+
+    /**
+     * The value of a `SUM` over a rectangle of this sheet, or null for any other formula.
+     *
+     * It is deliberately the smallest evaluator that covers what a table's total row holds: a sum
+     * of a range in the same sheet. Anything else is left to the reader, which the workbook asks
+     * to recalculate on open.
+     */
+    private fun sumOf(formula: String, numeric: Map<String, Double>): Double? {
+        val match = SUM_RANGE.matchEntire(formula.trim()) ?: return null
+        val (fromColumn, fromRow, toColumn, toRow) = match.destructured
+        val first = columnIndex(fromColumn)
+        val last = columnIndex(toColumn)
+        val top = fromRow.toIntOrNull() ?: return null
+        val bottom = toRow.toIntOrNull() ?: return null
+        if (first < 0 || last < first || bottom < top) return null
+        var total = 0.0
+        var seen = 0
+        for (row in top..bottom) {
+            for (column in first..last) {
+                numeric[Cell.addressOf(row - 1, column)]?.let { total += it; seen++ }
+            }
+        }
+        return if (seen == 0) null else total
+    }
+
+    /** "A" is 0, "Z" is 25, "AA" is 26. -1 when the text is not a column. */
+    private fun columnIndex(letters: String): Int {
+        if (letters.isEmpty()) return -1
+        var value = 0
+        letters.forEach { ch ->
+            val digit = ch.uppercaseChar() - 'A' + 1
+            if (digit !in 1..26) return -1
+            value = value * 26 + digit
+        }
+        return value - 1
+    }
+
+    private val SUM_RANGE = Regex("""^SUM\(\s*([A-Za-z]+)(\d+)\s*:\s*([A-Za-z]+)(\d+)\s*\)$""", RegexOption.IGNORE_CASE)
 
     /** XML text escaping: only what would break the document, so the value reads as it was typed. */
     private fun escape(value: String): String = buildString(value.length) {

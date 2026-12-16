@@ -114,8 +114,13 @@ class AddOnStore(context: Context) {
                 }
             }
         if (lines.isEmpty()) return ""
+        // An add-on's body is in the app's storage, not on disk, so the line names the tool that
+        // hands it over. Without it the model knew a skill existed and had no way to read it, and
+        // the only way in was the user typing the skill's name.
         fun render(describe: (String) -> String): String =
-            lines.joinToString("\n") { "- ${it[0]}: ${describe(it[1])}" }
+            lines.joinToString("\n") {
+                "- ${it[0]}: ${describe(it[1])} (read: ${AddOnSkills.qualifiedName()})"
+            }
         val full = render { it }
         if (full.length <= maxChars) return full
         val firstSentence = render { text ->
@@ -214,6 +219,8 @@ object AddOnParser {
  */
 class AddOnInstaller(private val github: GitHubClient) {
 
+    class NoLegacyLayout : Exception("No addon.json or SKILL.md found at the repository root")
+
     suspend fun inspect(input: String): AddOn {
         val ref = github.parseRepoInput(input)
             ?: throw GitHubException("Enter a GitHub repo, e.g. owner/repo")
@@ -227,7 +234,7 @@ class AddOnInstaller(private val github: GitHubClient) {
         }
 
         if (skills.isEmpty() && manifest == null) {
-            throw GitHubException("No addon.json and no SKILL.md found in ${ref.fullName}")
+            throw NoLegacyLayout()
         }
 
         val kind = when (manifest?.type?.lowercase()) {

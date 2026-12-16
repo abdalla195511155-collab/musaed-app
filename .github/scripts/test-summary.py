@@ -105,6 +105,17 @@ def main():
         for tm, cls, nm in slow[:10]:
             out.write(f"| {cls.split('.')[-1]}.{nm} | {tm:.1f} |\n")
 
+    # A skip is only honest when the run says what was not tested and why: a class that needs
+    # github.com and found no route out of the emulator is named here, not hidden in a count.
+    skipped_cases = [c for c in cases if c.find("skipped") is not None]
+    if skipped_cases:
+        out.write("\n**Skipped, and why**\n\n")
+        for case in skipped_cases[:LIMIT]:
+            node = case.find("skipped")
+            message = (node.get("message") or "no reason given").strip().splitlines()
+            out.write(f"- `{case.get('classname','').split('.')[-1]}.{case.get('name','')}` — "
+                      f"{message[0][:300] if message else 'no reason given'}\n")
+
     bad = [c for c in cases if c.find("failure") is not None or c.find("error") is not None]
     if bad:
         out.write("\n**Failures**\n\n")

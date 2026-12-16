@@ -35,7 +35,13 @@ data class McpTool(
 /** The text a tool returned, plus whether the server flagged it as an error. */
 data class McpToolResult(
     val text: String,
-    val isError: Boolean
+    val isError: Boolean,
+    /**
+     * The id of the artifact this call wrote, when it wrote one. The chat persists this on the
+     * message it belongs to, so a file card is drawn from the store and never from the model's
+     * prose: the tool is the only thing that knows a write happened, and it says so here.
+     */
+    val artifactId: String? = null
 )
 
 /**

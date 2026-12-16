@@ -89,6 +89,7 @@ internal fun ArtifactViewer(
 @Composable
 internal fun FileViewer(
     file: FileRecord,
+    stored: dev.musaed.app.data.search.StoredContent? = null,
     onBack: () -> Unit
 ) {
     ViewerScaffold(
@@ -96,6 +97,7 @@ internal fun FileViewer(
         name = file.displayName,
         mime = file.mime,
         sourceFile = remember(file.id) { File(file.storagePath) },
+        stored = stored,
         onBack = onBack,
         onDelete = null
     )
@@ -107,6 +109,7 @@ private fun ViewerScaffold(
     name: String,
     mime: String,
     sourceFile: File,
+    stored: dev.musaed.app.data.search.StoredContent? = null,
     onBack: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
@@ -114,16 +117,22 @@ private fun ViewerScaffold(
     val context = LocalContext.current
     var note by remember { mutableStateOf<String?>(null) }
     val isImage = mime.startsWith("image/")
-    val preview = remember(key) {
+    val preview = remember(key, stored) {
         if (isImage) {
             null
         } else {
-            runCatching {
+            // What was read out of the file when it arrived, when there is such a copy: the
+            // whole point of keeping it is that opening a file does not read it again.
+            stored?.toPreview() ?: runCatching {
                 ArtifactPreviews.of(name, mime, sourceFile.readBytes())
             }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
         }
     }
-    val copyable = (preview as? ArtifactPreview.Text)?.text.orEmpty()
+    val copyable = when (preview) {
+        is ArtifactPreview.Text -> preview.text
+        is ArtifactPreview.Html -> preview.html
+        else -> ""
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -206,6 +215,8 @@ private fun ViewerScaffold(
                     .padding(horizontal = 16.dp)
             )
 
+            preview is ArtifactPreview.Html -> HtmlPane(preview.html)
+
             preview is ArtifactPreview.Workbook -> WorkbookPane(preview)
 
             preview is ArtifactPreview.Binary -> BinaryPane(preview.note)
@@ -213,6 +224,53 @@ private fun ViewerScaffold(
             else -> BinaryPane("مفيش حاجة تتعرض.")
         }
     }
+}
+
+/**
+ * A page drawn as a page, in a WebView that can do nothing else.
+ *
+ * The page came from a model and possibly from a document, so it is treated as hostile: JavaScript
+ * is on (that is the point of an interactive artifact) but there is no network, no file access and
+ * no content-provider access, and every request it tries to make is answered with nothing. It
+ * cannot reach the phone's files, the app's storage, or the internet.
+ */
+@Composable
+private fun HtmlPane(html: String) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            android.webkit.WebView(context).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.blockNetworkLoads = true
+                settings.loadsImagesAutomatically = true
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: android.webkit.WebView,
+                        request: android.webkit.WebResourceRequest
+                    ): android.webkit.WebResourceResponse? =
+                        // Anything that is not the page itself is refused: an artifact has no
+                        // business phoning home.
+                        android.webkit.WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            java.io.ByteArrayInputStream(ByteArray(0))
+                        )
+                }
+                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        update = { view ->
+            // A rebuilt page replaces the old one; loading the same page again would reset it.
+            if (view.tag != html) {
+                view.tag = html
+                view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        }
+    )
 }
 
 /** A workbook, as the sheets it really has: the name, the first rows, and how many there are. */
@@ -305,8 +363,10 @@ internal fun ArtifactRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // What it is, when it was made, and how big: a row that says only "مستند · 7 ك.ب"
+                // is the same row for every file in the list.
                 Text(
-                    text = "${label(artifact.kind)} · ${human(artifact.sizeBytes)}",
+                    text = "${typeLabel(artifact)} · ${human(artifact.sizeBytes)} · ${when_(artifact.createdAt)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -316,6 +376,28 @@ internal fun ArtifactRow(
             }
         }
     }
+}
+
+/** What the file is, by its own extension, because "مستند" says nothing about an xlsx. */
+internal fun typeLabel(artifact: Artifact): String {
+    val extension = artifact.name.substringAfterLast('.', "").lowercase()
+    return when (extension) {
+        "xlsx", "xls" -> "إكسل"
+        "csv" -> "CSV"
+        "pdf" -> "PDF"
+        "docx", "doc" -> "وورد"
+        "pptx" -> "عرض"
+        "md", "txt" -> "نص"
+        "py", "kt", "json", "js", "html" -> "كود"
+        "png", "jpg", "jpeg", "webp" -> "صورة"
+        else -> label(artifact.kind)
+    }
+}
+
+/** "15/12 · 22:14" in the phone's clock. */
+internal fun when_(at: Long): String {
+    if (at <= 0L) return ""
+    return java.text.SimpleDateFormat("d/M · HH:mm", java.util.Locale.US).format(java.util.Date(at))
 }
 
 internal fun label(kind: ArtifactKind): String = when (kind) {

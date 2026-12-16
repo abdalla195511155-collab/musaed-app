@@ -44,6 +44,35 @@ object ArtifactWriter {
             listOf(12.0, 14.0, 14.0, 14.0, 14.0, 16.0, 16.0, 16.0, 16.0, 60.0)
     )
 
+    /**
+     * The shape a workbook is written in.
+     *
+     * It used to be decided by matching the sheet's own Arabic name, which meant a workbook that
+     * happened to use one of the reconciliation's names was laid out as if it were one, and every
+     * other workbook got no layout at all. The shape is now the caller's choice: the reconciliation
+     * tool asks for the reference's widths and merged notes, and anything the model writes measures
+     * its own content.
+     */
+    data class WorkbookStyle(
+        val widths: Map<String, List<Double>> = emptyMap(),
+        /** The sheet whose note lines are merged across the first three columns. Empty for none. */
+        val mergeNotesOn: String = "",
+        /** Which rows those notes are, clamped to what the sheet really holds. */
+        val noteRows: IntRange = 34..39
+    ) {
+        companion object {
+            /** Every column measured from its own content. What a skill's own workbook gets. */
+            val CONTENT = WorkbookStyle()
+
+            /** The reconciliation workbook, held to the reference a finance person reads. */
+            val RECONCILIATION = WorkbookStyle(
+                widths = RECONCILIATION_WIDTHS,
+                mergeNotesOn = "التسوية البنكية",
+                noteRows = 34..39
+            )
+        }
+    }
+
     val declaration = McpTool(
         name = TOOL,
         description = "Write a file the user can open and share, such as a reconciliation " +
@@ -51,7 +80,13 @@ object ArtifactWriter {
             "Use format csv for plain rows, or xlsx for a workbook. In an xlsx body, a line " +
             "starting with \"## \" opens a new sheet named after the rest of the line, lines " +
             "starting with \"@ label: value\" before the header row are the sheet's title block, " +
-            "and a line starting with \"==\" is a coloured section band across the sheet.",
+            "a line starting with \"==\" is a coloured section band across the sheet, and a line " +
+            "starting with \"!!\" is a total row: bold, with its amounts in the money format. " +
+            "Write numbers without thousands separators (1234.50, not 1,234.50) unless the field " +
+            "is quoted, because a comma inside a cell splits it in two. A dash, \"-\", is read as " +
+            "nothing and shown as a dash in an amount column; leave a cell empty rather than " +
+            "writing a word for zero. A figure that is derived can be written as a formula, such " +
+            "as =SUM(C2:C40), and the workbook stores its value as well.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +
@@ -64,16 +99,37 @@ object ArtifactWriter {
      * A bare file name: no folder, no traversal, no leading dot, and the format's extension on the
      * end. The store sanitises again, so this only has to be right about intent, not safety.
      */
-    fun safeName(raw: String, format: String): String {
+    fun safeName(raw: String, format: String, fallback: String = ""): String {
         val base = raw.trim()
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .trim()
             .trimStart('.')
-            .ifBlank { "output" }
-        val withoutExtension = base.substringBeforeLast('.', base).ifBlank { "output" }
-        return (withoutExtension.take(50) + "." + format)
+        val withoutExtension = base.substringBeforeLast('.', base).ifBlank { fallback }
+        // A name the model built out of ids - `cuid-masaref-1-2026-11-pro`, or anything carrying a
+        // UUID - is not a name a person can read in a list. The sheet's own title is.
+        val machine = UUID_IN_NAME.containsMatchIn(withoutExtension) ||
+            CUID_IN_NAME.containsMatchIn(withoutExtension)
+        val stem = (if (machine) fallback.ifBlank { "ملف" } else withoutExtension)
+            .replace(DOUBLED_EXTENSION, "")
+            .replace(WHITESPACE_RUN, " ")
+            .trim()
+            .trim('-', '_', '.')
+            .ifBlank { fallback.ifBlank { "ملف" } }
+        // The date is what tells two runs of the same skill apart in the list.
+        val dated = if (YEAR_IN_NAME.containsMatchIn(stem)) stem else "$stem-${today()}"
+        return (dated.take(60) + "." + format)
     }
+
+    /** Today, as the file list prints it. */
+    private fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        .format(java.util.Date())
+
+    private val UUID_IN_NAME = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4,8}(-[0-9a-fA-F]{4,8})*\b""")
+    private val CUID_IN_NAME = Regex("""\bcuid[-_][a-z0-9_-]+""", RegexOption.IGNORE_CASE)
+    private val DOUBLED_EXTENSION = Regex("""\.(xlsx|csv|docx|pdf|txt)$""", RegexOption.IGNORE_CASE)
+    private val YEAR_IN_NAME = Regex("""\b(19|20)\d{2}\b""")
+    private val WHITESPACE_RUN = Regex("""\s+""")
 
     /** The rows of a CSV body, as the sheet will hold them. */
     private fun rows(content: String): List<List<String>> =
@@ -88,7 +144,14 @@ object ArtifactWriter {
         conversationId: String?,
         name: String,
         format: String,
-        content: String
+        content: String,
+        /**
+         * The tool call that is writing this file. The store stamps it on the record, so the turn
+         * that ran the call can show the exact file it produced, not one of the same name.
+         */
+        callId: String = "",
+        /** The shape the workbook is written in; the content measures itself by default. */
+        style: WorkbookStyle = WorkbookStyle.CONTENT
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX) {
@@ -104,40 +167,58 @@ object ArtifactWriter {
                 true
             )
         }
-        val fileName = safeName(name, cleanFormat)
         val rowCount = rows(content).size
         if (cleanFormat == FORMAT_CSV) {
+            // A CSV has no sheet title to fall back on, so the name is cleaned on its own.
+            val fileName = safeName(name, cleanFormat)
             val body = if (content.endsWith("\n")) content else content + "\n"
+            ensureWriteNotInterrupted()
             val artifact = store.save(
                 name = fileName,
                 kind = ArtifactKind.DOCUMENT,
                 content = body,
                 mime = "text/csv",
-                conversationId = conversationId
+                conversationId = conversationId,
+                callId = callId.ifBlank { null }
+            ) ?: return McpToolResult(
+                "The file could not be saved on this phone, so nothing was written. Tell the user " +
+                    "it did not save rather than that it did.",
+                true
             )
             return McpToolResult(
                 "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files " +
                     "screen under the assistant's outputs, and can be opened or saved from there.",
-                false
+                false,
+                artifactId = artifact.id
             )
         }
 
-        val sheets = sheetsOf(content)
+        val sheets = sheetsOf(content, style)
         if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
         }
+        // The sheet's own title is a name a person can read, and it is what stands in when the
+        // model's name is a row of ids.
+        val fileName = safeName(name, cleanFormat, fallback = sheets.first().name)
         val bytes = WorkbookWriter.write(sheets)
+        ensureWriteNotInterrupted()
         val artifact = store.saveBytes(
             name = fileName,
             kind = ArtifactKind.DOCUMENT,
             mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             bytes = bytes,
-            conversationId = conversationId
+            conversationId = conversationId,
+            callId = callId.ifBlank { null }
+        ) ?: return McpToolResult(
+            "The workbook could not be saved on this phone, so nothing was written. Tell the user " +
+                "it did not save rather than that it did.",
+            true
         )
         return McpToolResult(
             "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files screen " +
                 "under the assistant's outputs, and can be opened or saved from there.",
-            false
+            false,
+            artifactId = artifact.id
         )
     }
 
@@ -147,7 +228,10 @@ object ArtifactWriter {
      *
      * A body with no "## " marker is one sheet, which is what every older call produces.
      */
-    internal fun sheetsOf(content: String): List<WorkbookWriter.Sheet> {
+    internal fun sheetsOf(
+        content: String,
+        style: WorkbookStyle = WorkbookStyle.CONTENT
+    ): List<WorkbookWriter.Sheet> {
         val blocks = ArrayList<Pair<String?, MutableList<String>>>()
         for (line in content.trim('\n').lines()) {
             val trimmed = line.trim()
@@ -175,11 +259,26 @@ object ArtifactWriter {
                     table += line
                 }
             }
-            val parsed = Csv.parse(table.joinToString("\n").trim('\n'), ',').rows
+            // A body written as a markdown table is a table, not one column of pipes: the model
+            // writes `| a | b |` when it has just written a table in the answer, and read as CSV
+            // that is a single cell per row - the sheet a person cannot read in the screenshot.
+            val pipeTable = table.firstOrNull { it.isNotBlank() }?.trim()?.let { line ->
+                line.startsWith("|") && line.count { it == '|' } >= 2
+            } ?: false
+            val parsed = (if (pipeTable) markdownRows(table) else {
+                Csv.parse(table.joinToString("\n").trim('\n'), ',').rows
+            })
+                // Ids and file names are not data: a cell carrying a UUID is noise the model
+                // copied from a file list, and it is stripped before it lands in a sheet. The
+                // reconciliation workbook is built by code and is left exactly as computed.
+                .let { rows ->
+                    if (style === WorkbookStyle.CONTENT) rows.map { row -> row.map { cleanCell(it) } }
+                    else rows
+                }
                 .filterNot { row -> row.size == 1 && row[0].isBlank() }
             if (parsed.isEmpty()) return@forEachIndexed
             val header = parsed.first()
-            val data = parsed.drop(1)
+            val data = joinSplitNumbers(parsed.drop(1), header.size)
             val columns = header.mapIndexed { column, label ->
                 WorkbookWriter.Column(
                     header = label.trim(),
@@ -191,10 +290,19 @@ object ArtifactWriter {
             }
             val rows = data.map { row ->
                 val first = row.firstOrNull()?.trim().orEmpty()
-                if (first.startsWith("==")) {
-                    WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
-                } else {
-                    WorkbookWriter.Row(row)
+                when {
+                    first.startsWith("==") ->
+                        WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
+
+                    // A total row: the label in the first cell, the amounts where they belong, and
+                    // the writer's own total style. Without a marker a total is an ordinary row,
+                    // and a total is the one row of a table that must not look like the others.
+                    first.startsWith("!!") -> WorkbookWriter.Row(
+                        listOf(first.removePrefix("!!").trim()) + row.drop(1),
+                        WorkbookWriter.RowKind.TOTAL
+                    )
+
+                    else -> WorkbookWriter.Row(row)
                 }
             }
             val sheetTitle = name ?: "Sheet${index + 1}"
@@ -203,13 +311,15 @@ object ArtifactWriter {
                 columns = columns,
                 rows = rows,
                 title = title,
-                widths = RECONCILIATION_WIDTHS[sheetTitle.trim()].orEmpty(),
-                // The summary is a page of sections, not a table: the reference leaves it unfrozen,
-                // and merges each of its note rows across the three columns so the sentence reads
-                // as one line rather than being cut at the column edge.
-                freezeHeader = sheetTitle.trim() != "التسوية البنكية",
-                merges = if (sheetTitle.trim() == "التسوية البنكية") {
-                    (34..39).map { "A$it:C$it" }
+                widths = style.widths[sheetTitle.trim()].orEmpty(),
+                // The reference's summary is a page of sections, not a table: it is left unfrozen,
+                // and each of its note rows is merged across the three columns so the sentence
+                // reads as one line rather than being cut at the column edge. The rows are clamped
+                // to what the sheet holds, so a shorter summary does not merge empty space.
+                freezeHeader = style.mergeNotesOn.trim() != sheetTitle.trim(),
+                merges = if (style.mergeNotesOn.trim() == sheetTitle.trim()) {
+                    val lastRow = title.size + 1 + 1 + rows.size
+                    style.noteRows.filter { it <= lastRow }.map { "A$it:C$it" }
                 } else {
                     emptyList()
                 }
@@ -218,19 +328,85 @@ object ArtifactWriter {
         return sheets
     }
 
+    /**
+     * Joins a number the model wrote with thousands separators back into one cell.
+     *
+     * `1,234.50` in a comma-separated body is two cells, not one: the row arrives a column longer
+     * than its header and every value after it shifts, which is a table a person cannot read. A
+     * cell of one to three digits followed by a cell of exactly three digits (with or without a
+     * decimal part) is the one shape that can only be a split number, so it is joined and the money
+     * parser then reads it. It is applied only to rows that are already longer than the header.
+     */
+    internal fun joinSplitNumbers(rows: List<List<String>>, width: Int): List<List<String>> {
+        if (width <= 0) return rows
+        return rows.map { row ->
+            if (row.size <= width) return@map row
+            val cells = row.toMutableList()
+            var index = 0
+            while (index < cells.size - 1) {
+                val left = cells[index].trim()
+                val right = cells[index + 1].trim()
+                if (SPLIT_HEAD.matches(left) && SPLIT_TAIL.matches(right)) {
+                    cells[index] = "$left,$right"
+                    cells.removeAt(index + 1)
+                }
+                index++
+            }
+            cells
+        }
+    }
+
+    /** A markdown table's rows: the pipes are delimiters and the dash row is not data. */
+    private fun markdownRows(lines: List<String>): List<List<String>> =
+        lines.filter { it.isNotBlank() }
+            .map { line -> line.trim().trim('|').split('|').map { it.trim() } }
+            .filterNot { cells -> cells.isNotEmpty() && cells.all { SEPARATOR_CELL.matches(it) } }
+
+    /**
+     * A cell without the machine noise: a UUID, a `cuid-` handle, or a doubled extension copied
+     * out of a file list. The words around them are left exactly as they were.
+     */
+    internal fun cleanCell(value: String): String {
+        if (value.isBlank()) return value
+        val cleaned = value
+            .replace(UUID_IN_NAME, " ")
+            .replace(CUID_IN_NAME, " ")
+            .replace(DOUBLED_EXTENSION, "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+        return cleaned.ifBlank { value }
+    }
+
+    private val SEPARATOR_CELL = Regex("""^:?-{2,}:?$""")
+
+    private val SPLIT_HEAD = Regex("""^-?\d{1,3}$""")
+    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?$""")
+
     /** "matched pairs (12)" is the sheet "matched pairs": the count belongs in the sheet, not its name. */
     private fun sheetTitle(raw: String): String =
         raw.replace(Regex("""\s*\(\d+\)\s*$"""), "").trim()
 
     /** Reads the three arguments out of a tool call and writes; anything missing is refused. */
-    fun run(store: ArtifactStore, conversationId: String?, argumentsJson: String): McpToolResult {
+    fun run(
+        store: ArtifactStore,
+        conversationId: String?,
+        argumentsJson: String,
+        callId: String = ""
+    ): McpToolResult {
         val name = argument(argumentsJson, "name")
         val format = argument(argumentsJson, "format")
         val content = argument(argumentsJson, "content")
         if (name.isNullOrBlank() || format.isNullOrBlank() || content == null) {
             return McpToolResult("write_file needs name, format and content.", true)
         }
-        return write(store, conversationId, name, format, content)
+        return write(store, conversationId, name, format, content, callId)
+    }
+
+    // A cancelled generation may finish computing, but should not start saving a new file.
+    private fun ensureWriteNotInterrupted() {
+        if (Thread.currentThread().isInterrupted) {
+            throw kotlinx.coroutines.CancellationException("Workbook generation stopped")
+        }
     }
 
     private fun argument(argumentsJson: String, key: String): String? = runCatching {

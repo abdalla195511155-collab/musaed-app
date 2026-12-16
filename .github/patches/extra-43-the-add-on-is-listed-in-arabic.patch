@@ -1,0 +1,16 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+index 992d22a..679877c 100644
+--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+@@ -175,7 +175,10 @@ class FinanceChatFlowTest : AppUiTest() {
+         tapDescExact("قائمة الإضافة")
+         waitForText("المهارات والإضافات")
+         tapExact("المهارات والإضافات")
+-        tap("finance")
++        // The list names the add-on the way the rest of the app does, in Arabic: the declared
++        // name is still "finance" in the record, it is only not what is printed. Looking for
++        // "finance" on this screen waited on a word the screen never shows.
++        tap("التمويل")
+         waitForText("reconciliation")
+         capture("01-finance-skill-picker")
+         tapExact("reconciliation")

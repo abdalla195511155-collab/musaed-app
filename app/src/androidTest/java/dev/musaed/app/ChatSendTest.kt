@@ -5,6 +5,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,8 +89,16 @@ class ChatSendTest : AppUiTest() {
         assertTrue("both keys should have been tried", requestCount >= 2)
     }
 
+    /**
+     * The answer offers regenerate, and no «تحقّق بمزوّد تاني» button.
+     *
+     * That button was on the answer until the owner asked for it off the screen: a second provider
+     * asked to check the first one's work is a promise the app cannot keep in one tap, and it made
+     * every answer look provisional. The code behind it is still in the repository and recorded in
+     * docs/PATH-MAP.md; the button is what has to be gone, so that is what this checks.
+     */
     @Test
-    fun theVerifyButtonAsksAnotherKey() {
+    fun theAnswerOffersRegenerateAndNoSecondProviderButton() {
         startProvider()
         seedMockKeys(2)
 
@@ -98,7 +107,10 @@ class ChatSendTest : AppUiTest() {
         tapDesc("إرسال")
         waitForText("أهلاً بيك", 30_000)
 
-        tap("تحقّق بمزوّد تاني")
-        waitForText("نسخة تانية", 40_000)
+        assertTrue("regenerate stays on the answer", hasText("إعادة توليد"))
+        assertFalse(
+            "the owner asked for this button off the screen",
+            hasText("تحقّق بمزوّد تاني")
+        )
     }
 }

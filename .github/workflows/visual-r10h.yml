@@ -1,0 +1,120 @@
+name: visual-r10h
+'on':
+  push:
+    branches:
+    - abdalla195511155-collab-patch-1
+  workflow_dispatch: null
+jobs:
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    name: UI tests focused FinanceChatFlowTest
+    env:
+      SHARD_INDEX: 0
+      NUM_SHARDS: '1'
+      TEST_CLASS: dev.musaed.app.FinanceChatFlowTest
+      TEST_TIMEOUT_MSEC: '300000'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Apply the two patches and prove the staged subtrees
+      run: "set -euo pipefail\ngit apply \"$(ls .github/patches/*.patch | head -1)\"\ngit apply \"$(ls *chat-visibility*.patch | head -1)\"\ncat > /tmp/approval.patch <<'PATCHEOF'\nFrom 053e820b6e63f87f720684678bcde36a85821cc2 Mon Sep 17 00:00:00 2001\nFrom: Musaed Agent <agent@musaed.app>\nDate: Sun, 13 Dec 2026 00:09:32 +0300\nSubject: [PATCH] Drive the approval frame before checking the visible approval\n button\n\n---\n .../dev/musaed/app/FinanceChatFlowTest.kt     | 24 ++++++++++++++++---\n 1 file changed, 21 insertions(+), 3 deletions(-)\n\ndiff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\nindex 949bb0c..ee49eda 100644\n--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n+++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n@@ -3,9 +3,13 @@ package dev.musaed.app\n import android.util.Base64\n import androidx.compose.ui.semantics.SemanticsActions\n import androidx.compose.ui.test.SemanticsMatcher\n\
+        +import androidx.compose.ui.test.SemanticsNodeInteraction\n+import androidx.compose.ui.test.assertHasClickAction\n+import androidx.compose.ui.test.assertIsEnabled\n import androidx.compose.ui.test.isDisplayed\n import androidx.compose.ui.test.onAllNodesWithContentDescription\n import androidx.compose.ui.test.onNodeWithText\n+import androidx.compose.ui.test.performClick\n import androidx.compose.ui.test.performScrollToIndex\n import androidx.test.core.app.ActivityScenario\n import androidx.test.platform.app.InstrumentationRegistry\n@@ -156,6 +160,21 @@ class FinanceChatFlowTest : AppUiTest() {\n         }\n     }\n \n+    private fun SemanticsNodeInteraction.assertApprovalIsVisible(): SemanticsNodeInteraction {\n+        try {\n+            // A repository approval can arrive ahead of the frame that brings its card into view.\n+            // Do not scroll the test to the card: it must appear on its own just as for the user.\n+            awaitTrue(15_000) { isDisplayed() }\n+   \
+        \         assertHasClickAction()\n+            assertIsEnabled()\n+            captureEvidence(\"02a-explicit-approval-visible\")\n+        } catch (failure: Throwable) {\n+            captureEvidence(\"02a-explicit-approval-failure\")\n+            throw failure\n+        }\n+        return this\n+    }\n+\n     @Test\n     fun finance_skill_writes_one_verified_workbook_and_reopens_its_chat_card() {\n         val args = \"\"\"{\"bank_file\":\"sep.pdf\",\"ledger_file\":\"gl.xlsx\",\"date_window_days\":3}\"\"\"\n@@ -205,10 +224,9 @@ class FinanceChatFlowTest : AppUiTest() {\n         assertTrue(\"A workbook appeared before approval\", Graph.artifacts.artifacts.value.none { it.conversationId == chatId })\n         assertTrue(\"The progress panel did not record the reconciliation\", Graph.chat.progress.value.steps.isNotEmpty())\n         capture(\"02-reconciliation-progress\")\n+        val allow = compose.onNodeWithText(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\").assertApprovalIsVisible()\n\
+        \         val approvedAt = android.os.SystemClock.elapsedRealtime()\n-        val allow = device.wait(Until.findObject(By.text(\"\u0627\u0644\u0633\u0645\u0627\u062D \u0645\u0631\u0629\")), 15_000)\n-        assertNotNull(\"The explicit approval button was not reachable\", allow)\n-        allow!!.click()\n+        allow.performClick()\n         awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&\n             Graph.chat.messages.value.any { it.role == ChatMessage.Role.ASSISTANT && it.content.contains(\"\u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u062E\u0644\u0635\u062A\") } }\n         val completedAt = android.os.SystemClock.elapsedRealtime()\n-- \n2.34.1\n\n\nPATCHEOF\ngit apply /tmp/approval.patch\ncat > /tmp/selector.patch <<'SELEOF'\nFrom b5ed10ea50a894a9b1c0d24b0416e68dbd12f3c6 Mon Sep 17 00:00:00 2001\nFrom: Musaed Agent <agent@musaed.app>\nDate: Sun, 13 Dec 2026 00:22:19 +0300\nSubject: [PATCH] Select the conversation list from its rendered answer\n\n---\n\
+        \ .../dev/musaed/app/FinanceChatFlowTest.kt     | 41 +++++++++++++++----\n 1 file changed, 32 insertions(+), 9 deletions(-)\n\ndiff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\nindex ee49eda..4474f65 100644\n--- a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n+++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt\n@@ -6,6 +6,9 @@ import androidx.compose.ui.test.SemanticsMatcher\n import androidx.compose.ui.test.SemanticsNodeInteraction\n import androidx.compose.ui.test.assertHasClickAction\n import androidx.compose.ui.test.assertIsEnabled\n+import androidx.compose.ui.test.hasAnyAncestor\n+import androidx.compose.ui.test.hasAnyDescendant\n+import androidx.compose.ui.test.hasText as matchesText\n import androidx.compose.ui.test.isDisplayed\n import androidx.compose.ui.test.onAllNodesWithContentDescription\n import androidx.compose.ui.test.onNodeWithText\n@@ -264,34\
+        \ +267,54 @@ class FinanceChatFlowTest : AppUiTest() {\n         val callIndex = messages.indexOfFirst { message -> message.toolCalls.any { it.id == callId } }\n         assertTrue(\"The call, receipt and final answer must all be in the transcript\",\n             callIndex >= 0 && toolIndex > callIndex && resultIndex > toolIndex)\n-        val conversation = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))\n+        val scrollsByIndex = SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)\n+        // The answer is rendered by the conversation, not by the progress panel or other lists.\n+        // Resolve its owning list once while the answer is composed; the LazyColumn's node stays\n+        // even when scrolling it makes that answer leave the viewport.\n+        val withAnswer = scrollsByIndex and hasAnyDescendant(\n+            matchesText(\"\u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u062E\u0644\u0635\u062A. \u0627\u0641\u062A\u062D \u0645\
+        \u0644\u0641 \u0627\u0644\u062A\u0633\u0648\u064A\u0629 \u0645\u0646 \u0627\u0644\u0628\u0637\u0627\u0642\u0629.\")\n+        )\n+        awaitTrue(10_000) { compose.onAllNodes(withAnswer).fetchSemanticsNodes().size == 1 }\n+        val transcriptId = compose.onNode(withAnswer).fetchSemanticsNode().id\n+        val transcript = scrollsByIndex and SemanticsMatcher(\"the verified conversation list\") {\n+            it.id == transcriptId\n+        }\n+        val conversation = compose.onNode(transcript)\n+        val inTranscript = hasAnyAncestor(transcript)\n         fun showMessage(messageIndex: Int) {\n             // Conversation starts with a spacer. The exact index also works with the manual clock.\n             conversation.performScrollToIndex(messageIndex + 1)\n             settle()\n         }\n+        fun transcriptHas(text: String, substring: Boolean = false): Boolean =\n+            compose.onAllNodes(inTranscript and matchesText(text, substring = substring))\n+    \
+        \            .fetchSemanticsNodes().isNotEmpty()\n         fun assertNoWireOrRawToolText() {\n             listOf(\"musaed__reconcile_files\", \"statement: 600 rows rebuilt\", \"ledger: 314 posting(s)\",\n                 \"It holds the four sheets already\", receipt.lineSequence().first { it.isNotBlank() }.trim())\n-                .forEach { raw -> assertFalse(\"Chat exposed a wire name or raw tool text\", hasText(raw)) }\n+                .forEach { raw ->\n+                    assertFalse(\"Chat transcript exposed a wire name or raw tool text\", transcriptHas(raw, substring = true))\n+                }\n         }\n         val label = \"\u0645\u0637\u0627\u0628\u0642\u0629 \u0627\u0644\u0643\u0634\u0641 \u0645\u0639 \u062F\u0641\u062A\u0631 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \xB7 sep.pdf + gl.xlsx\"\n         showMessage(callIndex)\n-        assertTrue(\"Assistant tool call has no readable label\", hasExactText(label))\n+        assertTrue(\"Assistant tool call has no\
+        \ readable label\", transcriptHas(label))\n         assertNoWireOrRawToolText()\n         showMessage(toolIndex)\n-        assertTrue(\"Tool result has no readable label\", hasExactText(label))\n-        tapExact(\"\u0627\u0644\u062A\u0641\u0627\u0635\u064A\u0644\")\n+        assertTrue(\"Tool result has no readable label\", transcriptHas(label))\n+        compose.onNode(inTranscript and matchesText(\"\u0627\u0644\u062A\u0641\u0627\u0635\u064A\u0644\")).performClick()\n+        settle()\n         assertTrue(\"Expanded facts need a note that the counts come from tool text\",\n-            hasExactText(\"\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u062F\u064A \u0645\u0646 \u0646\u0635 \u0646\u062A\u064A\u062C\u0629 \u0627\u0644\u0623\u062F\u0627\u0629\u060C \u0645\u0634 \u0645\u0646 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646\u0638\u0645\u0629\"))\n+            transcriptHas(\"\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u062F\u064A \u0645\u0646 \u0646\u0635 \u0646\u062A\u064A\
+        \u062C\u0629 \u0627\u0644\u0623\u062F\u0627\u0629\u060C \u0645\u0634 \u0645\u0646 \u0628\u064A\u0627\u0646\u0627\u062A \u0645\u0646\u0638\u0645\u0629\"))\n         assertNoWireOrRawToolText()\n         capture(\"02b-readable-tool-details\")\n-        tapExact(\"\u0623\u0642\u0644\")\n+        compose.onNode(inTranscript and matchesText(\"\u0623\u0642\u0644\")).performClick()\n+        settle()\n         showMessage(resultIndex)\n         listOf(\"\u0627\u0644\u0628\u064A\u0627\u0646\", \"\u0627\u0644\u0639\u062F\u062F\", \"\u062D\u0631\u0643\u0627\u062A \u0645\u0637\u0627\u0628\u0642\u0629\", \"240\", \"\u0641\u064A \u0627\u0644\u0628\u0646\u0643 \u0641\u0642\u0637\", \"360\", \"\u0627\u0644\u0625\u062C\u0645\u0627\u0644\u064A\", \"600\").forEach { cell ->\n-            assertTrue(\"Arabic result table did not display cell: $cell\", compose.onNodeWithText(cell).isDisplayed())\n+            assertTrue(\"Arabic result table did not display cell: $cell\", compose.onNode(inTranscript\
+        \ and matchesText(cell)).isDisplayed())\n         }\n-        assertFalse(\"The response showed pipe markup rather than cells\", hasText(\"| \u0627\u0644\u0628\u064A\u0627\u0646 |\"))\n+        assertFalse(\"The response showed pipe markup rather than cells\", transcriptHas(\"| \u0627\u0644\u0628\u064A\u0627\u0646 |\", substring = true))\n         assertNoWireOrRawToolText()\n         capture(\"03b-arabic-result-table\")\n \n-- \n2.34.1\n\n\nSELEOF\ngit apply /tmp/selector.patch\ngit add -A app .github/scripts\napp=$(git write-tree --prefix=app/)\nscripts=$(git write-tree --prefix=.github/scripts/)\necho \"APP=$app\"\necho \"SCRIPTS=$scripts\"\ntest \"$app\" = \"af89e72da6e516bdf3fa3b0897a98b4ec3563adc\"\ntest \"$scripts\" = \"bba0488e777ed4aa3a5c0cc19aac01d09023ff8c\"\necho \"TREE GATE OK\""
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0
+    - name: Python for Chaquopy
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: false
+    - name: Free disk space
+      run: 'df -h / | tail -1
+
+        sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+        sudo rm -rf /usr/local/lib/android/sdk/ndk
+
+        sudo rm -rf /usr/local/lib/android/sdk/system-images
+
+        sudo rm -rf /usr/local/lib/android/sdk/emulator
+
+        df -h / | tail -1
+
+        '
+    - name: Enable KVM
+      run: "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' \\\n  | sudo tee /etc/udev/rules.d/99-kvm4all.rules\nsudo udevadm control --reload-rules\nsudo udevadm trigger --name-match=kvm\n"
+    - name: AVD cache
+      uses: actions/cache@v4
+      id: avd-cache
+      with:
+        path: '~/.android/avd/*
+
+          ~/.android/adb*
+
+          ~/.android/debug.keystore
+
+          '
+        key: avd-api30-pixel5-x86_64-v2
+    - name: Create AVD and generate snapshot for caching
+      if: steps.avd-cache.outputs.cache-hit != 'true'
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: false
+        script: echo "AVD created for the cache"
+    - name: Warm the Gradle cache
+      run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+    - name: UI tests (shard ${{ matrix.shard }})
+      timeout-minutes: 25
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 30
+        profile: pixel_5
+        target: default
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: true
+        script: bash .github/scripts/run-instrumented.sh
+    - name: Pull the app's pictures and the workbook it wrote
+      if: always()
+      run: "set -uo pipefail\nmkdir -p screenshots exports\nbase=/data/data/dev.musaed.app/files\nadb exec-out run-as dev.musaed.app tar -cf - -C \"$base\" screenshots exports 2>/dev/null \\\n  | tar -xf - -C . || true\necho \"--- pulled ---\"\nls -l screenshots exports 2>/dev/null || true\necho \"--- the test's own steps ---\"\ncat exports/live-steps.log 2>/dev/null || echo \"no step log was written\"\nshopt -s nullglob\nfor f in exports/*; do\n  [ -f \"$f\" ] || continue\n  echo \"PULLED $(basename \"$f\") $(stat -c%s \"$f\") bytes\"\n  base64 -w0 \"$f\" | sed \"s|^|BASE64 $(basename \"$f\") |\"\n  echo\ndone\n"
+    - name: Say which test failed and where
+      if: always()
+      run: "shopt -s nullglob\nfor f in app/build/outputs/androidTest-results/connected/**/TEST-*.xml; do\n  python3 - \"$f\" <<'PYEOF'\nimport sys, xml.etree.ElementTree as ET\npath = sys.argv[1]\ntry:\n    root = ET.parse(path).getroot()\nexcept Exception as e:\n    print(f\"unreadable report {path}: {e}\")\n    sys.exit(0)\nfor case in root.iter(\"testcase\"):\n    for bad in list(case.findall(\"failure\")) + list(case.findall(\"error\")):\n        print(f\"FAILED {case.get('classname')}.{case.get('name')}\")\n        body = (bad.text or \"\").strip().splitlines()\n        for line in body[:40]:\n            print(\"    \" + line)\nPYEOF\ndone\n"
+    - name: Check the workbook against figures computed outside the app
+      if: always()
+      env:
+        LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+      run: "set -uo pipefail\nshopt -s nullglob\nbooks=(exports/*.xlsx)\nif [ ${#books[@]} -eq 0 ]; then\n  # A live run was asked for a workbook and wrote none: that has proved nothing, and a\n  # green step here is the skip that reads like a pass - the next person sees the tick\n  # and believes a file exists. An ordinary run never asked for one, so it says so and\n  # moves on rather than going red for a file it was never going to produce.\n  if [ \"${LIVE_TEST:-false}\" = \"true\" ]; then\n    echo \"this live run was asked for a workbook and wrote none, so there is nothing to check\" >> \"$GITHUB_STEP_SUMMARY\"\n    echo \"::error::no workbook was written in this live run\"\n    exit 1\n  fi\n  echo \"not a live run: no workbook was asked for, so there is nothing to check\" >> \"$GITHUB_STEP_SUMMARY\"\n  echo \"no workbook was asked for in this run\"\n  exit 0\nfi\npython3 -m pip install --quiet openpyxl\nfailed=0\nfor b in \"${books[@]}\"; do\n  echo \"== $b\"\n  ls -l \"$b\"\n  if\
+        \ ! python3 .github/scripts/check-workbook.py \"$b\" | tee -a \"$GITHUB_STEP_SUMMARY\"; then\n    echo \"WORKBOOK CHECK FAILED for $b\"\n    failed=1\n  fi\ndone\nexit \"$failed\"\n"
+    - name: No document outside the fixture generator
+      if: always()
+      run: python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Shard summary
+      if: always()
+      run: "python3 .github/scripts/test-summary.py \"Instrumented UI tests, shard ${{ matrix.shard }} of 3\" \\\n  \"app/build/outputs/androidTest-results/connected/**/TEST-*.xml\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n"

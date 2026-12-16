@@ -1,0 +1,53 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt b/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt
+index 4f7400c..2785456 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ReconcileTableCard.kt
+@@ -97,7 +97,9 @@ internal fun ReconcileTableCard(preview: ReconcilePreview, modifier: Modifier =
+                 fontWeight = FontWeight.SemiBold,
+                 color = MaterialTheme.colorScheme.onSurface,
+                 maxLines = 1,
+-                modifier = Modifier.weight(1f)
++                modifier = Modifier
++                    .weight(1f)
++                    .padding(horizontal = CELL_GAP)
+             )
+             TotalCell(preview.debitTotal)
+             TotalCell(preview.creditTotal)
+@@ -124,7 +126,8 @@ private fun RowScope.HeaderCell(text: String, width: Dp?) {
+         color = MaterialTheme.colorScheme.onSurfaceVariant,
+         textAlign = TextAlign.Start,
+         maxLines = 1,
+-        modifier = if (width != null) Modifier.width(width) else Modifier.weight(1f)
++        modifier = (if (width != null) Modifier.width(width) else Modifier.weight(1f))
++            .padding(horizontal = CELL_GAP)
+     )
+ }
+ 
+@@ -138,7 +141,8 @@ private fun RowScope.BodyCell(text: String, width: Dp?, muted: Boolean = false)
+         textAlign = TextAlign.Start,
+         maxLines = 1,
+         overflow = TextOverflow.Ellipsis,
+-        modifier = if (width != null) Modifier.width(width) else Modifier.weight(1f)
++        modifier = (if (width != null) Modifier.width(width) else Modifier.weight(1f))
++            .padding(horizontal = CELL_GAP)
+     )
+ }
+ 
+@@ -151,9 +155,16 @@ private fun RowScope.TotalCell(text: String) {
+         color = MaterialTheme.colorScheme.onSurface,
+         textAlign = TextAlign.Start,
+         maxLines = 1,
+-        modifier = Modifier.width(AMOUNT_WIDTH)
++        modifier = Modifier
++            .width(AMOUNT_WIDTH)
++            .padding(horizontal = CELL_GAP)
+     )
+ }
+ 
+ private val DATE_WIDTH = 52.dp
+ private val AMOUNT_WIDTH = 82.dp
++
++// The description cell and the amount cells sit edge to edge, so a long description
++// ran straight into the figure ("3,931.81TRANSFER OUT REF 252"). Every cell keeps this
++// gap on both sides, which leaves a clean space between the columns without moving them.
++private val CELL_GAP = 4.dp

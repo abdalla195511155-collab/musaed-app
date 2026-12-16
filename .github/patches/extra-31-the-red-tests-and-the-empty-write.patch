@@ -1,0 +1,157 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+index 5dcfd78..1be3a79 100644
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -221,7 +221,8 @@ const val WRITE_ROWS_SENTENCE =
+         "openpyxl, and this is the case it is for. One script that reads the attached files and " +
+         "saves the finished workbook into outputs/, not a loop of small scripts, and never a " +
+         "figure written as a string: a number stored as text cannot be summed and the person " +
+-        "reading it cannot tell. write_file is for plain text rows only. run_python is also how " +
++        "reading it cannot tell. write_file is for plain text rows only, a csv or a one-sheet xlsx. " +
++        "run_python is also how " +
+         "you look at a file whose shape you do not know: print the first rows, the page count, " +
+         "the header, a traceback."
+ 
+diff --git a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+index d22efc5..beeaf53 100644
+--- a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
++++ b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+@@ -545,6 +545,10 @@ object ScaleTools {
+                     "Refused, and nothing was written: sheet \"$name\" has ${columns.size} columns " +
+                         "and write_rows writes at most $MAX_COLUMNS."
+                 )
++                // Row 1 is the header when the sheet has one, so a data row's number is one
++                // higher than its index there. The answer names cells by that number, and naming
++                // the row above the one that holds the figure sends the model to the wrong cell.
++                val firstRow = if (columns.isEmpty()) 1 else 2
+                 val dataRows = (sheet["rows"] as? JsonArray)?.mapIndexed { rowIndex, rowNode ->
+                     val rowCells = rowNode as? JsonArray ?: throw Refused(
+                         "Refused, and nothing was written: row ${rowIndex + 1} of \"$name\" is not an " +
+@@ -553,7 +557,7 @@ object ScaleTools {
+                     rows++
+                     cells += rowCells.size
+                     rowCells.mapIndexed { column, cellNode ->
+-                        cellOf(cellNode, "$name!${XlsxOut.reference(column, rowIndex + 1)}", textFigures)
++                        cellOf(cellNode, "$name!${XlsxOut.reference(column, rowIndex + firstRow)}", textFigures)
+                     }
+                 } ?: emptyList()
+                 val total = (sheet["total_row"] as? JsonArray)?.mapIndexed { column, cellNode ->
+@@ -781,10 +785,15 @@ object ScaleTools {
+                     columnTypes = types
+                 )
+                 if (written.rows == 0L) {
++                    // A filter that matched nothing is the empty result, not a failure of the
++                    // tool: the row says "no results" instead of red, and the model is still told
++                    // the count. Without the kind this one answer was the only empty path that
++                    // looked like a plain refusal.
+                     return Answer(
+                         "Nothing was written: no row of ${found.name} matched " +
+                             (where?.takeIf { it.isNotBlank() }?.let { "`$it`" } ?: "the filter") + ".",
+-                        true
++                        true,
++                        McpFailureKind.EMPTY
+                     )
+                 }
+                 val mime = if (format == "csv") "text/csv"
+diff --git a/app/src/test/java/dev/musaed/app/PromptToolChoiceTest.kt b/app/src/test/java/dev/musaed/app/PromptToolChoiceTest.kt
+index ee52202..758cec8 100644
+--- a/app/src/test/java/dev/musaed/app/PromptToolChoiceTest.kt
++++ b/app/src/test/java/dev/musaed/app/PromptToolChoiceTest.kt
+@@ -25,15 +25,28 @@ class PromptToolChoiceTest {
+         )
+     }
+ 
++    /**
++     * run_python is named for two jobs now, not one.
++     *
++     * It used to be "for looking at a file ... and for nothing else", and the first task with no
++     * purpose-built tool - a workbook whose cells have to be formulas - was then refused the only
++     * tool that could have written it. The ceiling is stated instead of the ban: the structured
++     * writer first, code for what it cannot draw. So the test asserts both halves, and the failure
++     * mode that is still the reason to prefer the writer.
++     */
+     @Test
+-    fun run_python_is_scoped_to_exploration() {
++    fun run_python_is_named_for_exploration_and_for_the_workbook_only_it_can_draw() {
+         assertTrue(
+-            "run_python has to be described as looking at a file, not building the file",
+-            DEFAULT_SYSTEM_PROMPT.contains("run_python is for looking at a file")
++            "run_python has to be described as the way to look at a file whose shape is unknown",
++            DEFAULT_SYSTEM_PROMPT.contains("look at a file")
+         )
+         assertTrue(
+-            "and it has to say what goes wrong when it is used to build one",
+-            DEFAULT_SYSTEM_PROMPT.contains("figures as text")
++            "and as the way to build a workbook the structured writer cannot draw",
++            DEFAULT_SYSTEM_PROMPT.contains("openpyxl")
++        )
++        assertTrue(
++            "and it has to say what goes wrong when a figure is written as text",
++            DEFAULT_SYSTEM_PROMPT.contains("stored as text cannot be summed")
+         )
+     }
+ }
+diff --git a/app/src/test/java/dev/musaed/app/data/SettingsPromptUpgradeTest.kt b/app/src/test/java/dev/musaed/app/data/SettingsPromptUpgradeTest.kt
+index cc054f8..1295c43 100644
+--- a/app/src/test/java/dev/musaed/app/data/SettingsPromptUpgradeTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/SettingsPromptUpgradeTest.kt
+@@ -63,12 +63,25 @@ class SettingsPromptUpgradeTest {
+         assertTrue("the user's own words stay", settings.startsWith("You are Musaed. Be concise."))
+     }
+ 
++    /**
++     * A custom prompt keeps its own words, and gains the sentences the tools need.
++     *
++     * It used to be kept exactly, and that is no longer the contract: a prompt written before
++     * write_rows existed cannot mention it, and the person who wrote it is not going to be asked
++     * to edit their own prompt for a tool they have never seen. The app appends its own sentences
++     * once, after the user's words, which stay first and stay whole.
++     */
+     @Test
+-    fun `a custom prompt with no old instruction is kept exactly`() {
++    fun `a custom prompt keeps its own words and gains the sentences the tools need`() {
+         val custom = "ردود قصيرة بالعربي"
+         val saved = """{"systemPrompt":${quote(custom)}}"""
+ 
+-        assertEquals(custom, storeWith(saved).settings.value.systemPrompt)
++        val prompt = storeWith(saved).settings.value.systemPrompt
++
++        assertTrue("the user's own words come first and stay whole", prompt.startsWith(custom))
++        assertTrue("and the write-rows sentence is added after them", prompt.contains(WRITE_ROWS_SENTENCE))
++        assertTrue("and so is the rule for a failed call", prompt.contains(FALLBACK_SENTENCE))
++        assertEquals("appending is idempotent", prompt, repairSystemPrompt(prompt))
+     }
+ 
+     @Test
+diff --git a/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt b/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt
+index dc88cf1..1af3916 100644
+--- a/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/scale/WriteRowsTest.kt
+@@ -65,8 +65,10 @@ class WriteRowsTest {
+         assertFalse("a number must not be written as a string cell: $debit", debit.contains("t=\"inlineStr\""))
+         assertTrue("the figure must be the cell's own value: $debit", debit.contains("<v>3905.23</v>"))
+         // And it must not be anywhere in the text of the sheet, which is where a figure stored as
+-        // text would be.
+-        assertFalse("the figure was also written as text", xml.contains(">3905.23<"))
++        // text would be. A <v> is the number cell's own value, not text: only a <t> run counts.
++        // This assertion used to look for ">3905.23<" anywhere in the sheet, which the number cell
++        // itself contains - it failed on the cell the line above had just proved correct.
++        assertFalse("the figure was also written as text", xml.contains(">3905.23</t>"))
+     }
+ 
+     @Test
+@@ -104,9 +106,13 @@ class WriteRowsTest {
+         val xml = sheetXml(written.single())
+         assertTrue("a string must stay a string cell", cellOf(xml, "A2").contains("t=\"inlineStr\""))
+         assertTrue("and its characters must be kept", cellOf(xml, "A2").contains("1,234.50"))
++        // One cell, not two. {"text":"1,234.50"} was asked for as text, so it is not an accident
++        // to report; the bare "3905.23" is a figure that arrived as a string, and that is the one
++        // the answer has to name. The assertion used to demand 2 and the tool says 1, which is
++        // the tool's own rule: it flags strings, not explicit text cells.
+         assertTrue(
+             "the answer has to say what it did with the figures: ${answer.text}",
+-            answer.text.contains("arrived as text") && answer.text.contains("2 cell(s)")
++            answer.text.contains("arrived as text") && answer.text.contains("1 cell(s)")
+         )
+     }
+ 

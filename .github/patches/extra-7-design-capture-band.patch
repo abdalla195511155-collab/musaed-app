@@ -1,0 +1,53 @@
+--- a/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/DesignCaptureTest.kt
+@@ -248,7 +248,7 @@
+         }
+         if (accepted) {
+             assertTrue("screen $number: ${file.name} was written with no bytes in it", file.length() > 10_000)
+-            captured[number] = "${file.name} ${file.length()} bytes, $measured distinct colours in the lower third"
++            captured[number] = "${file.name} ${file.length()} bytes, $measured distinct colours in the middle of the frame"
+             Log.i(TAG, "CAPTURED $number -> ${file.name} ${file.length()} bytes ($measured colours, frame $attempt)")
+             return
+         }
+@@ -258,18 +258,29 @@
+         runCatching { file.copyTo(kept, overwrite = true) }
+         // Out of exports/: a refused picture must not sit beside the eight under a capture's name.
+         runCatching { file.delete() }
+-        val why = "the frame stayed flat: $measured distinct colour(s) in the lower third after " +
++        val why = "the frame stayed flat: $measured distinct colour(s) between a fifth and four fifths " +
++            "of its height after " +
+             "${PAINT_TRIES * PAINT_STEP_MS}ms of frames, so nothing was painted where the rows should be" +
+             " (the refused frame is kept as exports/failed/${kept.name})"
+         refused[number] = why
+         throw AssertionError("screen $number: $why")
+     }
+ 
++    /**
++     * How many distinct colours the picture holds between a fifth and four fifths of its height.
++     *
++     * Not the lower third, which is what the first version measured. A full-height sheet draws its
++     * rows where its content is and leaves the bottom third as empty dark space, so that ruler
++     * refused a perfectly good add-ons list at three colours: the ruler was wrong, not the screen.
++     * The band also skips the status bar and the gesture area, which have nothing to do with
++     * whether the app has painted.
++     */
+     private fun distinctColours(file: File): Int {
+         val bitmap = BitmapFactory.decodeFile(file.path) ?: return 0
+         val colours = HashSet<Int>()
+-        var y = (bitmap.height * 2) / 3
+-        while (y < bitmap.height) {
++        val bottom = (bitmap.height * 80) / 100
++        var y = (bitmap.height * 20) / 100
++        while (y < bottom) {
+             var x = 0
+             while (x < bitmap.width) {
+                 colours.add(bitmap.getPixel(x, y))
+@@ -356,7 +367,7 @@
+         const val PAINT_TRIES = 30
+         const val PAINT_STEP_MS = 100L
+ 
+-        /** A sheet whose rows have drawn is never one colour; a flat body is. */
++        /** A frame with a drawn sheet in it is never one colour; a flat body is. */
+         const val PAINTED = 40
+ 
+         /** Any real screen has more than this; it is a floor against a black rectangle, not a verdict. */

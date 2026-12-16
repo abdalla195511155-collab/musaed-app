@@ -136,14 +136,20 @@ if [ -n "${MUSAED_API_KEY:-}" ]; then
   if [ -n "${MUSAED_BASE_URL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedBaseUrl="${MUSAED_BASE_URL}")
   fi
-  if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
-    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
-  fi
   if [ -n "${MUSAED_MODEL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
   fi
 else
   echo "no live key supplied: the reconciliation test will skip"
+fi
+
+# The workflow's own token, not only on live runs: the two classes that read a real repository hit
+# GitHub's 60-an-hour unauthenticated budget from a shared runner IP and were being skipped or
+# failed for it. With the token the budget is 1,000 an hour for this repository. Absent on a fork,
+# and then the tests skip with the reason named.
+if [ -n "${MUSAED_GITHUB_TOKEN:-}" ]; then
+  echo "a github token was supplied: the repository-reading tests will use it"
+  LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedGithubToken="${MUSAED_GITHUB_TOKEN}")
 fi
 
 SELECTION=(-Pandroid.testInstrumentationRunnerArguments.package=dev.musaed.app)
@@ -152,6 +158,9 @@ if [ -n "${TEST_CLASS:-}" ]; then
   # ordinary run still picks up every class.
   SELECTION=(-Pandroid.testInstrumentationRunnerArguments.class="${TEST_CLASS}")
 fi
+
+adb logcat -b main -G 16M || true
+adb logcat -b main -c || true
 
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
   "${SELECTION[@]}"
@@ -185,14 +194,49 @@ fi
 # On API 30 the shell cannot read another app's external files directory ("Permission denied"),
 # and the app writes its pictures and its workbook into its internal files directory anyway, so
 # they are streamed out as the app's own uid with run-as and untarred here.
-adb exec-out run-as dev.musaed.app tar -cf - \
-  -C /data/data/dev.musaed.app/files screenshots exports \
-  > device-files.tar 2>/dev/null || true
-tar -xf device-files.tar 2>/dev/null || true
 for dir in screenshots exports; do
   mkdir -p "./$dir"
-  echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
+  archive=$(mktemp)
+  # One missing directory must not block the other. Keep adb/tar errors in the emulator log.
+  if adb exec-out run-as dev.musaed.app tar -cf - -C files "$dir" > "$archive"; then
+    tar -xf "$archive" || echo "::warning::Could not extract app-private $dir"
+  else
+    echo "::warning::Could not pull app-private $dir"
+  fi
+  rm -f "$archive"
 done
+# Recover the synthetic test's evidence even if Gradle already cleaned up app files.
+# Reconstruct only whole files; a truncated log must not produce a plausible partial workbook.
+adb logcat -b main -d -v raw -s MusaedExport:I > finance-evidence.log || true
+python3 - finance-evidence.log <<'PYEOF'
+import base64, collections, pathlib, re, sys
+
+parts = collections.defaultdict(dict)
+allowed = re.compile(r"(?:0[0-6][a-z]?-|picker-failure-|finance-combined-verified)[a-zA-Z0-9._-]*")
+for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+    fields = line.split()
+    if len(fields) != 4 or not allowed.fullmatch(fields[1]) or not fields[2].isdigit():
+        continue
+    kind, name, index, value = fields
+    part = int(index)
+    if kind == "PART":
+        try:
+            parts[name][part] = base64.b64decode(value, validate=True)
+        except ValueError:
+            continue
+    elif kind == "DONE" and value.isdigit():
+        chunks = parts.pop(name, {})
+        if len(chunks) == part and all(i in chunks for i in range(part)):
+            data = b"".join(chunks[i] for i in range(part))
+            if len(data) == int(value):
+                pathlib.Path("exports", name).write_bytes(data)
+                continue
+        print(f"::warning::Incomplete evidence in log: {name}")
+PYEOF
+for dir in screenshots exports; do
+  echo "$dir: $(find "./$dir" -type f | wc -l) file(s)"
+done
+adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300 || true
 # Whatever the test framework itself photographed, on a failed test.
 adb pull /sdcard/Android/media/dev.musaed.app/additional_test_output ./additional_test_output 2>&1 | tail -2 || true
 echo "additional_test_output: $(find ./additional_test_output -type f 2>/dev/null | wc -l) file(s)"

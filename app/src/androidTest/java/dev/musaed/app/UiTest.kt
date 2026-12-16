@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasText
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -172,9 +174,14 @@ abstract class AppUiTest {
     }
 
     protected fun seedKey(
-        label: String = "مفتاح تجريبي",
+        // The label the app draws under an answer is the key's own label, so it has to be honest:
+        // neither «مفتاح تجريبي» (which the owner asked to remove) nor a real provider's name on a
+        // canned reply. "test" says what it is without announcing anything.
+        label: String = "test",
         baseUrl: String = "https://api.openai.com/v1",
-        model: String = "gpt-4o-mini",
+        // His model by default: a screenshot from a run is meant to look like his phone. The reply
+        // is canned and the label says "test", so nothing claims his model answered.
+        model: String = "nvidia/nemotron-3.5-super-vl-120b-a12b",
         apiKey: String = "sk-test-key",
         provider: Provider = Provider.OPENAI
     ): ApiKey {
@@ -242,6 +249,26 @@ abstract class AppUiTest {
             if (hasExactText(text)) return true
         }
         return hasExactText(text)
+    }
+
+    /**
+     * Scrolls one named list until this text is composed.
+     *
+     * [scrollToText] takes the first scrollable it finds, and on the Files screen the drawer's own
+     * list is composed first, so the scroll went nowhere and a row that was simply below the fold
+     * read as a row that did not exist. A list that matters names itself.
+     */
+    protected fun scrollListTo(tag: String, text: String, timeoutMs: Long = 15_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val reached = runCatching {
+                compose.onNodeWithTag(tag).performScrollToNode(hasText(text, substring = true))
+                true
+            }.getOrDefault(false)
+            if (reached && hasText(text)) return
+            Thread.sleep(150)
+        }
+        throw AssertionError("the list '$tag' never reached: $text; on screen: ${screenText()}")
     }
 
     protected fun waitForText(text: String, timeoutMs: Long = 15_000) {
@@ -393,6 +420,158 @@ abstract class AppUiTest {
     }
 
     protected fun fieldCount(): Int = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
+
+    /**
+     * Types into the field that carries [label], not into "the third field on screen".
+     *
+     * The key dialog gained a field and the indexes in the tests silently started pointing at the
+     * wrong one: a test typed an API key into the model field and still passed, because it only
+     * checked that something was typed. The label is the thing the user reads, so the label is
+     * what a test should follow. A label sits inside its field's bounds, which is how the field is
+     * found here.
+     */
+    protected fun typeIntoLabelledField(label: String, value: String) {
+        val fields = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+        val labelNode = compose.onAllNodesWithText(label, substring = false).fetchSemanticsNodes()
+            .firstOrNull { it.boundsInRoot.height > 0f }
+            ?: throw AssertionError("no field labelled «$label» on screen")
+        val band = labelNode.boundsInRoot
+        val index = fields.indexOfFirst { field ->
+            val box = field.boundsInRoot
+            box.top <= band.top && band.top <= box.bottom
+        }
+        if (index < 0) throw AssertionError("the label «$label» is not inside any field")
+        val node = compose.onAllNodes(hasSetTextAction())[index]
+        runCatching { node.performScrollTo() }
+        node.performTextClearance()
+        node.performTextInput(value)
+        settle()
+    }
+
+    /**
+     * Clicks the switch on the row that carries [label].
+     *
+     * "The last toggle on screen" was how the failover test found its switch, and a new settings
+     * section below it turned that into a different switch: the assertion failed while the app was
+     * right. The row's own label is stable, so the switch is the toggle that shares its band.
+     */
+    protected fun tapToggleOnRowOf(label: String) {
+        scrollToText(label)
+        val band = compose.onAllNodesWithText(label, substring = false).fetchSemanticsNodes()
+            .firstOrNull { it.boundsInRoot.height > 0f }
+            ?.boundsInRoot ?: throw AssertionError("no row labelled «$label»")
+        val toggles = compose.onAllNodes(isToggleable()).fetchSemanticsNodes()
+        val index = toggles.indexOfFirst { toggle ->
+            val box = toggle.boundsInRoot
+            box.top < band.bottom && band.top < box.bottom
+        }
+        if (index < 0) throw AssertionError("no switch on the row labelled «$label»")
+        compose.onAllNodes(isToggleable())[index].performClick()
+        compose.waitForIdle()
+    }
+
+    /**
+     * Taps a card row by the text on it, where the text actually is.
+     *
+     * A Compose click on a card's own text does not always reach the card's click handler: the
+     * pointer lands on the text node, the row never hears it, and the screen looks frozen. This
+     * sends a real tap to the coordinates the text occupies.
+     */
+    /**
+     * Taps a card row by the beginning of its text.
+     *
+     * A catalog row reads "finance (8 مهارة)", and a plain contains-match for "finance" also hits
+     * the plugin's description ("Streamline finance and accounting workflows…"), which is a label
+     * and not a row: the tap landed on prose and nothing happened.
+     */
+    protected fun tapRowStartingWith(text: String) {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        )
+        val node = device.wait(
+            androidx.test.uiautomator.Until.findObject(
+                androidx.test.uiautomator.By.textStartsWith(text)
+            ),
+            10_000
+        ) ?: throw AssertionError("no row starting with «$text»")
+        node.click()
+        settle()
+    }
+
+    /**
+     * Skips the test, saying so, when api.github.com cannot be reached from this emulator.
+     *
+     * Two classes in this suite read a real repository: the add-on install, and the component
+     * library's review of a plugin folder. That is the one thing about them a network-less
+     * emulator cannot check, and a run that fails on it says "the app is broken" when the truth is
+     * "this machine has no route out". So the test asks the network first, and when there is none
+     * it is reported as skipped with this sentence, which the job summary prints by name.
+     *
+     * The code those tests drive is covered offline: the classifier and the plugin reader are pure
+     * and unit-tested against fixture trees, and the install path is covered by the extension
+     * tests. What is lost is "the live read works today", which is exactly what needs a network.
+     */
+    protected fun requireGitHub(what: String) {
+        // The real endpoint the scan calls, not /rate_limit: an unauthenticated IP can answer the
+        // rate-limit page with 200 and still refuse every repository read with 403. A run that
+        // tripped the limit used to report "the app never reached the review", which is a lie
+        // about the app and a fact about the runner's shared IP.
+        val probe = httpStatus("https://api.github.com/repos/anthropics/knowledge-work-plugins")
+        android.util.Log.i("MusaedNet", "github probe for $what: $probe")
+        val readable = probe.startsWith("HTTP 200")
+        val why = when {
+            readable -> ""
+            probe.contains("403") || probe.contains("429") ->
+                "$what reads github.com and this emulator was rate limited by GitHub ($probe)"
+            else -> "$what reads github.com and this emulator could not reach api.github.com ($probe)"
+        }
+        org.junit.Assume.assumeTrue(why, readable)
+    }
+
+    /** One GET, off the main thread, returning "HTTP <code>" or the failure. */
+    private fun httpStatus(url: String): String {
+        var said = "the request did not finish within 10s"
+        val worker = Thread {
+            said = runCatching {
+                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 8_000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                // The same credential the scan will use: without it this measures the 60-an-hour
+                // anonymous budget, which is not what the app is about to spend.
+                val token = dev.musaed.app.Graph.settings.settings.value.githubToken
+                if (token.isNotBlank()) {
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                }
+                try {
+                    "HTTP ${connection.responseCode}"
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
+        }
+        worker.start()
+        worker.join(10_000)
+        return said
+    }
+
+    protected fun tapRowText(text: String) {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        )
+        val node = device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(text)),
+            5_000
+        ) ?: device.wait(
+            // A row often carries more than its name: "finance (8 مهارة)" is one line of text.
+            androidx.test.uiautomator.Until.findObject(
+                androidx.test.uiautomator.By.textContains(text)
+            ),
+            5_000
+        ) ?: throw AssertionError("no row showing «$text»")
+        node.click()
+        settle()
+    }
 
     protected fun tapField(index: Int) {
         compose.onAllNodes(hasSetTextAction())[index].performClick()

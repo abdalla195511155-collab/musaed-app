@@ -1,0 +1,45 @@
+diff --git a/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt b/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt
+index 7da5f45..969e755 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ReconcileReceiptTest.kt
+@@ -101,9 +101,16 @@ class ReconcileReceiptTest {
+             "the result has to name the file the store kept: ${result.text.takeLast(300)}",
+             result.text.contains(artifact.name)
+         )
++        // The sentence the tool writes now tells the model NOT to pass the rows to write_file,
++        // and a bare substring match on "pass them to write_file" matches that negation: a correct
++        // receipt was being read as a wrong one. What must not happen is an instruction to do it.
+         assertFalse(
+             "the result must not ask for a write_file pass: ${result.text.take(300)}",
+-            result.text.contains("pass them to write_file")
++            Regex("(?<!not )pass them to write_file").containsMatchIn(result.text)
++        )
++        assertTrue(
++            "the result has to say the workbook is written and not to build it again",
++            result.text.contains("do not pass them to write_file")
+         )
+     }
+
+
+diff --git a/app/src/androidTest/java/dev/musaed/app/UiTest.kt b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
+index 5699d82..6d819ea 100644
+--- a/app/src/androidTest/java/dev/musaed/app/UiTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/UiTest.kt
+@@ -352,7 +352,16 @@ abstract class AppUiTest {
+         val deadline = System.currentTimeMillis() + timeoutMs
+         while (System.currentTimeMillis() < deadline) {
+             if (manualClock) compose.mainClock.advanceTimeBy(100)
+-            if (condition()) return
++            // Espresso refuses a second interrogation while one is still in flight and throws
++            // "Already interrogating!". That is a race between this loop and the click that just
++            // returned, not a fact about the app, so the loop waits a tick and asks again instead
++            // of failing a test on the harness's own timing.
++            val held = runCatching { condition() }.getOrElse { failure ->
++                val message = failure.message.orEmpty()
++                if (failure is IllegalStateException && message.contains("interrogating")) false
++                else throw failure
++            }
++            if (held) return
+             Thread.sleep(100)
+         }
+         // A timeout that only says "a condition" costs a twenty minute run to understand. What was

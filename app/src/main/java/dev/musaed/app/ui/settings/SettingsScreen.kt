@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,9 +68,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.ApiKey
+import dev.musaed.app.data.CatalogModel
+import dev.musaed.app.data.ModelCatalog
 import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.KeyHealth
 import dev.musaed.app.data.Provider
+import dev.musaed.app.data.MemoryStore
 import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
 
 private data class Preset(
@@ -87,7 +93,7 @@ private val presets = listOf(
     Preset("NVIDIA", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-lightning-30b-a3b", Provider.OPENAI)
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
@@ -97,6 +103,8 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val storageError by viewModel.storageError.collectAsState()
     val artifacts by dev.musaed.app.Graph.artifacts.artifacts.collectAsState()
+    val memoryStore: MemoryStore = dev.musaed.app.Graph.memory
+    val memories by memoryStore.notes.collectAsState()
     val storageUsed = artifacts.sumOf { it.sizeBytes }
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -240,6 +248,139 @@ fun SettingsScreen(
             }
 
             item {
+                // The one place the permission choice lives. It is here and not in the chat because
+                // the owner of this app asked for the prompt to be gone: a turn never stops to ask,
+                // and the only trace of a tool running is its line in the turn's steps.
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("السماح للكل", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (settings.allowAllTools) {
+                                    "كل أداة ومهارة بتشتغل على طول من غير سؤال. " +
+                                        "اللي بيحصل بتشوفه في خطوات الدور."
+                                } else {
+                                    "الأدوات اللي محتاجة إذن مش هتشتغل، وهيتكتب في خطوات الدور إنها اتوقفت."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.allowAllTools,
+                            onCheckedChange = viewModel::setAllowAllTools
+                        )
+                    }
+                }
+            }
+
+            item {
+                // What the phone itself measured on the last turn, not what a development machine
+                // measured once: first token, the whole turn, the request size, the tools that ran.
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("الأداء", style = MaterialTheme.typography.bodyLarge)
+                        val numbers = remember { dev.musaed.app.data.Timings.lastTurn() }
+                        if (numbers.isEmpty()) {
+                            Text(
+                                "لسه مفيش دور اتسجل على الجهاز ده. أول ما تبعت رسالة، الأرقام الحقيقية هتظهر هنا.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            numbers.forEach { (label, value) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        value,
+                                        style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodyMedium)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                // One field for the search provider, shaped like the API-key sheet: pick a company,
+                // paste its key. Empty means the keyless provider answers, which needs no account.
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("البحث في الويب", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = if (settings.searchKey.isBlank()) {
+                                "دلوقتي بيبحث من غير مفتاح (DuckDuckGo). لو حطيت مفتاح، المزوّد ده هو اللي هيجاوب."
+                            } else {
+                                "المزوّد الشغال: ${settings.searchProvider} · لو المفتاح اترفض بيرجع للي من غير مفتاح."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "keyless" to "من غير مفتاح",
+                                "brave" to "Brave",
+                                "tavily" to "Tavily",
+                                "google_cse" to "Google CSE"
+                            ).forEach { (id, name) ->
+                                FilterChip(
+                                    selected = settings.searchProvider == id,
+                                    onClick = { viewModel.setSearchProvider(id, settings.searchKey) },
+                                    label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        if (settings.searchProvider != "keyless") {
+                            Spacer(Modifier.height(8.dp))
+                            var searchKey by remember(settings.searchKey) {
+                                mutableStateOf(settings.searchKey)
+                            }
+                            OutlinedTextField(
+                                value = searchKey,
+                                onValueChange = { searchKey = it },
+                                label = {
+                                    Text(
+                                        if (settings.searchProvider == "google_cse") "المفتاح:cx"
+                                        else "مفتاح ${settings.searchProvider}"
+                                    )
+                                },
+                                singleLine = true,
+                                textStyle = dev.musaed.app.ui.ltrStyle(
+                                    MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            TextButton(
+                                onClick = { viewModel.setSearchProvider(settings.searchProvider, searchKey.trim()) }
+                            ) { Text("حفظ المفتاح") }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(14.dp),
@@ -250,7 +391,7 @@ fun SettingsScreen(
                     Column(Modifier.padding(14.dp)) {
                         Text("الكونكتورز", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "سيرفرات MCP وأدواتها، وصلاحيات كل أداة: اسأل أو اسمح أو امنع.",
+                            "سيرفرات MCP وأدواتها. الأدوات بتشتغل على طول؛ التحكم في السماح من «السماح للكل» فوق.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -353,6 +494,54 @@ fun SettingsScreen(
             }
 
             item {
+                Text("الذاكرة", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            "اللي التطبيق فاكره عنك",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "بيتحفظ من كلامك في المحادثة، وبيظهر للموديل في أول كل دور. " +
+                                "اللي هنا هو كل اللي محفوظ، وتقدر تمسح أي سطر أو تمسح الكل.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (memories.isEmpty()) {
+                            Text(
+                                "لسه مفيش حاجة محفوظة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                        memories.forEach { note ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) {
+                                Text(
+                                    note.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { memoryStore.forget(note.id) }) { Text("امسح") }
+                            }
+                        }
+                        if (memories.isNotEmpty()) {
+                            TextButton(onClick = { memoryStore.clear() }) { Text("امسح الكل") }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Text("تعليمات النظام", style = MaterialTheme.typography.bodyLarge)
             }
             item {
@@ -372,8 +561,10 @@ fun SettingsScreen(
                         Text("حفظ التعليمات")
                     }
                     TextButton(onClick = {
-                        promptDraft = DEFAULT_SYSTEM_PROMPT
-                        viewModel.setSystemPrompt(DEFAULT_SYSTEM_PROMPT)
+                        // Blank, not a copy of today's text: the app's default then follows the
+                        // build the user is running instead of freezing this version's wording.
+                        promptDraft = ""
+                        viewModel.setSystemPrompt("")
                     }) { Text("إرجاع") }
                 }
             }
@@ -575,6 +766,24 @@ internal fun KeyEditorDialog(
     var visible by remember { mutableStateOf(false) }
     var priceIn by remember { mutableStateOf(if (initial.priceInPerMillion > 0) initial.priceInPerMillion.toString() else "") }
     var priceOut by remember { mutableStateOf(if (initial.priceOutPerMillion > 0) initial.priceOutPerMillion.toString() else "") }
+    var thinking by remember { mutableStateOf(initial.thinking) }
+    // The model is picked from what the endpoint actually serves; typing one is the last row of
+    // that list, not the way in. `manual` is true only after the person chose that last row.
+    var manual by remember { mutableStateOf(false) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var models by remember { mutableStateOf(ModelCatalog.bundled(initial.provider, initial.baseUrl)) }
+    var search by remember { mutableStateOf("") }
+    LaunchedEffect(provider, baseUrl, apiKey) {
+        if (baseUrl.isBlank() || apiKey.isBlank()) return@LaunchedEffect
+        val live = ModelCatalog.live(
+            ApiKey(label = label, baseUrl = baseUrl, apiKey = apiKey, model = model, provider = provider)
+        )
+        if (live.isNotEmpty()) models = live
+    }
+    var effort by remember { mutableStateOf(initial.reasoningEffort) }
+    var maxOut by remember {
+        mutableStateOf(if (initial.maxOutputTokens > 0) initial.maxOutputTokens.toString() else "")
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -641,9 +850,14 @@ internal fun KeyEditorDialog(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     label = { Text("الرابط الأساسي") },
-                    singleLine = true,
+                    // A base URL is longer than the sheet is wide: wrapped, the whole value is on
+                    // screen; on one line its tail was cut and the reader could not check it.
+                    singleLine = false,
+                    maxLines = 3,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    textStyle = dev.musaed.app.ui.ltrStyle(
+                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (dev.musaed.app.data.NetSafety.isPublicPlainHttp(baseUrl)) {
@@ -655,14 +869,61 @@ internal fun KeyEditorDialog(
                     Spacer(Modifier.height(8.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("الموديل") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (manual) {
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text("الموديل") },
+                        singleLine = true,
+                        // The value is an id, not a sentence: laid out LTR so its beginning is on
+                        // screen instead of being clipped by the sheet's right-to-left flow.
+                        textStyle = dev.musaed.app.ui.ltrStyle(
+                            MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                        ),
+                        trailingIcon = {
+                            TextButton(onClick = { manual = false }) { Text("القائمة") }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { pickerOpen = true }
+                            // Named so a test can open the list the way a person does, and so a
+                            // screen reader says what the row does instead of reading two lines.
+                            .semantics { contentDescription = "اختَر الموديل" }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "الموديل",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (model.isBlank()) "اختَر موديل" else model,
+                                    style = dev.musaed.app.ui.ltrStyle(
+                                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            // The chevron needs its own space: without it the LTR model id starts
+                            // right against it and reads as if the arrow were part of the id.
+                            Text(
+                                "▾",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 10.dp)
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = apiKey,
@@ -672,7 +933,9 @@ internal fun KeyEditorDialog(
                     visualTransformation = if (visible) VisualTransformation.None
                     else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    textStyle = dev.musaed.app.ui.ltrStyle(
+                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                    ),
                     trailingIcon = {
                         IconButton(onClick = { visible = !visible }) {
                             Icon(
@@ -684,6 +947,60 @@ internal fun KeyEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    "التفكير",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // Off by default: these two fields are outside the OpenAI schema, so a server that
+                // has never heard of them rejects the whole request. A key that says nothing here
+                // sends exactly the body every earlier build sent.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = thinking == ApiKey.THINKING_UNSET,
+                        onClick = { thinking = ApiKey.THINKING_UNSET },
+                        label = { Text("افتراضي المزوّد", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    FilterChip(
+                        selected = thinking == ApiKey.THINKING_ON,
+                        onClick = { thinking = ApiKey.THINKING_ON },
+                        label = { Text("مفعّل", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    FilterChip(
+                        selected = thinking == ApiKey.THINKING_OFF,
+                        onClick = { thinking = ApiKey.THINKING_OFF },
+                        label = { Text("مقفول", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = effort.isBlank(),
+                        onClick = { effort = "" },
+                        label = { Text("جهد افتراضي", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    listOf("low" to "منخفض", "medium" to "متوسط", "high" to "عالي").forEach { (value, name) ->
+                        FilterChip(
+                            selected = effort == value,
+                            onClick = { effort = value },
+                            label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = maxOut,
+                    onValueChange = { maxOut = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("أقصى توكنات المخرجات") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "سيبها فاضية تبقى 8192، و16384 لما التفكير مفعّل: التفكير بيتحسب من نفس الميزانية.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = priceIn,
@@ -691,7 +1008,7 @@ internal fun KeyEditorDialog(
                         label = { Text("سعر المليون دخل") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = MaterialTheme.typography.bodyMedium,
+                        textStyle = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodyMedium),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -700,7 +1017,7 @@ internal fun KeyEditorDialog(
                         label = { Text("سعر المليون خرج") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = MaterialTheme.typography.bodyMedium,
+                        textStyle = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.bodyMedium),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -723,7 +1040,10 @@ internal fun KeyEditorDialog(
                             apiKey = apiKey.trim(),
                             provider = provider,
                             priceInPerMillion = priceIn.toDoubleOrNull() ?: 0.0,
-                            priceOutPerMillion = priceOut.toDoubleOrNull() ?: 0.0
+                            priceOutPerMillion = priceOut.toDoubleOrNull() ?: 0.0,
+                            thinking = thinking,
+                            reasoningEffort = effort,
+                            maxOutputTokens = maxOut.toIntOrNull() ?: 0
                         )
                     )
                 },
@@ -732,6 +1052,85 @@ internal fun KeyEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
+
+    if (pickerOpen) {
+        val shown = remember(models, search) {
+            if (search.isBlank()) models
+            else models.filter {
+                it.id.contains(search.trim(), ignoreCase = true) ||
+                    it.name.contains(search.trim(), ignoreCase = true)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pickerOpen = false },
+            title = { Text("اختَر الموديل") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        label = { Text("دوّر على موديل") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        shown.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        model = entry.id
+                                        manual = false
+                                        pickerOpen = false
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = if (entry.id == model) "✓" else " ",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.width(18.dp)
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                    Text(
+                                        text = entry.id,
+                                        style = dev.musaed.app.ui.ltrStyle(
+                                            MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        // Typing an id is the last row of the list, not the way in: a model that is
+                        // not served yet still has to be reachable, and this says so.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    manual = true
+                                    pickerOpen = false
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Text(
+                                "مش في القائمة؟ اكتبه",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickerOpen = false }) { Text("إغلاق") } }
+        )
+    }
 }
 
 private fun humanBytes(bytes: Long): String = when {

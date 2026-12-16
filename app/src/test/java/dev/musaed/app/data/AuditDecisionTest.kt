@@ -15,6 +15,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -145,55 +146,47 @@ class AuditDecisionTest {
     }
 
     @Test
-    fun `a declined approval is recorded as deny`() = runBlocking {
-        settings.setConfirmToolCalls(true)
+    fun `a parked call is recorded as deny`() = runBlocking {
+        settings.setAllowAllTools(false)
         script(writeCall, { answer("طيب.") })
 
-        val chat = repository()
-        val turn = launch(Dispatchers.Default) { chat.send("اكتب ملف") }
-        withTimeout(20_000) {
-            while (chat.approval.value == null) delay(10)
-        }
-        chat.resolveApproval(allow = false)
-        turn.join()
+        repository().send("اكتب ملف")
 
-        assertEquals("the user said no", "deny", row().decision)
+        assertEquals("nothing ran, and the row says so", "deny", row().decision)
     }
 
     @Test
-    fun `an approval nobody answered is recorded as no answer, not as allowed`() = runBlocking {
-        settings.setConfirmToolCalls(true)
+    fun `nothing ever waits for an answer`() = runBlocking {
+        settings.setAllowAllTools(false)
         script(writeCall, { answer("مفيش رد.") })
 
-        // The card expires instead of holding the turn open; the test does not answer it.
-        repository(approvalTimeoutMs = 150L).send("اكتب ملف")
+        // The gate that used to hold a turn open for ten minutes is gone: the turn ends, and the
+        // only trace is the parked call in the row.
+        val chat = repository(approvalTimeoutMs = 150L)
+        chat.send("اكتب ملف")
 
+        assertNull("no approval surface exists to wait on", chat.approval.value)
         val entry = row()
-        assertEquals("nobody decided, and the row says so", "no_answer", entry.decision)
         assertNotEquals("it is not written down as an allow", "allow", entry.decision)
         assertTrue("the tool did not run", entry.isError)
-        assertTrue("and the result says why", entry.result.contains("No answer in time"))
+        assertTrue("and the result says why", entry.result.contains("السماح للكل"))
     }
 
     @Test
-    fun `an approved call is recorded as approved`() = runBlocking {
-        settings.setConfirmToolCalls(true)
+    fun `with allow-all on the call runs with no approval surface`() = runBlocking {
+        settings.setAllowAllTools(true)
         script(writeCall, { answer("تم.") })
 
         val chat = repository()
-        val turn = launch(Dispatchers.Default) { chat.send("اكتب ملف") }
-        withTimeout(20_000) {
-            while (chat.approval.value == null) delay(10)
-        }
-        chat.resolveApproval(allow = true)
-        turn.join()
+        chat.send("اكتب ملف")
 
-        assertEquals("the user said yes", "approved", row().decision)
+        assertNull("the chat never shows a permission surface", chat.approval.value)
+        assertEquals("and the row records that it was allowed", "allow", row().decision)
     }
 
     @Test
     fun `a call that needed no prompt is recorded as allowed`() = runBlocking {
-        settings.setConfirmToolCalls(false)
+        settings.setAllowAllTools(true)
         script(writeCall, { answer("تم.") })
 
         repository().send("اكتب ملف")

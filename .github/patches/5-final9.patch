@@ -1,0 +1,1365 @@
+diff --git a/.github/scripts/run-instrumented.sh b/.github/scripts/run-instrumented.sh
+index 9be3885..c7a61a6 100755
+--- a/.github/scripts/run-instrumented.sh
++++ b/.github/scripts/run-instrumented.sh
+@@ -153,6 +153,9 @@ if [ -n "${TEST_CLASS:-}" ]; then
+   SELECTION=(-Pandroid.testInstrumentationRunnerArguments.class="${TEST_CLASS}")
+ fi
+ 
++adb logcat -b main -G 16M || true
++adb logcat -b main -c || true
++
+ ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
+   "${SELECTION[@]}"
+   "${LIVE_ARGS[@]}"
+@@ -185,14 +188,49 @@ fi
+ # On API 30 the shell cannot read another app's external files directory ("Permission denied"),
+ # and the app writes its pictures and its workbook into its internal files directory anyway, so
+ # they are streamed out as the app's own uid with run-as and untarred here.
+-adb exec-out run-as dev.musaed.app tar -cf - \
+-  -C /data/data/dev.musaed.app/files screenshots exports \
+-  > device-files.tar 2>/dev/null || true
+-tar -xf device-files.tar 2>/dev/null || true
+ for dir in screenshots exports; do
+   mkdir -p "./$dir"
+-  echo "$dir: $(find "./$dir" -type f 2>/dev/null | wc -l) file(s)"
++  archive=$(mktemp)
++  # One missing directory must not block the other. Keep adb/tar errors in the emulator log.
++  if adb exec-out run-as dev.musaed.app tar -cf - -C files "$dir" > "$archive"; then
++    tar -xf "$archive" || echo "::warning::Could not extract app-private $dir"
++  else
++    echo "::warning::Could not pull app-private $dir"
++  fi
++  rm -f "$archive"
++done
++# Recover the synthetic test's evidence even if Gradle already cleaned up app files.
++# Reconstruct only whole files; a truncated log must not produce a plausible partial workbook.
++adb logcat -b main -d -v raw -s MusaedExport:I > finance-evidence.log || true
++python3 - finance-evidence.log <<'PYEOF'
++import base64, collections, pathlib, re, sys
++
++parts = collections.defaultdict(dict)
++allowed = re.compile(r"(?:0[0-6][a-z]?-|picker-failure-|finance-combined-verified)[a-zA-Z0-9._-]*")
++for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
++    fields = line.split()
++    if len(fields) != 4 or not allowed.fullmatch(fields[1]) or not fields[2].isdigit():
++        continue
++    kind, name, index, value = fields
++    part = int(index)
++    if kind == "PART":
++        try:
++            parts[name][part] = base64.b64decode(value, validate=True)
++        except ValueError:
++            continue
++    elif kind == "DONE" and value.isdigit():
++        chunks = parts.pop(name, {})
++        if len(chunks) == part and all(i in chunks for i in range(part)):
++            data = b"".join(chunks[i] for i in range(part))
++            if len(data) == int(value):
++                pathlib.Path("exports", name).write_bytes(data)
++                continue
++        print(f"::warning::Incomplete evidence in log: {name}")
++PYEOF
++for dir in screenshots exports; do
++  echo "$dir: $(find "./$dir" -type f | wc -l) file(s)"
+ done
++adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300 || true
+ # Whatever the test framework itself photographed, on a failed test.
+ adb pull /sdcard/Android/media/dev.musaed.app/additional_test_output ./additional_test_output 2>&1 | tail -2 || true
+ echo "additional_test_output: $(find ./additional_test_output -type f 2>/dev/null | wc -l) file(s)"
+diff --git a/.github/scripts/verify-finance-device-workbook.py b/.github/scripts/verify-finance-device-workbook.py
+new file mode 100644
+index 0000000..969e336
+--- /dev/null
++++ b/.github/scripts/verify-finance-device-workbook.py
+@@ -0,0 +1,50 @@
++#!/usr/bin/env python3
++"""Independent Excel formula check for the generated, single-statement Finance device fixture.
++
++Usage: verify-finance-device-workbook.py WORKBOOK.xlsx
++Requires LibreOffice and openpyxl. Reads only a temporary copy of the supplied workbook.
++"""
++import pathlib
++import subprocess
++import sys
++import tempfile
++from decimal import Decimal
++from openpyxl import load_workbook
++
++
++def main(path):
++    # Control totals calculated independently from the fixture GL's debit/credit columns
++    # and the generated September movement list, rather than the app's reconcile result.
++    expected = {
++        'B5': '862145.98', 'B6': '609437.85', 'B7': '-855971.41',
++        'B8': '615612.42', 'B9': '615612.42', 'B10': '0.00',
++        'B16': '900000.00', 'B17': '324971.29', 'B18': '-378576.49',
++        'B19': '846394.80', 'B22': '-37854.02', 'B23': '-192928.36',
++        'B24': '615612.42', 'B26': '0.00', 'B29': '74.00',
++        'B30': '360.00', 'B31': '240.00',
++    }
++    source = pathlib.Path(path).resolve()
++    original = load_workbook(source)
++    assert original.sheetnames == ['التسوية البنكية', 'دفتر الأستاذ', 'كشف البنك', 'المطابقة اليومية']
++    summary, ledger, bank, _ = original.worksheets
++    assert (ledger.max_row, bank.max_row) == (315, 601)
++    assert len(summary.merged_cells.ranges) == 6
++    for cell in ('B8','B10','B17','B18','B19','B22','B23','B24','B26'):
++        assert summary[cell].data_type == 'f', f'{cell} is not an Excel formula'
++    with tempfile.TemporaryDirectory() as folder:
++        root = pathlib.Path(folder)
++        subprocess.run(['libreoffice', f'-env:UserInstallation={root.joinpath("profile").as_uri()}',
++                        '--headless', '--convert-to', 'xlsx', '--outdir', folder, str(source)],
++                       check=True, timeout=60)
++        evaluated = load_workbook(root / source.name, data_only=True).worksheets[0]
++        for cell, want in expected.items():
++            value = evaluated[cell].value
++            assert isinstance(value, (float, int)), f'{cell}: expected a number, got {value!r}'
++            got = Decimal(str(value)).quantize(Decimal('0.01'))
++            assert got == Decimal(want), f'{cell}: recalculated {got}; expected {want}'
++            print(f'{cell} = {got}')
++    print('Finance fixture: workbook structure, ledger controls and independent formula recalculation passed.')
++
++
++if __name__ == '__main__':
++    main(sys.argv[1])
+diff --git a/app/src/androidTest/AndroidManifest.xml b/app/src/androidTest/AndroidManifest.xml
+new file mode 100644
+index 0000000..75e2d47
+--- /dev/null
++++ b/app/src/androidTest/AndroidManifest.xml
+@@ -0,0 +1,12 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <application android:label="Workbook test reader">
++        <activity android:name="dev.musaed.app.TestWorkbookReader" android:exported="true"
++            android:label="Workbook test reader">
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
++            </intent-filter>
++        </activity>
++    </application>
++</manifest>
+diff --git a/app/src/androidTest/java/dev/musaed/app/ArtifactsTest.kt b/app/src/androidTest/java/dev/musaed/app/ArtifactsTest.kt
+index 24de1af..b9caa3d 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ArtifactsTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ArtifactsTest.kt
+@@ -14,8 +14,11 @@ class ArtifactsTest : AppUiTest() {
+         skipOnboarding()
+         seedKey()
+         Graph.artifacts.save("script.py", ArtifactKind.CODE, "print('hello')\n", language = "python")
++            ?: throw AssertionError("Expected output fixture 1 to be saved before launching the artifacts screen")
+         Graph.artifacts.save("تقرير.md", ArtifactKind.DOCUMENT, "# تقرير\nنص التقرير\n")
++            ?: throw AssertionError("Expected output fixture 2 to be saved before launching the artifacts screen")
+         Graph.artifacts.save("صورة.txt", ArtifactKind.IMAGE, "fake image bytes")
++            ?: throw AssertionError("Expected output fixture 3 to be saved before launching the artifacts screen")
+     }
+ 
+     @Test
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+index c6d8a69..1b85bfa 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerAddOnsFlowTest.kt
+@@ -21,7 +21,7 @@ import org.junit.Test
+ 
+ /**
+  * The add-ons path on the device, from the list the composer's "+" leads to: one component, its
+- * skills, a picked skill as a `/token` in the composer, the skill in play for the conversation,
++ * skills, a picked skill as a removable chip in the composer, the skill in play for the conversation,
+  * and clearing it. Each step is photographed, so the CI run leaves pictures of these screens.
+  *
+  * It starts on the list's own route rather than tapping through the bottom sheet: a
+@@ -179,19 +179,21 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         assertTrue(hasText("تحليل الفروق"))
+         shoot("23-add-on-skills")
+ 
+-        // 4. Picking one returns to the chat with its token in the composer.
++        // Picking one returns to the chat with a removable chip, not an inserted slash command.
+         pickSkill("تسوية الحسابات")
+-        awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
+-        assertEquals("/تسوية-الحسابات ", composerText())
++        awaitSkillLine("المهارة في المحادثة: تسوية الحسابات · أدوات المحاسبة")
++        waitForDesc("شيل المهارة")
++        assertEquals("Picking a skill does not insert text", "", composerText())
++        assertEquals("addon:owner/finance-tools:تسوية الحسابات", Graph.chat.selectedSkill.value?.id)
+         assertEquals("تسوية الحسابات", Graph.chat.selectedSkill.value?.name)
+-        shoot("24-skill-token-in-composer")
++        shoot("24-skill-chip-in-composer")
+ 
+         // The skill in play is the one he picked, not the other add-on's skill of the same name.
+         val prompt = Graph.chat.buildSystemPrompt()
+         assertTrue(prompt.contains("١. افتح كشف البنك"))
+         assertFalse(prompt.contains("١. ابدأ من ميزان المراجعة"))
+ 
+-        // 4. Clearing it takes the skill and the token away together.
++        // Clearing the chip removes the skill from the conversation.
+         tapDesc("شيل المهارة")
+         compose.waitUntil(15_000) { Graph.chat.selectedSkill.value == null }
+         compose.waitUntil(15_000) { composerText().isBlank() }
+@@ -207,7 +209,9 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         waitForText("تسوية من ميزان المراجعة")
+         pickSkill("تسوية الحسابات")
+ 
+-        awaitSkillLine("المهارة في الرسالة: تسوية الحسابات")
++        awaitSkillLine("المهارة في المحادثة: تسوية الحسابات · أدوات المراجعة")
++        waitForDesc("شيل المهارة")
++        assertEquals("Picking a skill does not insert text", "", composerText())
+         assertEquals(
+             "addon:owner/audit-tools:تسوية الحسابات",
+             Graph.chat.selectedSkill.value?.id
+@@ -230,8 +234,13 @@ class ComposerAddOnsFlowTest : AppUiTest() {
+         shoot("27-plugin-skills")
+ 
+         pickSkill("reconciliation")
+-        awaitSkillLine("المهارة في الرسالة: reconciliation")
+-        assertEquals("/reconciliation ", composerText())
++        awaitSkillLine("المهارة في المحادثة: reconciliation · finance")
++        waitForDesc("شيل المهارة")
++        assertEquals("Picking a skill does not insert text", "", composerText())
++        assertEquals(
++            "plugin:anthropics/knowledge-work-plugins/finance:finance/skills/reconciliation/SKILL.md",
++            Graph.chat.selectedSkill.value?.id
++        )
+ 
+         // The body comes from the installed copy on disk, not from GitHub.
+         assertTrue(
+diff --git a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+index 49ac103..ce0d450 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ComposerScreensTest.kt
+@@ -83,9 +83,9 @@ class ComposerScreensTest {
+             }
+         }
+ 
+-        val attachY = compose.onNodeWithText("إرفاق أو إضافة ملفات").fetchSemanticsNode().positionInRoot.y
++        val attachY = compose.onNodeWithText("إرفاق ملف أو صورة").fetchSemanticsNode().positionInRoot.y
+         val designY = compose.onNodeWithText("نظام التصميم").fetchSemanticsNode().positionInRoot.y
+-        val addOnsY = compose.onNodeWithText("الإضافات").fetchSemanticsNode().positionInRoot.y
++        val addOnsY = compose.onNodeWithText("المهارات والإضافات").fetchSemanticsNode().positionInRoot.y
+         val memoryY = compose.onNodeWithText("الذاكرة").fetchSemanticsNode().positionInRoot.y
+         assertTrue("files, then design system, then add-ons, then memory",
+             attachY < designY && designY < addOnsY && addOnsY < memoryY)
+@@ -95,11 +95,11 @@ class ComposerScreensTest {
+         compose.onNode(hasText("الذاكرة") and hasClickAction()).assertDoesNotExist()
+         assertTrue(shows("لسه مش متاح"))
+ 
+-        compose.onNode(hasText("إرفاق أو إضافة ملفات") and hasClickAction()).performClick()
++        compose.onNode(hasText("إرفاق ملف أو صورة") and hasClickAction()).performClick()
+         assertEquals("attach", last)
+ 
+         // Add-ons opens in place now; managing and adding is the row at the bottom of it.
+-        compose.onNode(hasText("الإضافات") and hasClickAction()).performClick()
++        compose.onNode(hasText("المهارات والإضافات") and hasClickAction()).performClick()
+         compose.waitForIdle()
+         compose.onNode(hasText("إدارة الإضافات وإضافة جديدة") and hasClickAction()).performClick()
+         assertEquals("addons", last)
+diff --git a/app/src/androidTest/java/dev/musaed/app/FilesIngestTest.kt b/app/src/androidTest/java/dev/musaed/app/FilesIngestTest.kt
+index ff37d48..49538d4 100644
+--- a/app/src/androidTest/java/dev/musaed/app/FilesIngestTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/FilesIngestTest.kt
+@@ -143,6 +143,7 @@ class FilesIngestTest : AppUiTest() {
+             ArtifactKind.DOCUMENT,
+             "# تقرير\nنص من الملفات\n"
+         )
++            ?: throw AssertionError("Expected the تقرير-الملفات.md test fixture to be saved")
+         waitForText("تقرير-الملفات.md")
+         tap("تقرير-الملفات.md")
+         waitForText("نص من الملفات")
+diff --git a/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+new file mode 100644
+index 0000000..e4d3a7f
+--- /dev/null
++++ b/app/src/androidTest/java/dev/musaed/app/FinanceChatFlowTest.kt
+@@ -0,0 +1,262 @@
++package dev.musaed.app
++
++import android.util.Base64
++import androidx.compose.ui.test.onAllNodesWithContentDescription
++import androidx.test.core.app.ActivityScenario
++import androidx.test.platform.app.InstrumentationRegistry
++import androidx.test.uiautomator.By
++import androidx.test.uiautomator.BySelector
++import androidx.test.uiautomator.StaleObjectException
++import androidx.test.uiautomator.UiDevice
++import androidx.test.uiautomator.Until
++import dev.musaed.app.data.ArtifactStore
++import dev.musaed.app.data.ChatMessage
++import dev.musaed.app.data.ChatStatus
++import dev.musaed.app.data.extensions.ComponentKind
++import dev.musaed.app.data.extensions.ComponentRuntime
++import dev.musaed.app.data.extensions.ExtensionSource
++import dev.musaed.app.data.extensions.Hashing
++import dev.musaed.app.data.extensions.InstallPlan
++import dev.musaed.app.data.extensions.PlannedFile
++import dev.musaed.app.data.extensions.PluginSkill
++import kotlinx.serialization.json.JsonPrimitive
++import okhttp3.mockwebserver.MockResponse
++import okhttp3.mockwebserver.MockWebServer
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.File
++import java.util.concurrent.TimeUnit
++import java.util.regex.Pattern
++import java.util.zip.ZipFile
++
++/** Deterministic provider, actual Android picker, app arithmetic, workbook, card and reopen. */
++class FinanceChatFlowTest : AppUiTest() {
++    override val manualClock = true
++    private val provider = MockWebServer()
++    private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
++    private val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
++
++    override fun onBeforeLaunch() {
++        skipOnboarding()
++        provider.start()
++        seedKey(baseUrl = provider.url("/").toString())
++        val body = "Match the two attached files with reconcile_files. Report only the file receipt."
++        val entry = "finance/skills/reconciliation/SKILL.md"
++        Graph.extensions.install(InstallPlan(
++            source = ExtensionSource("anthropics", "knowledge-work-plugins", "main", "finance"),
++            commit = "test-fixture",
++            kind = ComponentKind.PLUGIN,
++            runtime = ComponentRuntime.PROMPT,
++            name = "finance",
++            description = "Synthetic Finance test component",
++            version = "test",
++            componentId = "anthropics/knowledge-work-plugins/finance",
++            files = listOf(PlannedFile(entry, body.toByteArray().size.toLong(), Hashing.sha256(body), body, "skill")),
++            skills = listOf(PluginSkill("reconciliation", "Match bank and ledger", "finance/skills/reconciliation", entry))
++        ))
++    }
++
++    @After fun stopProvider() { provider.shutdown() }
++
++    private fun sse(delta: String) = MockResponse()
++        .setHeader("Content-Type", "text/event-stream")
++        .setBody("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n")
++
++    private fun capture(name: String) {
++        val target = File(app.filesDir, "exports/$name.png")
++        target.parentFile?.mkdirs()
++        assertTrue("Could not capture $name", device.takeScreenshot(target))
++    }
++
++    private fun pickerClick(selector: BySelector, label: String, timeoutMs: Long) {
++        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
++        var staleCount = 0
++        var lastStale: StaleObjectException? = null
++        while (android.os.SystemClock.elapsedRealtime() < deadline && staleCount < 3) {
++            try {
++                val current = device.findObject(selector)
++                if (current != null) {
++                    current.click()
++                    return
++                }
++            } catch (stale: StaleObjectException) {
++                staleCount++
++                lastStale = stale
++            }
++            Thread.sleep(150)
++        }
++        throw AssertionError("Android file picker could not click $label (stale nodes: $staleCount)", lastStale)
++    }
++
++    private fun captureEvidence(label: String) {
++        val exports = File(app.filesDir, "exports").apply { mkdirs() }
++        runCatching { capture(label) }.onFailure {
++            android.util.Log.w("MusaedShots", "Could not capture $label", it)
++        }
++        runCatching { device.dumpWindowHierarchy(File(exports, "$label.xml")) }.onFailure {
++            android.util.Log.w("MusaedShots", "Could not dump the hierarchy for $label", it)
++        }
++    }
++
++    // Emit only this synthetic test's evidence while it is alive. A separate log tag keeps
++    // the data readable by the CI host even after Gradle clears or uninstalls the app.
++    private fun stageFinanceEvidence() {
++        File(app.filesDir, "exports").listFiles().orEmpty().filter {
++            it.isFile && it.name.matches(Regex("(?:0[0-6][a-z]?-|picker-failure-|finance-combined-verified)[a-zA-Z0-9._-]*"))
++        }.forEach { file ->
++            val buffer = ByteArray(2048)
++            var part = 0
++            file.inputStream().use { input ->
++                while (true) {
++                    val count = input.read(buffer)
++                    if (count < 0) break
++                    val data = Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP)
++                    android.util.Log.i("MusaedExport", "PART ${file.name} $part $data")
++                    part++
++                }
++            }
++            android.util.Log.i("MusaedExport", "DONE ${file.name} $part ${file.length()}")
++        }
++    }
++
++    @After fun exportSyntheticFinanceEvidence() {
++        runCatching { stageFinanceEvidence() }.onFailure {
++            android.util.Log.w("MusaedShots", "Could not stage the synthetic finance evidence", it)
++        }
++    }
++
++    private fun attach(name: String, expected: Int) {
++        try {
++            tapDescExact("مرفق")
++            if (!device.wait(Until.hasObject(By.text(name)), 4_000)) {
++                // Downloads may already be visible; open roots only if it is not. The roots list
++                // refreshes while opening and invalidates a UiObject2 held across that refresh.
++                if (!device.hasObject(By.text("Downloads"))) {
++                    pickerClick(By.descContains("Show roots"), "Show roots", 10_000)
++                }
++                pickerClick(By.text("Downloads"), "Downloads", 15_000)
++            }
++            pickerClick(By.text(name), name, 20_000)
++            awaitTrue(45_000) {
++                hasExactText(name) && compose.onAllNodesWithContentDescription("شيل المرفق", substring = true)
++                    .fetchSemanticsNodes().size == expected
++            }
++        } catch (failure: Throwable) {
++            captureEvidence("picker-failure-$expected")
++            throw failure
++        }
++    }
++
++    @Test
++    fun finance_skill_writes_one_verified_workbook_and_reopens_its_chat_card() {
++        val args = """{"bank_file":"sep.pdf","ledger_file":"gl.xlsx","date_window_days":3}"""
++        val callId = "finance-flow-receipt"
++        provider.enqueue(sse("""{"tool_calls":[{"index":0,"id":"$callId","function":{"name":"musaed__reconcile_files","arguments":${JsonPrimitive(args)}}}]}"""))
++        provider.enqueue(sse("""{"content":"التسوية خلصت. افتح ملف التسوية من البطاقة."}"""))
++
++        captureEvidence("00-finance-before-first-tap")
++        tapDescExact("قائمة الإضافة")
++        waitForText("إضافة للمحادثة")
++        tapExact("المهارات والإضافات")
++        tap("finance")
++        waitForText("reconciliation")
++        capture("01-finance-skill-picker")
++        tapExact("reconciliation")
++        assertTrue("The skill applied before explicit confirmation", Graph.chat.selectedSkill.value == null)
++        tapExact("استخدم المهارة")
++        awaitTrue(20_000) { Graph.chat.selectedSkill.value?.name == "reconciliation" }
++        waitForDesc("شيل المهارة")
++        capture("01b-selected-skill-chip")
++        tapDescExact("شيل المهارة")
++        assertTrue("Removing the skill chip did not clear the skill", Graph.chat.selectedSkill.value == null)
++        tapDescExact("قائمة الإضافة")
++        tapExact("المهارات والإضافات")
++        tap("finance")
++        tapExact("reconciliation")
++        tapExact("استخدم المهارة")
++        attach("gl.xlsx", 1)
++        attach("sep.pdf", 2)
++        typeIntoField(0, "طابق كشف البنك مع دفتر الأستاذ المرفق")
++        Graph.audit.clear()
++        val chatId = Graph.chat.currentId.value
++        val sendStarted = android.os.SystemClock.elapsedRealtime()
++        tapDescExact("إرسال")
++        awaitTrue(30_000) { Graph.chat.approval.value?.tool == "reconcile_files" }
++        assertTrue("A workbook appeared before approval", Graph.artifacts.artifacts.value.none { it.conversationId == chatId })
++        assertTrue("The progress panel did not record the reconciliation", Graph.chat.progress.value.steps.isNotEmpty())
++        capture("02-reconciliation-progress")
++        val approvedAt = android.os.SystemClock.elapsedRealtime()
++        val allow = device.wait(Until.findObject(By.text("السماح مرة")), 15_000)
++        assertNotNull("The explicit approval button was not reachable", allow)
++        allow!!.click()
++        awaitTrue(60_000) { Graph.chat.status.value is ChatStatus.Idle &&
++            Graph.chat.messages.value.any { it.role == ChatMessage.Role.ASSISTANT && it.content.contains("التسوية خلصت") } }
++        val completedAt = android.os.SystemClock.elapsedRealtime()
++        val persisted = ArtifactStore(app).artifacts.value.filter { it.conversationId == chatId }
++        assertEquals("one saved workbook, not a redundant write", 1, persisted.size)
++        val file = persisted.single()
++        assertEquals(callId, file.callId)
++        assertEquals(xlsx, file.mime)
++        assertEquals("reconciliation-gl.xlsx", file.name)
++        val bytes = File(Graph.artifacts.pathOf(file))
++        assertTrue(bytes.isFile && bytes.length() == file.sizeBytes && file.sizeBytes > 0)
++        ZipFile(bytes).use { zip -> assertNotNull(zip.getEntry("xl/worksheets/sheet4.xml")) }
++        val calls = Graph.audit.entries.value.filter { it.connector == "musaed" }
++        assertEquals(listOf("reconcile_files"), calls.map { it.tool })
++        val receipt = Graph.chat.messages.value.single { it.role == ChatMessage.Role.TOOL && it.toolCallId == callId }.content
++        assertTrue("Statement controls missing", receipt.contains("statement: 600 rows rebuilt from 63 page(s)"))
++        assertTrue("Ledger controls missing", receipt.contains("ledger: 314 posting(s)"))
++        assertTrue("Ledger closing total missing", receipt.contains("846394.80"))
++        File(app.filesDir, "exports/finance-combined-verified.xlsx").let {
++            it.parentFile?.mkdirs()
++            bytes.copyTo(it, overwrite = true)
++        }
++        android.util.Log.i("MusaedShots", "Finance flow synthetic timings: send-to-approval=" +
++            (approvedAt - sendStarted) + "ms, approval-to-answer=" + (completedAt - approvedAt) +
++            "ms, audited-tool=" + calls.single().durationMs + "ms, workbook=" + file.sizeBytes + " bytes")
++        val first = provider.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8()
++        val second = provider.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8()
++        assertTrue("Selected Finance skill did not reach the provider", first.contains("Match the two attached files"))
++        assertTrue("Receipt name was not sent back to the model", second.contains(file.name))
++        assertFalse("A stale instruction survived", second.contains("pass them to write_file as they are"))
++
++        assertTrue("File card was not shown", scrollToExactText(file.name))
++        waitForText("فتح باستخدام")
++        capture("03-reconciliation-file-card")
++        scenario.close()
++        scenario = ActivityScenario.launch(MainActivity::class.java)
++        compose.runOnIdle { Graph.chat.openChat(chatId) }
++        waitForText("التسوية خلصت", 20_000)
++        assertTrue("File card was lost on reopening the conversation", scrollToExactText(file.name))
++        capture("04-file-card-after-reopen")
++        tapExact("فتح باستخدام")
++        val receiverPackage = "dev.musaed.app.test"
++        val receiver = By.pkg(receiverPackage)
++        val reader = By.text("Workbook test reader")
++        try {
++            // Android may show a chooser or launch its sole matching handler immediately.
++            val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
++            while (!device.hasObject(receiver) && !device.hasObject(reader) &&
++                android.os.SystemClock.elapsedRealtime() < deadline) {
++                Thread.sleep(150)
++            }
++            captureEvidence("05-android-workbook-chooser-or-auto-launch")
++            if (!device.hasObject(receiver)) {
++                pickerClick(reader, "Workbook test reader", 3_000)
++                val once = By.text(Pattern.compile("(?i)just once"))
++                if (device.wait(Until.hasObject(once), 1_000)) pickerClick(once, "Just once", 3_000)
++            }
++            assertTrue("The receiving APK did not read four worksheets from the granted URI",
++                device.wait(Until.hasObject(By.pkg(receiverPackage).text("Workbook verified: 4 sheets")), 15_000))
++        } catch (failure: Throwable) {
++            captureEvidence("05-workbook-chooser-failure")
++            android.util.Log.e("MusaedShots", "Workbook chooser failed: MIME=${file.mime}; foreground=${device.currentPackageName}", failure)
++            throw failure
++        }
++        capture("06-reader-verifies-four-sheets")
++    }
++}
+diff --git a/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt b/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
+index 74b7587..cd742f9 100644
+--- a/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
++++ b/app/src/androidTest/java/dev/musaed/app/ScreenshotTourTest.kt
+@@ -17,6 +17,7 @@ class ScreenshotTourTest : AppUiTest() {
+         seedKey(label = "OpenAI أساسي")
+         Graph.projects.create("مشروع العرض", "كل الردود بالعربي")
+         Graph.artifacts.save("مثال.py", ArtifactKind.CODE, "print('hi')\n", language = "python")
++            ?: throw AssertionError("Expected the مثال.py test fixture to be saved")
+         Graph.addOns.install(
+             AddOn(
+                 id = "tour-addon",
+diff --git a/app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.java b/app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.java
+new file mode 100644
+index 0000000..01593fe
+--- /dev/null
++++ b/app/src/androidTest/java/dev/musaed/app/TestWorkbookReader.java
+@@ -0,0 +1,63 @@
++package dev.musaed.app;
++
++import android.app.Activity;
++import android.content.Intent;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Process;
++import android.widget.TextView;
++
++import java.io.IOException;
++import java.io.InputStream;
++import java.util.Arrays;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipInputStream;
++
++/** A platform-only reader in the test APK. It must start without the app's classpath. */
++public final class TestWorkbookReader extends Activity {
++    private static final String XLSX =
++            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
++
++    @Override protected void onCreate(Bundle state) {
++        super.onCreate(state);
++        TextView label = new TextView(this);
++        label.setText("Reading workbook");
++        label.setTextSize(22f);
++        setContentView(label);
++        new Thread(() -> {
++            String result;
++            try {
++                verifyWorkbook();
++                result = "Workbook verified: 4 sheets";
++            } catch (Exception failure) {
++                android.util.Log.e("MusaedShots", "Reader verification failed", failure);
++                result = "Workbook could not be read";
++            }
++            final String status = result;
++            runOnUiThread(() -> label.setText(status));
++        }, "test-workbook-reader").start();
++    }
++
++    private void verifyWorkbook() throws IOException {
++        Intent intent = getIntent();
++        Uri uri = intent.getData();
++        String[] uidPackages = getPackageManager().getPackagesForUid(Process.myUid());
++        if (!"dev.musaed.app.test".equals(getPackageName())
++                || uidPackages == null || Arrays.asList(uidPackages).contains("dev.musaed.app")
++                || !Intent.ACTION_VIEW.equals(intent.getAction())
++                || uri == null || !"content".equals(uri.getScheme())
++                || !"dev.musaed.app.artifacts".equals(uri.getAuthority())
++                || !XLSX.equals(intent.getType())) {
++            throw new IOException("Expected a workbook from Musaed in a separate app UID");
++        }
++        InputStream granted = getContentResolver().openInputStream(uri);
++        if (granted == null) throw new IOException("No stream for granted workbook");
++        int sheets = 0;
++        try (ZipInputStream zip = new ZipInputStream(granted)) {
++            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
++                if (entry.getName().matches("xl/worksheets/sheet[1-4]\\.xml")) sheets++;
++            }
++        }
++        if (sheets != 4) throw new IOException("Expected four workbook sheets, got " + sheets);
++    }
++}
+diff --git a/app/src/main/java/dev/musaed/app/data/Artifacts.kt b/app/src/main/java/dev/musaed/app/data/Artifacts.kt
+index eb8ab37..826d6fd 100644
+--- a/app/src/main/java/dev/musaed/app/data/Artifacts.kt
++++ b/app/src/main/java/dev/musaed/app/data/Artifacts.kt
+@@ -160,7 +160,7 @@ class ArtifactStore(context: Context) {
+             fileName = fileName
+         )
+         if (!write(_artifacts.value + artifact)) {
+-            runCatching { target.delete() }
++            runCatching { file.delete() }
+             return null
+         }
+         return artifact
+diff --git a/app/src/main/java/dev/musaed/app/data/Models.kt b/app/src/main/java/dev/musaed/app/data/Models.kt
+index 2c89aec..2d2e290 100644
+--- a/app/src/main/java/dev/musaed/app/data/Models.kt
++++ b/app/src/main/java/dev/musaed/app/data/Models.kt
+@@ -174,9 +174,9 @@ const val LEGACY_BLOCKS_SENTENCE =
+ 
+ const val CURRENT_TOOL_SENTENCE =
+     "reconcile_files matches the attached documents in code and writes the workbook itself, " +
+-        "with real numbers, real dates and one sheet per block; when it returns, the file " +
+-        "exists and its name is in the result, so report that name and do not call write_file " +
+-        "to build it again, and never claim a file this tool did not name."
++        "with real numbers, real dates and four sheets. Report a saved file only when a successful " +
++        "tool result explicitly confirms the save and names the file; otherwise report the failure. " +
++        "Do not call write_file again for a workbook it already saved."
+ 
+ /**
+  * A stored prompt with the old instruction replaced by the current one. Any other text the user
+@@ -195,10 +195,7 @@ const val DEFAULT_SYSTEM_PROMPT =
+         // hundred and twenty lines, and no workbook, where the app ships two tools that do the
+         // job in two calls. What a tool is for has to be said, or the biggest tool wins.
+         "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the " +
+-        "tools built for it, not code. reconcile_files matches the attached documents in code and " +
+-        "writes the workbook itself, with real numbers, real dates and one sheet per block; when " +
+-        "it returns, the file exists and its name is in the result, so report that name and do " +
+-        "not call write_file to build it again, and never claim a file this tool did not name. " +
++        "tools built for it, not code. " + CURRENT_TOOL_SENTENCE + " " +
+         "write_file with format xlsx is for a file the reconciliation did not produce. " +
+         "run_python is for " +
+         "looking at a file whose shape you do not know yet - print the first rows, the page " +
+diff --git a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+index ada7775..1792843 100644
+--- a/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
++++ b/app/src/main/java/dev/musaed/app/data/TurnSteps.kt
+@@ -15,10 +15,16 @@ data class TurnStep(
+     val title: String,
+     val detail: String = "",
+     /**
+-     * What the row shows when it is opened: the same answer, further in. The line is what the
+-     * panel draws while it is closed, and the whole answer stays in the transcript.
++     * What the row shows when it is opened: short labels built from the step itself - what it did,
++     * how long it took and the counts the answer states - never the answer's own text. The whole
++     * answer stays in the transcript.
+      */
+-    val more: String = "",
++    val facts: List<String> = emptyList(),
++    /**
++     * True when every fact above came from structured tool metadata. A count read out of the
++     * answer's own words is not verified against the inputs, and the panel says so.
++     */
++    val factsVerified: Boolean = true,
+     val status: StepStatus = StepStatus.PENDING,
+     val source: StepSource = StepSource.TOOL,
+     val startedAt: Long = 0L,
+@@ -71,8 +77,11 @@ object TurnSteps {
+     /** The most of a tool's answer the panel shows. The whole answer is in the transcript. */
+     const val DETAIL_CHARS = 140
+ 
+-    /** The most an opened row shows, so a two-hundred-thousand-character answer stays readable. */
+-    const val OPENED_CHARS = 1200
++    /** How many labels an opened row shows. */
++    const val OPENED_LINES = 4
++
++    /** How long one of those lines may be. */
++    const val OPENED_LINE_CHARS = 120
+ 
+     /** Opens a row for a tool call that is about to run. */
+     fun begin(steps: List<TurnStep>, title: String, now: Long): Pair<List<TurnStep>, TurnStep> {
+@@ -92,7 +101,11 @@ object TurnSteps {
+             else step.copy(
+                 status = if (ok) StepStatus.DONE else StepStatus.FAILED,
+                 detail = line(resultText),
+-                more = if (resultText.length > DETAIL_CHARS) resultText.take(OPENED_CHARS) else "",
++                facts = factsOf(resultText, ok, endedAt = now, startedAt = step.startedAt),
++                // Everything available today is read out of the answer's text, so it is unverified
++                // against the files. The duration and the failure state are the only facts the app
++                // measured itself, which is why this stays false until a tool hands over counts.
++                factsVerified = false,
+                 endedAt = now
+             )
+         }
+@@ -114,6 +127,40 @@ object TurnSteps {
+         return placed + kept
+     }
+ 
++    /**
++     * The labels an opened row shows.
++     *
++     * Built from what the step was and what its answer said in numbers: a duration, a page count,
++     * a row count, matched-of, exceptions. Nothing of the answer's own wording is copied in, so a
++     * two-hundred-thousand-character result cannot spill into the panel, and a number that is not
++     * there is not invented.
++     */
++    fun factsOf(
++        resultText: String,
++        ok: Boolean,
++        endedAt: Long = 0L,
++        startedAt: Long = 0L,
++        /** Counts a tool reported as data, when it has any. Those are the verified ones. */
++        structured: List<String> = emptyList()
++    ): List<String> {
++        val facts = mutableListOf<String>()
++        if (structured.isNotEmpty()) return (structured + (if (!ok) listOf("فشلت") else emptyList())).take(OPENED_LINES)
++        if (!ok) facts += "فشلت"
++        if (endedAt > startedAt && startedAt > 0L) {
++            val seconds = (endedAt - startedAt) / 1000.0
++            facts += "استغرقت " + (if (seconds < 10) String.format(java.util.Locale.US, "%.1f", seconds) else seconds.toInt().toString()) + " ث"
++        }
++        Regex("""(\d+)\s+pages?""").find(resultText)?.let { facts += "قرأت ${it.groupValues[1]} صفحة" }
++        Regex("""(\d+)\s+rows?""").find(resultText)?.let { facts += "${it.groupValues[1]} سطر" }
++        Regex("""matched\s+(\d+)\s+of\s+(\d+)""", RegexOption.IGNORE_CASE).find(resultText)?.let {
++            facts += "طابقت ${it.groupValues[1]} من ${it.groupValues[2]}"
++        }
++        Regex("""(\d+)\s+exceptions?""", RegexOption.IGNORE_CASE).find(resultText)?.let {
++            facts += "${it.groupValues[1]} استثناء"
++        }
++        return facts.take(OPENED_LINES)
++    }
++
+     /** One line, no newlines, short enough for the panel. */
+     fun line(text: String): String {
+         val first = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: ""
+diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
+index 3942543..c0e0689 100644
+--- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
++++ b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileReport.kt
+@@ -171,10 +171,9 @@ object ReconcileReport {
+         summary.append(row(period, "", "")).append('\n')
+         summary.append(row("", "", "")).append('\n')
+ 
+-        // The formulas below point at rows on the sheets this report writes, so the last row of
+-        // each is needed before the summary is built: the ledger sheet is its header plus one row
+-        // per pair, the daily sheet its header plus one row per day that had any activity.
+-        val ledgerLastRow = 1 + result.pairs.size
++        // The summary needs both matched and unmatched ledger postings. The ledger sheet holds
++        // all of them so its totals equal the attached GL and its rows can still be audited.
++        val ledgerLastRow = 1 + ledger.rows.size
+         val dailyLastRow = 1 + (statement.rows.map { it.date } + ledger.rows.map { it.date })
+             .distinct()
+             .count { day ->
+@@ -323,30 +322,28 @@ object ReconcileReport {
+ 
+         blocks += summary.toString()
+ 
+-        // 2. The pairs themselves, one row per pair, in the reference workbook's thirteen columns:
+-        //    the row's own number, the sheet row it came from, the date, the journal number, the
+-        //    document number, the type, the description, the two money sides, the net, the match
+-        //    status, the statement row it paired with, and how many days apart they are. The three
+-        //    reference columns are read out of the ledger file; when a file does not carry them the
+-        //    cells are empty rather than filled with something invented.
++        // 2. All posted ledger lines, in source order. Match metadata is present only when a
++        // pair actually exists. The summary sums this complete ledger, not just matched lines.
++        val pairsByLedger = result.pairs.associateBy { it.ledger.index }
+         blocks += "## دفتر الأستاذ\n" +
+             "م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع,البيان,مدين (قبض)," +
+             "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)\n" +
+-            result.pairs.joinToString("\n") { pair ->
++            ledger.rows.joinToString("\n") { posting ->
++                val pair = pairsByLedger[posting.index]
+                 row(
+-                    pair.ledger.index.toString(),
+-                    pair.ledger.sheetRow.toString(),
+-                    pair.ledger.date,
+-                    pair.ledger.journal,
+-                    pair.ledger.document,
+-                    pair.ledger.type,
+-                    pair.ledger.description,
+-                    Money.format(pair.ledger.debit),
+-                    Money.format(pair.ledger.credit),
+-                    Money.format(pair.ledger.signed),
+-                    "مطابق 1:1",
+-                    pair.bank.index.toString(),
+-                    pair.dayGap.toString()
++                    posting.index.toString(),
++                    posting.sheetRow.toString(),
++                    posting.date,
++                    posting.journal,
++                    posting.document,
++                    posting.type,
++                    posting.description,
++                    Money.format(posting.debit),
++                    Money.format(posting.credit),
++                    Money.format(posting.signed),
++                    if (pair == null) "غير مطابق" else "مطابق 1:1",
++                    pair?.bank?.index?.toString().orEmpty(),
++                    pair?.dayGap?.toString().orEmpty()
+                 )
+             } + "\n"
+ 
+diff --git a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+index 027dfc7..50b3ac8 100644
+--- a/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
++++ b/app/src/main/java/dev/musaed/app/data/reconcile/ReconcileTool.kt
+@@ -45,7 +45,7 @@ object ReconcileTool {
+             "dropped rather than counted twice. Every file must already be in the app's files " +
+             "(attached in this conversation). " +
+             "Writes the reconciliation workbook itself, with its four sheets - the summary, the " +
+-            "matched pairs, every statement row with its running balance, and the day by day " +
++            "full ledger with match status, every statement row with its running balance, and the day by day " +
+             "match - and returns the counts, the opening and closing balances for each side, the " +
+             "difference and both unmatched lists with the reason each row did not match. Matching " +
+             "is done here, in code: do not match rows yourself, and do not claim a pair this tool " +
+@@ -119,8 +119,12 @@ object ReconcileTool {
+             callId = callId
+         )
+         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
+-        // The workbook exists from here on, so the model is told to report it, not to build it.
+-        val truthful = ReconcileReport.withoutWriteInstruction(figures).trimEnd()
++        // Do not include a success sentence or a receipt if the store could not save the file.
++        val truthful = if (written.isError) {
++            figures.replace(ReconcileReport.BLOCKS_HINT, "").trimEnd()
++        } else {
++            ReconcileReport.withoutWriteInstruction(figures).trimEnd()
++        }
+         return McpToolResult(
+             truthful + "\n\n" + written.text +
+                 if (written.isError) "" else
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index cbeac35..2806d94 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -974,7 +974,12 @@ internal fun Composer(
+ private fun AttachmentChip(
+     attachment: Attachment,
+     onRemove: (() -> Unit)?,
+-    onSave: (() -> Unit)? = null
++    onSave: (() -> Unit)? = null,
++    /**
++     * In the composer the chip owns its row: the whole file name on one line, because a name cut
++     * to a guess is how a person sends the wrong file. In a message it stays a chip in a bubble.
++     */
++    fullWidth: Boolean = false
+ ) {
+     Surface(
+         color = MaterialTheme.colorScheme.surface,
+@@ -1005,7 +1010,7 @@ private fun AttachmentChip(
+                 else MaterialTheme.colorScheme.onSurface,
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis,
+-                modifier = Modifier.widthIn(max = 150.dp)
++                modifier = if (fullWidth) Modifier.weight(1f) else Modifier.widthIn(max = 150.dp)
+             )
+             // The kind pill the Claude composer shows under a file name, said in the file's own
+             // extension so nothing has to be guessed from the name alone.
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+index cf42c0f..d5f9edd 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/TurnStepsPanel.kt
+@@ -68,7 +68,7 @@ private fun StepRow(step: TurnStep, glyph: String) {
+     // A row says what happened in one line; tapping it opens the answer further in, and tapping
+     // it again closes it. The line is never replaced by the body, so the list stays a list.
+     var open by remember(step.id) { mutableStateOf(false) }
+-    val canOpen = step.more.isNotBlank()
++    val canOpen = step.facts.isNotEmpty()
+     Row(
+         modifier = Modifier
+             .fillMaxWidth()
+@@ -119,15 +119,28 @@ private fun StepRow(step: TurnStep, glyph: String) {
+                 )
+             }
+             if (open && canOpen) {
+-                Text(
+-                    text = step.more,
+-                    style = dev.musaed.app.ui.ltrStyle(MaterialTheme.typography.labelSmall),
+-                    fontFamily = FontFamily.Monospace,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                    maxLines = 12,
+-                    overflow = TextOverflow.Ellipsis,
+-                    modifier = Modifier.padding(top = 2.dp)
+-                )
++                Column(Modifier.padding(top = 2.dp)) {
++                    step.facts.forEach { fact ->
++                        Text(
++                            text = "· $fact",
++                            style = MaterialTheme.typography.labelSmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            maxLines = 1,
++                            overflow = TextOverflow.Ellipsis
++                        )
++                    }
++                    // A count read out of the answer's words is not a count the app checked
++                    // against the files, and the row says which it is looking at.
++                    if (!step.factsVerified) {
++                        Text(
++                            text = "الأرقام دي من نص نتيجة الأداة، مش من بيانات منظمة",
++                            style = MaterialTheme.typography.labelSmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            maxLines = 2,
++                            modifier = Modifier.padding(top = 2.dp)
++                        )
++                    }
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+index 1defcda..f9cb334 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddMenuSheet.kt
+@@ -1,5 +1,8 @@
+ package dev.musaed.app.ui.composer
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Button
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+@@ -101,7 +104,7 @@ internal fun ComposerAddMenuContent(
+         )
+         Spacer(Modifier.height(10.dp))
+         AddMenuRow(
+-            label = "إرفاق أو إضافة ملفات",
++            label = "إرفاق ملف أو صورة",
+             description = "ملفات من الموبايل تتقرا مع رسالتك.",
+             icon = Icons.Outlined.AttachFile,
+             enabled = true,
+@@ -115,10 +118,11 @@ internal fun ComposerAddMenuContent(
+             onClick = {}
+         )
+         AddMenuRow(
+-            label = "الإضافات",
+-            description = "الإضافات المتثبتة ومهاراتها، وتختار مهارة للمحادثة.",
++            label = "المهارات والإضافات",
++            description = "اختار مهارة جاهزة وابدأ بيها.",
+             icon = Icons.Outlined.Extension,
+             enabled = true,
++            accent = true,
+             trailing = if (addOnsOpen) "︿" else "﹀",
+             onClick = {
+                 addOnsOpen = !addOnsOpen
+@@ -318,12 +322,15 @@ private fun PluginSkills(
+         )
+     }
+ 
++    // Tapping a skill marks it; the skill is used when the person confirms. A tap that
++    // immediately changed the conversation is how a wrong skill got used by accident.
++    var picked by remember(component.id, selectedSkillId) { mutableStateOf(selectedSkillId) }
+     component.skills.forEach { skill ->
+-        val selected = skill.id == selectedSkillId
++        val selected = skill.id == picked
+         Row(
+             modifier = Modifier
+                 .fillMaxWidth()
+-                .clickable { onPick(skill) }
++                .clickable { picked = skill.id }
+                 .padding(vertical = 9.dp),
+             verticalAlignment = Alignment.CenterVertically
+         ) {
+@@ -364,6 +371,23 @@ private fun PluginSkills(
+         }
+     }
+ 
++    val chosen = component.skills.firstOrNull { it.id == picked }
++    Button(
++        onClick = { chosen?.let(onPick) },
++        enabled = chosen != null,
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(top = 6.dp)
++    ) {
++        Text("استخدم المهارة")
++    }
++    Text(
++        "تقدر تغيّرها في أي وقت من زر الإضافة.",
++        style = MaterialTheme.typography.labelSmall,
++        color = MaterialTheme.colorScheme.onSurfaceVariant,
++        modifier = Modifier.padding(top = 6.dp)
++    )
++
+     Row(
+         modifier = Modifier
+             .fillMaxWidth()
+@@ -386,6 +410,8 @@ private fun AddMenuRow(
+     icon: ImageVector,
+     enabled: Boolean,
+     trailing: String? = null,
++    /** The row that leads somewhere the person came for is tinted, as in the approved design. */
++    accent: Boolean = false,
+     onClick: () -> Unit
+ ) {
+     val dim = if (enabled) 1f else 0.55f
+@@ -393,7 +419,13 @@ private fun AddMenuRow(
+         modifier = Modifier
+             .fillMaxWidth()
+             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+-            .padding(vertical = 12.dp),
++            .then(
++                if (accent) Modifier.background(
++                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
++                    RoundedCornerShape(12.dp)
++                ) else Modifier
++            )
++            .padding(horizontal = if (accent) 8.dp else 0.dp, vertical = 12.dp),
+         verticalAlignment = Alignment.CenterVertically
+     ) {
+         Icon(
+diff --git a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
+index 983fee8..9c98e96 100644
+--- a/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
++++ b/app/src/main/java/dev/musaed/app/ui/composer/ComposerAddOnsViewModel.kt
+@@ -48,6 +48,8 @@ class ComposerAddOnsViewModel(
+                 componentName = component.name
+             )
+         )
+-        chat.insertIntoComposer("/" + SkillSelection.token(skill.name) + " ")
++        // The skill is the conversation's now, and the composer shows it as a chip the person can
++        // remove. A `/skill` token in the box made the choice look like text they had to keep
++        // right, and left two ways to say the same thing.
+     }
+ }
+diff --git a/app/src/test/java/dev/musaed/app/ArtifactReceiptTest.kt b/app/src/test/java/dev/musaed/app/ArtifactReceiptTest.kt
+index 1c71613..9cdfb0b 100644
+--- a/app/src/test/java/dev/musaed/app/ArtifactReceiptTest.kt
++++ b/app/src/test/java/dev/musaed/app/ArtifactReceiptTest.kt
+@@ -40,7 +40,7 @@ class ArtifactReceiptTest {
+             bytes = byteArrayOf(1, 2, 3),
+             conversationId = "chat-1",
+             callId = "call-1"
+-        )
++        ) ?: throw AssertionError("Expected reconciliation-jan.xlsx to be saved before checking its receipt")
+ 
+         assertEquals("call-1", artifact.callId)
+         assertEquals("chat-1", artifact.conversationId)
+@@ -51,18 +51,22 @@ class ArtifactReceiptTest {
+     fun `two calls writing the same name are two records, each with its own call`() {
+         val store = store()
+         val first = store.saveBytes("same.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-1")
++            ?: throw AssertionError("Expected the first same.xlsx save to be persisted")
+         val second = store.saveBytes("same.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(2), "chat-1", "call-2")
++            ?: throw AssertionError("Expected the second same.xlsx save to be persisted")
+ 
+         assertNotEquals("different records", first.id, second.id)
+         assertEquals("call-1", store.artifacts.value.first { it.id == first.id }.callId)
+         assertEquals("call-2", store.artifacts.value.first { it.id == second.id }.callId)
+-        assertEquals("both are still on disk", 2, store.artifacts.value.count { it.name == "same.xlsx" })
++        assertEquals("both are still on disk", 2,
++            store.artifacts.value.count { it.name == "same.xlsx" && store.fileFor(it)?.isFile == true })
+     }
+ 
+     @Test
+     fun `a file saved with no call is not bound to any turn`() {
+         val store = store()
+         val artifact = store.save("note.csv", ArtifactKind.DOCUMENT, "a,b\n1,2\n")
++            ?: throw AssertionError("Expected note.csv to be saved without a tool call")
+         assertNull(artifact.callId)
+     }
+ 
+@@ -70,7 +74,9 @@ class ArtifactReceiptTest {
+     fun `one turn that writes two files shows both, each against its own call`() {
+         val store = store()
+         val statement = store.saveBytes("statement.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-1")
++            ?: throw AssertionError("Expected statement.xlsx to be persisted")
+         val summary = store.saveBytes("summary.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(2), "chat-1", "call-2")
++            ?: throw AssertionError("Expected summary.xlsx to be persisted")
+ 
+         val turn = ChatMessage(
+             id = "m-1",
+@@ -90,7 +96,9 @@ class ArtifactReceiptTest {
+     fun `two turns writing the same name each show only their own file`() {
+         val store = store()
+         val earlier = store.saveBytes("reconciliation.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", "call-old")
++            ?: throw AssertionError("Expected the earlier reconciliation.xlsx to be persisted")
+         val later = store.saveBytes("reconciliation.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(2), "chat-1", "call-new")
++            ?: throw AssertionError("Expected the later reconciliation.xlsx to be persisted")
+ 
+         val laterTurn = ChatMessage(
+             id = "m-2",
+@@ -107,6 +115,7 @@ class ArtifactReceiptTest {
+     fun `a failed call leaves nothing to show`() {
+         val store = store()
+         store.saveBytes("half.xlsx", ArtifactKind.DOCUMENT, "application/x-xlsx", byteArrayOf(1), "chat-1", null)
++            ?: throw AssertionError("Expected the unrelated, unbound file to be present before checking that the failed call has no card")
+         val turn = ChatMessage(
+             id = "m-3",
+             role = ChatMessage.Role.ASSISTANT,
+diff --git a/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt b/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+index e296332..682bdaa 100644
+--- a/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
++++ b/app/src/test/java/dev/musaed/app/ChatArtifactCardTest.kt
+@@ -100,25 +100,27 @@ class ChatArtifactCardTest {
+     }
+ 
+     @Test
+-    fun `a step row keeps one line closed and the answer when opened`() {
+-        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "قراءة الكشف", 1L).first
++    fun `an opened step is a label per fact, never the answer's text`() {
++        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "قراءة الكشف", 1_000L).first
+         val step = steps.first()
+-        val long = "السطر الأول\n" + "بيانات ".repeat(400)
+-        val done = dev.musaed.app.data.TurnSteps.finish(steps, step.id, true, long, 2L).first()
++        val answer = "statement: 600 rows rebuilt\nmatched 94 of 96\n2 exceptions\n" + "بيانات ".repeat(400)
++        val done = dev.musaed.app.data.TurnSteps.finish(steps, step.id, true, answer, 2_200L).first()
+ 
+         assertTrue("the closed row is one line: ${done.detail}", !done.detail.contains("\n"))
+-        assertTrue("and short enough for the panel", done.detail.length <= dev.musaed.app.data.TurnSteps.DETAIL_CHARS)
+-        assertTrue("the opened row has more than the line", done.more.length > done.detail.length)
++        assertTrue("the opened row has facts", done.facts.isNotEmpty())
++        assertTrue("none of them is the answer's own prose", done.facts.none { it.contains("بيانات") })
++        assertTrue("the counts it states are kept", done.facts.any { it.contains("94") && it.contains("96") })
++        assertTrue("and the duration is one of them", done.facts.any { it.contains("1.2") })
+         assertTrue(
+-            "but never the whole two hundred thousand characters",
+-            done.more.length <= dev.musaed.app.data.TurnSteps.OPENED_CHARS
++            "no more than a few labels",
++            done.facts.size <= dev.musaed.app.data.TurnSteps.OPENED_LINES
+         )
+     }
+ 
+     @Test
+-    fun `a short answer has nothing to open`() {
+-        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "خطوة", 1L).first
+-        val done = dev.musaed.app.data.TurnSteps.finish(steps, steps.first().id, true, "تم", 2L).first()
+-        assertEquals("", done.more)
++    fun `a step that says nothing in numbers opens to nothing`() {
++        val steps = dev.musaed.app.data.TurnSteps.begin(emptyList(), "خطوة", 0L).first
++        val done = dev.musaed.app.data.TurnSteps.finish(steps, steps.first().id, true, "تم", 0L).first()
++        assertEquals(emptyList<String>(), done.facts)
+     }
+ }
+diff --git a/app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt b/app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt
+new file mode 100644
+index 0000000..2d12ec0
+--- /dev/null
++++ b/app/src/test/java/dev/musaed/app/ReconcileTwoInputTest.kt
+@@ -0,0 +1,116 @@
++package dev.musaed.app
++
++import android.app.Application
++import androidx.test.core.app.ApplicationProvider
++import dev.musaed.app.data.ArtifactKind
++import dev.musaed.app.data.ArtifactStore
++import dev.musaed.app.data.ContentStore
++import dev.musaed.app.data.FileIngestor
++import dev.musaed.app.data.FileRecord
++import dev.musaed.app.data.FileRecordStore
++import dev.musaed.app.data.TurnSteps
++import dev.musaed.app.data.reconcile.ReconcileTool
++import java.io.ByteArrayInputStream
++import java.io.File
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++/**
++ * The approved demo is one statement and one ledger, and both have to be read.
++ *
++ * The released build was reported taking only one bank file when the singular and plural
++ * parameters were both given. The approved path names one of each, so what this proves is narrower
++ * and exact: with one statement and one ledger supplied, the tool reads both of them and the
++ * workbook it writes is built from both.
++ */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], application = Application::class)
++class ReconcileTwoInputTest {
++
++    private lateinit var dir: File
++    private lateinit var records: FileRecordStore
++    private lateinit var ingestor: FileIngestor
++    private lateinit var artifacts: ArtifactStore
++
++    @Before
++    fun setUp() {
++        val app = ApplicationProvider.getApplicationContext<Application>()
++        dir = File(app.cacheDir, "two-input").apply {
++            deleteRecursively()
++            mkdirs()
++        }
++        records = FileRecordStore(File(dir, "files.json"))
++        ingestor = FileIngestor(records, ContentStore(File(dir, "store")))
++        artifacts = ArtifactStore(app)
++    }
++
++    private fun resource(name: String): ByteArray =
++        javaClass.getResourceAsStream("/reconciliation/$name")!!.use { it.readBytes() }
++
++    private fun ingest(name: String): FileRecord =
++        ingestor.ingest(name, 0L) { ByteArrayInputStream(resource(name)) }
++
++    @Test
++    fun `the statement and the ledger are both read, and the workbook is built from both`() {
++        ingest("statement-september-2026.pdf")
++        ingest("gl-september-2026.xlsx")
++
++        val result = ReconcileTool.run(
++            files = records,
++            argumentsJson = """{"bank_file":"statement-september-2026.pdf","ledger_file":"gl-september-2026.xlsx"}""",
++            artifacts = artifacts,
++            conversationId = "chat-1",
++            callId = "call-1"
++        )
++
++        assertFalse("the run has to succeed: ${result.text.take(400)}", result.isError)
++        assertTrue(
++            "the statement's own numbers are in the answer: ${result.text.take(300)}",
++            result.text.contains("statement: 600 rows rebuilt")
++        )
++        assertTrue(
++            "and the ledger it was matched against is named",
++            result.text.contains("gl-september-2026")
++        )
++        assertNotNull("a workbook was written, and its id came back for the card", result.artifactId)
++        val written = artifacts.artifacts.value.first { it.id == result.artifactId }
++        assertEquals("call-1", written.callId)
++        assertTrue("the file is on disk", artifacts.fileFor(written)?.isFile == true)
++    }
++
++    @Test
++    fun `a tool that reports its counts as data is trusted, and a parsed one is not`() {
++        val structured = TurnSteps.factsOf(
++            resultText = "anything at all",
++            ok = true,
++            structured = listOf("600 سطر", "طابقت 94 من 96")
++        )
++        assertEquals(listOf("600 سطر", "طابقت 94 من 96"), structured)
++        val parsed = TurnSteps.factsOf("600 rows rebuilt", ok = true)
++        assertTrue("the same count read from text", parsed.any { it.contains("600") })
++    }
++
++    @Test
++    fun `an opened step carries counts and a duration, and none of the answer's text`() {
++        val long = "statement: 600 rows rebuilt\nmatched 94 of 96\n2 exceptions\n" + "بيانات ".repeat(400)
++        val steps = TurnSteps.begin(emptyList(), "مطابقة", 1_000L).first
++        val done = TurnSteps.finish(steps, steps.first().id, true, long, 2_400L).first()
++
++        assertTrue("a duration", done.facts.any { it.contains("1.4") })
++        assertTrue("the matched pair", done.facts.any { it.contains("94") && it.contains("96") })
++        assertTrue("the rows read", done.facts.any { it.contains("600") })
++        assertTrue("no prose from the answer", done.facts.none { it.contains("بيانات") })
++        assertTrue("and it is short", done.facts.size <= TurnSteps.OPENED_LINES)
++        assertTrue(
++            "counts read out of the answer's words are marked unverified",
++            !done.factsVerified
++        )
++    }
++}
+diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+index 6d5a7a2..ab144f6 100644
+--- a/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/reconcile/ReconcileWriteHintTest.kt
+@@ -55,7 +55,7 @@ class ReconcileWriteHintTest {
+         )
+         assertTrue(
+             "and that the model reports the name the tool gave",
+-            DEFAULT_SYSTEM_PROMPT.contains("report that name")
++            DEFAULT_SYSTEM_PROMPT.contains("only when a successful")
+         )
+     }
+ 
+diff --git a/app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt b/app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
+index cca59a2..da832e8 100644
+--- a/app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/reconcile/WorkbookStyleTest.kt
+@@ -100,11 +100,11 @@ class WorkbookStyleTest {
+         assertTrue("the adjusted bank balance uses the two transit rows", summary.contains("<f>B9+B11-B12</f>"))
+         assertTrue(
+             "the debit total sums the ledger sheet's own column",
+-            summary.contains("<f>SUM(&apos;دفتر الأستاذ&apos;!H2:H241)</f>")
++            summary.contains("<f>SUM(&apos;دفتر الأستاذ&apos;!H2:H315)</f>")
+         )
+         assertTrue(
+             "the credit total sums the ledger sheet's other column",
+-            summary.contains("<f>-SUM(&apos;دفتر الأستاذ&apos;!I2:I241)</f>")
++            summary.contains("<f>-SUM(&apos;دفتر الأستاذ&apos;!I2:I315)</f>")
+         )
+         assertTrue(
+             "the residual comes off the daily sheet's running total",
+@@ -113,6 +113,22 @@ class WorkbookStyleTest {
+         assertTrue("the final difference is the two adjusted balances", summary.contains("<f>ROUND(B13-B24,2)</f>"))
+     }
+ 
++    @Test
++    fun `ledger sheet includes matched and unmatched postings and agrees with the attached GL`() {
++        val xml = parts(report())
++        val ledger = xml.getValue("xl/worksheets/sheet2.xml")
++        fun sumColumn(col: String): java.math.BigDecimal = Regex(
++            "<c r=\"" + col + "([0-9]+)\"(?![^>]*\\bt=)[^>]*><v>(-?[0-9.]+)</v></c>"
++        ).findAll(ledger).filter { it.groupValues[1].toInt() > 1 }.fold(java.math.BigDecimal.ZERO) { sum, cell ->
++            sum + cell.groupValues[2].toBigDecimal()
++        }.setScale(2)
++        assertEquals("314 postings plus header", 315, Regex("<row r=").findAll(ledger).count())
++        // Independent Decimal totals from the generated GL (posting rows, not the opening row).
++        assertEquals("324971.29".toBigDecimal(), sumColumn("H"))
++        assertEquals("378576.49".toBigDecimal(), sumColumn("I"))
++        assertTrue(xml.getValue("xl/sharedStrings.xml").contains("غير مطابق"))
++    }
++
+     /** The workbook the app itself would write for the fixture: same report, same writer. */
+     private fun report(): ByteArray {
+         val text = ReconcileFiles.run(
+diff --git a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+index ee2fede..787e876 100644
+--- a/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/ComposerAddOnScreensTest.kt
+@@ -110,11 +110,11 @@ class ComposerAddOnScreensTest {
+         compose.onNodeWithText("إضافة للمحادثة").assertExists()
+ 
+         // Files still goes straight to the picker: one attach path, not two.
+-        compose.onNodeWithText("إرفاق أو إضافة ملفات").performClick()
++        compose.onNodeWithText("إرفاق ملف أو صورة").performClick()
+         assertEquals("files", route)
+ 
+         // Add-ons now opens in place, and management is the row at the bottom of that list.
+-        compose.onNodeWithText("الإضافات").performClick()
++        compose.onNodeWithText("المهارات والإضافات").performClick()
+         compose.waitForIdle()
+         compose.onNodeWithText("إدارة الإضافات وإضافة جديدة").performClick()
+         assertEquals("addons", route)
+diff --git a/app/src/test/java/dev/musaed/app/ui/files/FilesViewModelTest.kt b/app/src/test/java/dev/musaed/app/ui/files/FilesViewModelTest.kt
+index 38ce510..86f275b 100644
+--- a/app/src/test/java/dev/musaed/app/ui/files/FilesViewModelTest.kt
++++ b/app/src/test/java/dev/musaed/app/ui/files/FilesViewModelTest.kt
+@@ -54,7 +54,7 @@ class FilesViewModelTest {
+             kind = ArtifactKind.DOCUMENT,
+             mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+             bytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+-        )
++        ) ?: throw AssertionError("Expected the sample XLSX to be saved before opening the Files screen")
+         ingestor.ingest("note.txt") { ByteArrayInputStream("hello".toByteArray()) }
+ 
+         val model = viewModel()
+@@ -73,7 +73,7 @@ class FilesViewModelTest {
+             kind = ArtifactKind.DOCUMENT,
+             mime = "text/csv",
+             bytes = "a,b\n1,2\n".toByteArray()
+-        )
++        ) ?: throw AssertionError("Expected matched.csv to be saved before deleting it from Files")
+         val model = viewModel()
+         assertTrue(model.outputs.value.any { it.id == artifact.id })
+ 

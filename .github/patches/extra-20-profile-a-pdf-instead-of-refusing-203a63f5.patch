@@ -1,0 +1,194 @@
+diff --git a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+index 1119853..400e763 100644
+--- a/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
++++ b/app/src/main/java/dev/musaed/app/data/ChatRepository.kt
+@@ -892,7 +892,15 @@ class ChatRepository(
+             tool = tool,
+             argumentsJson = argumentsJson,
+             lookup = { name -> sourceFile(name) },
+-            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) }
++            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) },
++            // What a refusal may name when a file is not found: the names a tool can actually
++            // open. A model told only "no such file" goes looking for a reason instead of at the
++            // list; a model told the list retries with the right name.
++            available = {
++                fileRecords.all()
++                    .filter { it.status == FileStatus.READY && it.storagePath.isNotBlank() }
++                    .map { it.originalName }
++            }
+         )
+         return McpToolResult(answer.text, answer.isError)
+     }
+diff --git a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+index d19d55b..854ec49 100644
+--- a/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
++++ b/app/src/main/java/dev/musaed/app/data/scale/ScaleTools.kt
+@@ -162,7 +162,12 @@ object ScaleTools {
+         tool: String,
+         argumentsJson: String,
+         lookup: (String) -> SourceFile?,
+-        artifacts: (name: String, bytes: File, mime: String) -> String
++        artifacts: (name: String, bytes: File, mime: String) -> String,
++        /**
++         * The names the app can actually find. A refusal says them, so a name that came out one
++         * dash or one extension short corrects itself instead of ending the run.
++         */
++        available: () -> List<String> = { emptyList() }
+     ): Answer = try {
+         when (tool) {
+             PROFILE -> profile(argumentsJson, lookup)
+@@ -174,6 +179,8 @@ object ScaleTools {
+             PDF_PAGES -> pdfPages(argumentsJson, lookup)
+             else -> Answer("Unknown tool $tool.", true)
+         }
++    } catch (missingFile: MissingFile) {
++        notFound(missingFile.name, available())
+     } catch (refused: Refused) {
+         Answer(refused.sentence, true)
+     } catch (failure: OutOfMemoryError) {
+@@ -193,21 +200,56 @@ object ScaleTools {
+     private fun profile(arguments: String, lookup: (String) -> SourceFile?): Answer {
+         val name = Args.string(arguments, "file") ?: return missing("file")
+         val sheet = Args.string(arguments, "sheet")
+-        val found = lookup(name) ?: return notFound(name, lookup)
++        val found = lookup(name) ?: throw MissingFile(name)
+         val started = System.currentTimeMillis()
++        // A PDF is pages, not rows, and this is the call the model is told to make first, on any
++        // attached file - so it is asked about a PDF before it is asked about anything else. It
++        // used to be refused here, and the refusal was right and the run never came back from it:
++        // on 2026-12-13 the finance turn lost its first step, fell back to one page of rows, and
++        // wrote no workbook. A PDF now gets the same shape of answer as a table - what it weighs,
++        // how many pages, and the first page as the sample - which is what a description of a PDF
++        // is, and it leaves pdf_pages as the way to read a page.
++        if (Sources.kindOf(found.file, found.name) == "pdf") return pdfProfile(found, started)
+         val profile = Sources.open(found.file, found.name, sheet).use { source ->
+             FileProfile.of(source, found.name, found.file.length(), started)
+         }
+         return Answer(profile.text())
+     }
+ 
++    /**
++     * The description of a PDF: what a table's profile says, counted in pages instead of rows.
++     *
++     * A description, not the document: the answer stays a few hundred tokens whatever the file
++     * weighs, and the page text that is shown is one page, labelled as a sample.
++     */
++    private fun pdfProfile(found: SourceFile, started: Long): Answer {
++        val first = PdfPages.read(found.file, 1, 1, PDF_PROFILE_CHARS)
++        if (first.error != null) return Answer(first.error, true)
++        val out = StringBuilder()
++        out.append("file: ").append(found.name)
++        out.append(" · ").append(grouped(found.file.length())).append(" bytes · pdf")
++        out.append(" · pages ").append(grouped(first.pageCount.toLong()))
++        out.append(" · profiled in ").append(System.currentTimeMillis() - started).append(" ms\n")
++        val body = first.text.substringAfter("--- page 1 ---", "").trim()
++        if (body.isEmpty()) {
++            out.append("\npage 1 has no text layer, so there is nothing to sample.\n")
++        } else {
++            out.append("\nsample (page 1, cut at ").append(PDF_PROFILE_CHARS).append(" characters):\n")
++            out.append(cut(body, PDF_PROFILE_CHARS)).append('\n')
++        }
++        out.append("\nThis is a description, not the document. Read it by page with pdf_pages: ")
++        out.append("from 1 to ").append(minOf(PDF_PAGES_FIRST, first.pageCount))
++        out.append(" is the first range.\n")
++        return Answer(out.toString())
++    }
++
+     private fun readRows(arguments: String, lookup: (String) -> SourceFile?): Answer {
+         val name = Args.string(arguments, "file") ?: return missing("file")
+         val sheet = Args.string(arguments, "sheet")
+         val offset = (Args.int(arguments, "offset") ?: 1).coerceAtLeast(1)
+         val limit = (Args.int(arguments, "limit") ?: Limits.PAGE_ROWS).coerceIn(1, Limits.PAGE_ROWS)
+         val wanted = Args.string(arguments, "columns")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+-        val found = lookup(name) ?: return notFound(name, lookup)
++        val found = lookup(name) ?: throw MissingFile(name)
+         return Sources.open(found.file, found.name, sheet).use { source ->
+             val columns = source.columns
+             val indexes = wanted?.map { column ->
+@@ -258,7 +300,7 @@ object ScaleTools {
+         val orderBy = Args.string(arguments, "order_by")
+         val offset = (Args.int(arguments, "offset") ?: 1).coerceAtLeast(1)
+         val limit = (Args.int(arguments, "limit") ?: Limits.PAGE_ROWS).coerceIn(1, Limits.PAGE_ROWS)
+-        val found = lookup(name) ?: return notFound(name, lookup)
++        val found = lookup(name) ?: throw MissingFile(name)
+         return Sources.open(found.file, found.name, sheet).use { source ->
+             val columns = source.columns
+             val conditions = Pass.parseWhere(where, columns)
+@@ -296,7 +338,7 @@ object ScaleTools {
+         val measure = Args.string(arguments, "measure")
+         val where = Args.string(arguments, "where")
+         val limit = (Args.int(arguments, "limit") ?: Limits.GROUP_ROWS).coerceIn(1, Limits.GROUP_ROWS)
+-        val found = lookup(name) ?: return notFound(name, lookup)
++        val found = lookup(name) ?: throw MissingFile(name)
+         return Sources.open(found.file, found.name, sheet).use { source ->
+             val columns = source.columns
+             val conditions = Pass.parseWhere(where, columns)
+@@ -335,8 +377,8 @@ object ScaleTools {
+         val onLeft = Args.string(arguments, "on_left") ?: return missing("on_left")
+         val onRight = Args.string(arguments, "on_right") ?: return missing("on_right")
+         val keepUnmatched = !Args.string(arguments, "how").equals("inner", ignoreCase = true)
+-        val left = lookup(leftName) ?: return notFound(leftName, lookup)
+-        val right = lookup(rightName) ?: return notFound(rightName, lookup)
++        val left = lookup(leftName) ?: throw MissingFile(leftName)
++        val right = lookup(rightName) ?: throw MissingFile(rightName)
+         val leftSource = Sources.open(left.file, left.name, Args.string(arguments, "sheet_left"))
+         val rightSource = Sources.open(right.file, right.name, Args.string(arguments, "sheet_right"))
+         return leftSource.use { leftRows ->
+@@ -390,7 +432,7 @@ object ScaleTools {
+         val where = Args.string(arguments, "where")
+         val orderBy = Args.string(arguments, "order_by")
+         val wanted = Args.string(arguments, "columns")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+-        val found = lookup(name) ?: return notFound(name, lookup)
++        val found = lookup(name) ?: throw MissingFile(name)
+         val started = System.currentTimeMillis()
+ 
+         val source = Sources.open(found.file, found.name, sheet)
+@@ -466,7 +508,7 @@ object ScaleTools {
+                 true
+             )
+         }
+-        val found = lookup(name) ?: return notFound(name, lookup)
++        val found = lookup(name) ?: throw MissingFile(name)
+         if (found.file.length() > Limits.INTAKE_BYTES) {
+             return Answer(
+                 Limits.refusal(
+@@ -497,12 +539,34 @@ object ScaleTools {
+ 
+     private fun missing(key: String) = Answer("This tool needs \"$key\".", true)
+ 
+-    private fun notFound(name: String, lookup: (String) -> SourceFile?): Answer =
+-        Answer(
++    /** A name that did not resolve. Thrown, so the answer can carry the names that do. */
++    private class MissingFile(val name: String) : Exception()
++
++    /** How much of page 1 a PDF's profile shows as its sample. */
++    private const val PDF_PROFILE_CHARS = 1_200
++
++    /** The last page of the first range a PDF profile suggests. */
++    private const val PDF_PAGES_FIRST = 5
++
++    /**
++     * The sentence for a name that did not resolve.
++     *
++     * It names the files that do resolve, when there are any, because the usual cause is a name
++     * that came out one dash or one extension short: "no such file" alone sends the model looking
++     * for a reason instead of at the list in front of it.
++     */
++    private fun notFound(name: String, available: List<String>): Answer {
++        val known = available.filter { it.isNotBlank() }.distinct().sorted()
++        val sentence = if (known.isEmpty()) {
+             "There is no file called \"$name\" in the app yet. Attach it to this conversation " +
+-                "first; then call this tool with its name.",
+-            true
+-        )
++                "first; then call this tool with its name."
++        } else {
++            "There is no file called \"$name\" in the app yet. The files this app can read are: " +
++                known.joinToString(", ") + ". Call this tool again with one of those names, " +
++                "exactly as it is written there."
++        }
++        return Answer(sentence, true)
++    }
+ 
+     private fun grouped(value: Long): String = String.format(Locale.ROOT, "%,d", value)
+ }

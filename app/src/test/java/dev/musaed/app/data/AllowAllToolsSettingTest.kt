@@ -5,14 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The switch that decides whether a tool call waits for the user.
+ * The switch that decides whether a tool or skill runs without asking.
  *
- * It defaults to on, and it is what `ChatRepository` reads before it parks on the approval gate,
- * so a bug here is a tool running without being asked or a turn stalling on a gate that nobody
- * will ever see. The function had no test at all, which is why it is kept rather than deleted:
- * nothing called it from the app, and nothing proved what it does either.
+ * It defaults to on: the owner of this app asked for the permission prompt to be gone from the
+ * chat entirely, and for the choice to live in Settings. A bug here is either a turn that stops to
+ * ask a question nobody is looking at, or an action the user expected to run that silently parks.
  */
-class ConfirmToolCallsSettingTest {
+class AllowAllToolsSettingTest {
 
     private class MemoryStorage : SettingsStorage {
         val values = mutableMapOf<String, String>()
@@ -37,18 +36,21 @@ class ConfirmToolCallsSettingTest {
     }
 
     @Test
-    fun `asking is on until the user turns it off, and the choice survives a reload`() {
+    fun `everything is allowed until the user turns it off, and the choice survives a reload`() {
         val storage = MemoryStorage()
         val settings = SettingsStore(storage, FakeCrypto())
-        assertTrue("a fresh install asks before running a tool", settings.settings.value.confirmToolCalls)
+        assertTrue(
+            "a fresh install runs tools and skills without asking",
+            settings.settings.value.allowAllTools
+        )
 
-        settings.setConfirmToolCalls(false)
-        assertFalse("turning it off has to take effect now", settings.settings.value.confirmToolCalls)
+        settings.setAllowAllTools(false)
+        assertFalse("turning it off has to take effect now", settings.settings.value.allowAllTools)
 
         val reloaded = SettingsStore(storage, FakeCrypto())
-        assertFalse("and it has to survive a restart", reloaded.settings.value.confirmToolCalls)
+        assertFalse("and it has to survive a restart", reloaded.settings.value.allowAllTools)
 
-        reloaded.setConfirmToolCalls(true)
-        assertTrue("and turning it back on works the same way", reloaded.settings.value.confirmToolCalls)
+        reloaded.setAllowAllTools(true)
+        assertTrue("and turning it back on works the same way", reloaded.settings.value.allowAllTools)
     }
 }

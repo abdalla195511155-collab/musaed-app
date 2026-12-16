@@ -11,12 +11,19 @@ import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ForkedSkill
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.SkillPolicy
+import dev.musaed.app.TurnKeepAlive
 import dev.musaed.app.data.python.CodeRunner
 import dev.musaed.app.data.python.PythonRuntime
 import dev.musaed.app.data.python.PythonTool
 import dev.musaed.app.data.reconcile.ReconcileTool
 import dev.musaed.app.data.scale.ScaleTools
 import dev.musaed.app.data.scale.SourceFile
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +71,8 @@ class ChatRepository(
     private val artifacts: ArtifactStore = ArtifactStore(context),
     /** The files the user brought in, which is where reconcile_files reads its two sides from. */
     private val fileRecords: FileRecordStore = FileRecordStore(context),
+    /** What the app keeps between turns and between chats, and the tools that write to it. */
+    private val memory: MemoryStore = MemoryStore(context),
     /** How many times the model may be asked in one turn before it is asked to wrap up. */
     private val maxToolRounds: Int = MAX_TOOL_ROUNDS,
     /** How long a turn may run before it is asked to wrap up. Not a kill switch: see [send]. */
@@ -167,19 +176,43 @@ class ChatRepository(
             StoredText.Missing -> emptyList()
         }
 
-        if (saved.isEmpty()) {
+        // A kill in the middle of a turn leaves the last state of the open conversation in the
+        // journal and an older copy in the snapshot. Replaying it is what makes the app open on
+        // what the user was looking at, instead of on the turn before it.
+        val restored = TranscriptWriter.replay(storeFile, json, saved)
+
+        if (restored.isEmpty()) {
             val fresh = Conversation()
             _conversations.value = listOf(fresh)
             _currentId.value = fresh.id
             _messages.value = emptyList()
         } else {
-            _conversations.value = saved.sortedByDescending { it.updatedAt }
-            val newest = saved.maxByOrNull { it.updatedAt } ?: saved.first()
+            _conversations.value = restored
+            val newest = restored.first()
             _currentId.value = newest.id
             _messages.value = newest.messages
         }
         _selected.value = ConversationSkill.of(_conversations.value, _currentId.value)
         persist()
+    }
+
+    /**
+     * Runs the last question again.
+     *
+     * The answer and everything the turn added after it are dropped first, so the transcript holds
+     * one answer to that question rather than two, and the request goes out with the same history
+     * the first attempt had. The user's own message is not duplicated: it is already there.
+     */
+    suspend fun regenerate() {
+        if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
+        val messages = _messages.value
+        val lastAssistant = messages.indexOfLast { it.role == ChatMessage.Role.ASSISTANT }
+        if (lastAssistant < 0) return
+        val lastUser = messages.take(lastAssistant).indexOfLast { it.role == ChatMessage.Role.USER }
+        if (lastUser < 0) return
+        val question = messages[lastUser]
+        setMessages(messages.take(lastUser))
+        send(question.content, question.attachments, appendUser = false)
     }
 
     fun newChat(projectId: String? = null) {
@@ -217,6 +250,19 @@ class ChatRepository(
      * It is stored on the conversation, so switching chats switches skills with it, and it
      * survives a restart. The composer shows it and can clear it; nothing else may change it.
      */
+    /**
+     * How hard the model should think on the turns that follow.
+     *
+     * It is stored on the active key, where the request already reads it, so the choice applies to
+     * every chat using that key and survives a restart. "default" clears it and lets the provider
+     * decide, which is what an unconfigured key does.
+     */
+    fun setReasoningEffort(effort: String) {
+        val state = settings.settings.value
+        val active = state.keys.firstOrNull { it.id == state.activeKeyId } ?: return
+        settings.upsertKey(active.copy(reasoningEffort = effort))
+    }
+
     fun selectSkill(skill: SelectedSkill?) {
         val id = _currentId.value
         _conversations.value = ConversationSkill.with(_conversations.value, id, skill)
@@ -387,8 +433,25 @@ class ChatRepository(
             )
         }
         _conversations.value = if (persist) updated.sortedByDescending { it.updatedAt } else updated
-        if (persist) persist()
+        if (persist) persist() else journalDraft()
     }
+
+    /**
+     * Keeps the turn on disk while it is still running.
+     *
+     * A turn can take minutes and the message in it is only in memory until it settles, so a kill
+     * in the middle of one used to lose the whole turn. The draft is written at most every couple
+     * of seconds - the writer debounces on top of that - so a streaming answer costs a few small
+     * appends instead of one write per token.
+     */
+    private fun journalDraft() {
+        val now = System.currentTimeMillis()
+        if (now - lastDraftSavedAt < DRAFT_SAVE_MS) return
+        lastDraftSavedAt = now
+        persist()
+    }
+
+    private var lastDraftSavedAt = 0L
 
     private fun titleFor(messages: List<ChatMessage>, fallback: String): String {
         val first = messages.firstOrNull { it.role == ChatMessage.Role.USER }?.content?.trim()
@@ -398,7 +461,12 @@ class ChatRepository(
 
     // ---------------------------------------------------------------- chat
 
+    private var localWorkbookCall: Deferred<McpToolResult>? = null
+    private var stopGeneration = 0L
+
     fun stop() {
+        stopGeneration++
+        localWorkbookCall?.cancel()
         approvalGate?.complete(false)
         approvalGate = null
         _approval.value = null
@@ -408,10 +476,16 @@ class ChatRepository(
         settle("وقفت الدور")
     }
 
-    suspend fun send(text: String, attachments: List<Attachment> = emptyList()) {
+    suspend fun send(
+        text: String,
+        attachments: List<Attachment> = emptyList(),
+        /** False when the turn is being run again for a message that is already in the transcript. */
+        appendUser: Boolean = true
+    ) {
         val raw = text.trim()
         if (raw.isEmpty() && attachments.isEmpty()) return
-        if (_status.value is ChatStatus.Thinking) return
+        if (_status.value is ChatStatus.Thinking || _status.value is ChatStatus.RunningTool) return
+        val generation = stopGeneration
 
         // A token that names a skill becomes the skill in play for this conversation; the token
         // itself never reaches the model as text.
@@ -438,15 +512,17 @@ class ChatRepository(
         val userMessage = ChatMessage(
             role = ChatMessage.Role.USER,
             content = prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
-            attachments = attachments
+            attachments = attachments,
+            at = System.currentTimeMillis()
         )
         val assistantId = java.util.UUID.randomUUID().toString()
         setMessages(
-            _messages.value + userMessage + ChatMessage(
+            (if (appendUser) _messages.value + userMessage else _messages.value) + ChatMessage(
                 id = assistantId,
                 role = ChatMessage.Role.ASSISTANT,
                 content = "",
-                streaming = true
+                streaming = true,
+                at = System.currentTimeMillis()
             )
         )
 
@@ -506,10 +582,23 @@ class ChatRepository(
                 mapOf(
                     SkillFiles.SERVER to buildList {
                         add(SkillFiles.declaration)
+                        // Searching is a tool of the app's own, keyless by default, so the model can
+                        // check something current instead of answering from memory.
+                        add(WebSearch.declaration)
+                        // Research is a loop, not one search: a page can be opened by its URL so
+                        // the model can go deeper than the two the search itself read.
+                        add(WebSearch.readDeclaration)
+                        // A skill's own script can be run, not only read.
+                        add(SkillScripts.declaration)
+                        // What the user told the app to keep, so it can be written from the chat.
+                        MemoryTools.declarations.forEach { add(it) }
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
                         add(PythonTool.declaration)
+                        // An add-on skill's body is in the app's storage, so it is read on request
+                        // instead of being pasted in every turn. Offered only when there is one.
+                        if (AddOnSkills.names(addOns).isNotEmpty()) add(AddOnSkills.declaration)
                         // Offered only when a skill actually asked to run in its own context, so a
                         // tool the app cannot serve is never dangled in front of the model.
                         if (pluginSkills.forked().isNotEmpty()) add(ForkedSkill.declaration)
@@ -546,6 +635,8 @@ class ChatRepository(
         val turnStarted = clock()
         val turnDeadline = turnStarted + turnBudgetMs
         _progress.value = TurnProgress(running = true, startedAt = turnStarted)
+        // The turn is about to run for a while: hold the process so leaving the app does not end it.
+        TurnKeepAlive.start(appContext)
 
         try {
             for ((index, key) in keys.withIndex()) {
@@ -573,11 +664,27 @@ class ChatRepository(
                         }
                         val toolUses = mutableListOf<StreamEvent.ToolUse>()
                         var truncated: StreamEvent.Truncated? = null
-                        val history = forWire(
-                            _messages.value.filter {
-                                it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
-                            }
+                        val window = WireHistory.fit(
+                            forWire(
+                                _messages.value.filter {
+                                    it.id != assistantForRound && it.role != ChatMessage.Role.SYSTEM
+                                }
+                            )
                         )
+                        val history = window.messages
+                        if (window.leftOut > 0 && window.note.isNotBlank()) {
+                            // The model is told what it is no longer reading, and the user is told
+                            // once: the transcript on the phone still has every message.
+                            systemPrompt = systemPrompt.trimEnd() + "\n\n" + window.note
+                            if (_messages.value.lastOrNull()?.content != window.note) {
+                                setMessages(
+                                    _messages.value + ChatMessage(
+                                        role = ChatMessage.Role.SYSTEM,
+                                        content = window.note
+                                    )
+                                )
+                            }
+                        }
 
                         // Fragments arrive per token; the list is rebuilt per flush, not per token.
                         val streamed = StreamBuffer()
@@ -587,6 +694,20 @@ class ChatRepository(
                                 current.copy(content = current.content + text, servedBy = key.label)
                             }
                         }
+                        // The thinking is buffered on its own channel and shown as it arrives: a
+                        // reasoning reply can spend minutes before its first word of answer, and
+                        // silence for that long is indistinguishable from a hang.
+                        val streamedThinking = StreamBuffer()
+                        fun appendToThinking(text: String) {
+                            if (text.isEmpty()) return
+                            updateMessage(assistantForRound) { current ->
+                                current.copy(thinking = current.thinking + text, servedBy = key.label)
+                            }
+                        }
+                        Timings.mark("turn:request", key.label)
+                        var firstTokenSeen = false
+                        var thinkingFrom = 0L
+                        var realUsage: StreamEvent.Usage? = null
                         client.stream(
                             key,
                             systemPrompt,
@@ -596,10 +717,24 @@ class ChatRepository(
                         ).collect { event ->
                             when (event) {
                                 is StreamEvent.Delta -> {
+                                    if (!firstTokenSeen) {
+                                        firstTokenSeen = true
+                                        Timings.mark("turn:firstToken", key.label)
+                                    }
                                     textFromThisKey += event.text.length
                                     streamed.add(event.text)?.let { appendToAnswer(it) }
                                 }
 
+                                is StreamEvent.Reasoning -> {
+                                    if (thinkingFrom == 0L) thinkingFrom = System.currentTimeMillis()
+                                    if (!firstTokenSeen) {
+                                        firstTokenSeen = true
+                                        Timings.mark("turn:firstThinking", key.label)
+                                    }
+                                    streamedThinking.add(event.text)?.let { appendToThinking(it) }
+                                }
+
+                                is StreamEvent.Usage -> realUsage = event
                                 is StreamEvent.ToolUse -> toolUses += event
                                 is StreamEvent.Truncated -> truncated = event
                                 else -> Unit
@@ -607,6 +742,7 @@ class ChatRepository(
                         }
                         // Whatever the buffer still holds goes in before the turn looks at the answer.
                         appendToAnswer(streamed.take())
+                        appendToThinking(streamedThinking.take())
 
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
@@ -624,23 +760,46 @@ class ChatRepository(
                         }
 
                         if (toolUses.isEmpty() || closing) {
-                            val answer = _messages.value.firstOrNull { it.id == assistantForRound }?.content.orEmpty()
+                            val finished = _messages.value.firstOrNull { it.id == assistantForRound }
+                            val answer = finished?.content.orEmpty()
+                            val thinking = finished?.thinking.orEmpty()
+                            // A reasoning reply that ran out of room inside its thinking comes back
+                            // with no answer at all, and a blank bubble reads as a broken app. The
+                            // two ways out are both said plainly: the thinking itself, or a line
+                            // naming what happened.
+                            if (answer.isBlank() && truncated == null) {
+                                val note = if (thinking.isNotBlank()) {
+                                    "الموديل خلّص ميزانية الرد وهو لسه بيفكر، فمفيش إجابة نهائية. " +
+                                        "التفكير كامل تحت، أو جرّب تاني بميزانية أكبر."
+                                } else {
+                                    "الرد رجع فاضي من المزوّد. جرّب تاني، ولو اتكرر بص على إعدادات المفتاح والموديل."
+                                }
+                                updateMessage(assistantForRound) { it.copy(content = note) }
+                            }
                             val promptChars = history.sumOf { it.content.length + it.toolCalls.sumOf { call -> call.argumentsJson.length } }
-                            val inTokens = (promptChars / 4.0).toInt()
-                            val outTokens = (answer.length / 4.0).toInt()
+                            // The provider's own count when the stream carried one, and only the
+                            // character estimate when it did not.
+                            val inTokens = realUsage?.promptTokens ?: (promptChars / 4.0).toInt()
+                            val outTokens = realUsage?.completionTokens
+                                ?: ((answer.length + thinking.length) / 4.0).toInt()
                             val cost = key.estimateCost(inTokens, outTokens)
+                            val thoughtFor = if (thinkingFrom > 0L) {
+                                (System.currentTimeMillis() - thinkingFrom).coerceAtLeast(0L)
+                            } else 0L
                             updateMessage(assistantForRound) {
                                 it.copy(
                                     streaming = false,
                                     servedBy = key.label,
                                     inputTokens = inTokens,
                                     outputTokens = outTokens,
-                                    costUsd = cost
+                                    costUsd = cost,
+                                    thinkingMs = thoughtFor
                                 )
                             }
                             settings.recordSpend(cost)
                             settings.markKeyHealth(key.id, "ok")
                             _status.value = ChatStatus.Idle
+                            Timings.mark("turn:end", key.label)
                             settle()
                             return
                         }
@@ -656,6 +815,7 @@ class ChatRepository(
 
                         toolUses.forEach { use ->
                             _status.value = ChatStatus.RunningTool(use.name)
+                            Timings.mark("tool:start", use.name)
                             // A row for this call is on the panel before it starts, so a step that
                             // takes a minute is visible as a step, not as silence.
                             val opening = if (TurnSteps.isPlanCall(use.name)) null else
@@ -672,7 +832,11 @@ class ChatRepository(
                             }
                             val startedAt = System.currentTimeMillis()
                             val run = runTool(use, tools)
+                            Timings.mark("tool:end", use.name)
+                            if (generation != stopGeneration) return
                             val result = run.result
+                            // Every producer stamps its file with the id of the call that wrote
+                            // it, so nothing here has to guess which file belongs to which turn.
                             opening?.let { (_, step) ->
                                 _progress.value = _progress.value.copy(
                                     steps = TurnSteps.finish(
@@ -702,7 +866,8 @@ class ChatRepository(
                                 _messages.value + ChatMessage(
                                     role = ChatMessage.Role.TOOL,
                                     content = result.text,
-                                    toolCallId = use.callId
+                                    toolCallId = use.callId,
+                                    at = System.currentTimeMillis()
                                 )
                             )
                         }
@@ -710,15 +875,30 @@ class ChatRepository(
                         round += 1
                         _progress.value = _progress.value.copy(rounds = round)
 
+                        // The turn keeps one thinking block, not one per round: what the model
+                        // thought before the first tool call belongs to the same turn as what it
+                        // thought after it, and a stack of blocks under each other is what the
+                        // screen showed instead.
+                        val carried = _messages.value.firstOrNull { it.id == assistantForRound }
+                            ?.let { it.thinking to it.thinkingMs }
+                            ?: ("" to 0L)
+                        val carriedFrom = if (carried.second > 0L) {
+                            System.currentTimeMillis() - carried.second
+                        } else thinkingFrom
                         assistantForRound = java.util.UUID.randomUUID().toString()
                         setMessages(
-                            _messages.value + ChatMessage(
-                                id = assistantForRound,
-                                role = ChatMessage.Role.ASSISTANT,
-                                content = "",
-                                streaming = true
-                            )
+                            _messages.value.map { if (it.thinking.isEmpty()) it else it.copy(thinking = "", thinkingMs = 0L) } +
+                                ChatMessage(
+                                    id = assistantForRound,
+                                    role = ChatMessage.Role.ASSISTANT,
+                                    content = "",
+                                    streaming = true,
+                                    at = System.currentTimeMillis(),
+                                    thinking = carried.first,
+                                    thinkingMs = if (carriedFrom > 0L) System.currentTimeMillis() - carriedFrom else 0L
+                                )
                         )
+                        thinkingFrom = carriedFrom
                         _status.value = ChatStatus.Thinking(key.label)
                     }
                 } catch (failure: KeyFailureException) {
@@ -778,6 +958,7 @@ class ChatRepository(
                     settle()
                     return
                 } catch (t: Throwable) {
+                    if (generation != stopGeneration) return
                     if (t is kotlinx.coroutines.CancellationException) {
                         updateMessage(assistantForRound) { it.copy(streaming = false) }
                         _status.value = ChatStatus.Idle
@@ -813,16 +994,7 @@ class ChatRepository(
      * the provider's context limit. The cap is on the wire only, and the cut is said out loud so
      * the model knows it is looking at a part of the result rather than all of it.
      */
-    internal fun forWire(messages: List<ChatMessage>): List<ChatMessage> = messages.map { message ->
-        if (message.role == ChatMessage.Role.TOOL && message.content.length > MAX_TOOL_RESULT_CHARS) {
-            message.copy(
-                content = message.content.take(MAX_TOOL_RESULT_CHARS) +
-                    "\n\n[اقتطعت هنا: النتيجة الأصلية أطول، والباقي موجود في السجل عند المستخدم.]"
-            )
-        } else {
-            message
-        }
-    }
+    internal fun forWire(messages: List<ChatMessage>): List<ChatMessage> = WireHistory.forWire(messages)
 
     /**
      * The words for a turn the user made by attaching files and picking a skill, without typing
@@ -841,12 +1013,12 @@ class ChatRepository(
      * page, a count or a path: never the rows. The model's context stays the same size whether the
      * file is 600 rows or 600,000.
      */
-    private fun scaleTool(tool: String, argumentsJson: String): McpToolResult {
+    private fun scaleTool(tool: String, argumentsJson: String, callId: String = ""): McpToolResult {
         val answer = ScaleTools.run(
             tool = tool,
             argumentsJson = argumentsJson,
             lookup = { name -> sourceFile(name) },
-            artifacts = { name, written, mime -> saveWritten(name, written, mime) }
+            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) }
         )
         return McpToolResult(answer.text, answer.isError)
     }
@@ -870,16 +1042,19 @@ class ChatRepository(
     }
 
     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
-    private fun saveWritten(name: String, written: File, mime: String): String {
+    private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String {
         val extension = if (mime == "text/csv") "csv" else "xlsx"
+        // The store hands back the record it wrote, so the binding here is the file's own id and
+        // not a name matched later.
         val artifact = artifacts.saveFile(
             name = ArtifactWriter.safeName(name, extension),
             kind = ArtifactKind.DOCUMENT,
             mime = mime,
             source = written,
-            conversationId = _currentId.value
+            conversationId = _currentId.value,
+            callId = callId.ifBlank { null }
         )
-        return artifact.name
+        return artifact?.name.orEmpty()
     }
 
     /**
@@ -956,49 +1131,37 @@ class ChatRepository(
         val tool = tools.entries
             .firstOrNull { ToolBridge.normalize(it.key) == call.server }
             ?.value?.firstOrNull { it.name == call.tool }
-        val mustAsk = settings.settings.value.confirmToolCalls &&
+        // «السماح للكل» on means every tool and skill runs straight away, with no question and
+        // nothing that can hold a turn open. Off means the action is parked and the turn's steps
+        // say so: the app never puts a permission question in the chat.
+        val allowedBySettings = settings.settings.value.allowAllTools
+        val wouldAsk = !allowedBySettings &&
             (tool == null || ToolBridge.needsApproval(tool, policy))
 
-        if (mustAsk) {
-            val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
-            approvalGate = gate
-            _approval.value = ToolApproval(
-                id = use.callId,
-                server = call.server,
-                tool = call.tool,
-                argumentsJson = use.argumentsJson,
-                policyKey = key,
-                changeNote = if (call.tool == PythonTool.TOOL) PythonTool.CHANGE_NOTE
-                else ToolBridge.changeNote(tool),
-                code = if (call.tool == PythonTool.TOOL) ApprovalPreview.code(use.argumentsJson) else ""
+        if (wouldAsk) {
+            return ToolRun(
+                McpToolResult(
+                    "${call.tool} was not run: «السماح للكل» is off in Settings.",
+                    true
+                ),
+                ToolDecision.DECLINED
             )
-            val allowed = try {
-                kotlinx.coroutines.withTimeoutOrNull(approvalTimeoutMs) { gate.await() }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } finally {
-                approvalGate = null
-                _approval.value = null
-            }
-            if (allowed != true) {
-                // Two different things, and the audit row has to tell them apart: the user said no,
-                // or nobody said anything before the card expired. Both leave the tool unrun.
-                val decision = if (allowed == null) ToolDecision.NO_ANSWER else ToolDecision.DECLINED
-                return ToolRun(
-                    McpToolResult(
-                        if (allowed == null) "No answer in time, so ${call.tool} was not run."
-                        else "The user declined to run ${call.tool}.",
-                        true
-                    ),
-                    decision
-                )
-            }
         }
 
         // Past this line the call runs. What the row records is the decision that let it, taken
         // here rather than inferred from the answer that comes back.
-        val decided = if (mustAsk) ToolDecision.APPROVED else ToolDecision.ALLOWED
-        return ToolRun(runDecided(call), decided)
+        val decided = ToolDecision.ALLOWED
+        return ToolRun(runDecided(call, use.callId), decided)
+    }
+
+    internal suspend fun runLocalWorkbook(work: () -> McpToolResult): McpToolResult = coroutineScope {
+        val pending = async(start = CoroutineStart.LAZY) { runInterruptible(Dispatchers.IO, work) }
+        localWorkbookCall = pending
+        try {
+            pending.await()
+        } finally {
+            if (localWorkbookCall === pending) localWorkbookCall = null
+        }
     }
 
     /**
@@ -1008,7 +1171,7 @@ class ChatRepository(
      * connector's, a connector that failed - comes back through the one place that knows what
      * decision let it run.
      */
-    private suspend fun runDecided(call: ToolBridge.ToolCall): McpToolResult {
+    private suspend fun runDecided(call: ToolBridge.ToolCall, callId: String = ""): McpToolResult {
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
@@ -1016,6 +1179,21 @@ class ChatRepository(
             // words, and it never reaches the network.
             if (call.tool == ForkedSkill.TOOL) {
                 return runForkedSkill(call.arguments.toString())
+            }
+            if (call.tool == AddOnSkills.TOOL) {
+                val name = runCatching {
+                    call.arguments["name"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+                if (name.isNullOrBlank()) {
+                    return McpToolResult("read_addon_skill needs the skill's name.", true)
+                }
+                val body = AddOnSkills.body(addOns, name)
+                    ?: return McpToolResult(
+                        "مفيش مهارة إضافة بالاسم ده. الأسماء المتاحة: " +
+                            AddOnSkills.names(addOns).joinToString("، "),
+                        true
+                    )
+                return McpToolResult("## Skill: ${name.trim()}\n$body", false)
             }
             if (call.tool == PlanSteps.TOOL) {
                 val items = PlanSteps.parse(call.arguments.toString())
@@ -1028,22 +1206,88 @@ class ChatRepository(
                 )
                 return McpToolResult(PlanSteps.report(items), false)
             }
-            if (call.tool == ArtifactWriter.TOOL) {
-                return ArtifactWriter.run(artifacts, _currentId.value, call.arguments.toString())
-            }
-            if (call.tool == ReconcileTool.TOOL) {
-                return ReconcileTool.run(
-                    files = fileRecords,
-                    argumentsJson = call.arguments.toString(),
-                    artifacts = artifacts,
-                    conversationId = _currentId.value
-                )
+            if (call.tool == ArtifactWriter.TOOL || call.tool == ReconcileTool.TOOL) {
+                // Snapshot the owner before yielding Main. Stop or a chat switch cancels the local
+                // call, and the send loop must not append its result to the next conversation.
+                val conversationId = _currentId.value
+                return runLocalWorkbook {
+                    if (call.tool == ArtifactWriter.TOOL) {
+                        ArtifactWriter.run(artifacts, conversationId, call.arguments.toString(), callId)
+                    } else {
+                        ReconcileTool.run(
+                            files = fileRecords,
+                            argumentsJson = call.arguments.toString(),
+                            artifacts = artifacts,
+                            conversationId = conversationId,
+                            callId = callId
+                        )
+                    }
+                }
             }
             if (ScaleTools.handles(call.tool)) {
-                return scaleTool(call.tool, call.arguments.toString())
+                return scaleTool(call.tool, call.arguments.toString(), callId)
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
+            if (call.tool == MemoryTools.REMEMBER) {
+                val text = runCatching {
+                    call.arguments["text"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull().orEmpty()
+                val scope = runCatching {
+                    call.arguments["scope"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: _currentId.value ?: MemoryStore.EVERYWHERE
+                val note = memory.remember(text, scope = scope, source = "model")
+                    ?: return McpToolResult("مفيش حاجة تتخزن: النص فاضي.", true)
+                return McpToolResult("محفوظ: ${note.text}", false)
+            }
+            if (call.tool == MemoryTools.FORGET) {
+                val key = runCatching {
+                    call.arguments["id"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull().orEmpty()
+                val gone = memory.forget(key)
+                return McpToolResult(
+                    if (gone) "اتشال من الذاكرة." else "مفيش سطر بالوصف ده في الذاكرة.",
+                    !gone
+                )
+            }
+            if (call.tool == SkillScripts.TOOL) {
+                return SkillScripts.run(
+                    root = File(appContext.filesDir, "skills"),
+                    argumentsJson = call.arguments.toString(),
+                    runner = codeRunner
+                )
+            }
+            if (call.tool == WebSearch.TOOL) {
+                val query = runCatching {
+                    (call.arguments as? kotlinx.serialization.json.JsonObject)
+                        ?.get("query")?.jsonPrimitive?.content
+                }.getOrNull().orEmpty()
+                if (query.isBlank()) return McpToolResult("web_search needs a query.", true)
+                val live = settings.settings.value
+                val answer = WebSearch.search(query, live.searchProvider, live.searchKey)
+                    ?: return McpToolResult(WebSearch.NOTHING_ANSWERED, true)
+                // The first pages are read too: a snippet is a claim about a page, and the page is
+                // what the answer gets checked against.
+                val pages = answer.hits.take(WebSearch.PAGES_READ).mapNotNull { hit ->
+                    WebSearch.fetchPage(hit.url)?.let { hit.url to it }
+                }
+                return McpToolResult(WebSearch.report(answer, pages), false)
+            }
+            if (call.tool == WebSearch.READ_TOOL) {
+                val url = runCatching {
+                    (call.arguments as? kotlinx.serialization.json.JsonObject)
+                        ?.get("url")?.jsonPrimitive?.content
+                }.getOrNull().orEmpty()
+                if (url.isBlank()) return McpToolResult("read_page needs a url.", true)
+                val text = WebSearch.readPage(url)
+                    ?: return McpToolResult(
+                        "مش قادر أفتح الصفحة دي: $url — يا إما مش متاحة، أو مش صفحة نص. " +
+                            "جرّب رابط تاني من نتايج البحث.",
+                        true
+                    )
+                return McpToolResult("read from $url:\n$text", false)
+            }
             if (call.tool == PythonTool.TOOL) {
                 return PythonTool.runOffThread(
                     files = fileRecords,
@@ -1152,7 +1396,7 @@ class ChatRepository(
     ): String {
         val base = settings.settings.value.systemPrompt.ifBlank { DEFAULT_SYSTEM_PROMPT }
         // The rule is added after the base prompt and cannot be edited away from the UI.
-        val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE)
+        val parts = mutableListOf(base, UNTRUSTED_CONTENT_RULE, RESEARCH_RULE)
 
         val projectId = _conversations.value.firstOrNull { it.id == _currentId.value }?.projectId
         projects.find(projectId)?.let { project ->
@@ -1160,6 +1404,11 @@ class ChatRepository(
                 parts += "## Project: ${project.name}\n${project.instructions}"
             }
         }
+
+        // What the user asked the app to keep, put back in front of the model before the request.
+        // A chat's own notes and the ones that follow him everywhere, and nothing else.
+        memory.promptBlock(_currentId.value ?: MemoryStore.EVERYWHERE)
+            .takeIf { it.isNotBlank() }?.let { parts += it }
 
         val catalog = buildList {
             skills.catalog().takeIf { it.isNotBlank() }?.let { add(it) }
@@ -1295,6 +1544,9 @@ class ChatRepository(
 
     /** Settles the panel: no step keeps a spinner once the turn is over. */
     private fun settle(note: String = "") {
+        // Whatever ended the turn, the phone stops being held: a service left behind would keep a
+        // notification up for work that is already finished.
+        TurnKeepAlive.stop(appContext)
         val current = _progress.value
         if (!current.running) return
         val now = clock()
@@ -1354,8 +1606,8 @@ class ChatRepository(
          */
         const val MAX_TOOL_ROUNDS = 40
 
-        /** How much of one tool result is re-sent to the provider on later turns. */
-        const val MAX_TOOL_RESULT_CHARS = 20_000
+        /** How often a running turn's draft reaches the journal. */
+        const val DRAFT_SAVE_MS = 2_000L
 
         /**
          * How long one turn may run. Past this the tools stop and the model is asked to wrap up.

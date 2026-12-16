@@ -1,7 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+      Android 11 hides other apps unless the app says what it is looking for. The chat hands a
+      stored file to another app, so it declares exactly that: a VIEW intent for the types it can
+      produce, on a content uri. Without this the preflight sees nothing and the screen would tell
+      the person no app can open a file that a compatible reader could open.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="text/csv" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="application/pdf" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="image/*" />
+        </intent>
+    </queries>
+
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      A turn can outlive the app being in front: several provider calls and tool rounds. The
+      foreground service keeps the process alive while the phone is in a pocket, and the
+      notification is how the user is told it is still happening.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".MusaedApp"
@@ -26,6 +63,25 @@
           starts this screen; in the same process that kill takes the screen with it and the user
           sees the app close with no explanation at all.
         -->
+        <!--
+          Hands one stored file to another app when the user taps "افتح بـ". The authority is the
+          app's own package plus .artifacts, the paths file exposes only files/artifacts/, and the
+          grant is per-URI and read-only, so no other app gains a way into the app's files.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.artifacts"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/artifact_paths" />
+        </provider>
+        <!-- One turn, one service: it stops itself when the turn ends or at the stated limit. -->
+        <service
+            android:name=".TurnService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity
             android:name=".CrashActivity"
             android:exported="false"

@@ -1,0 +1,33 @@
+diff --git a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+index 2f14d02..4985a37 100644
+--- a/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
++++ b/app/src/main/java/dev/musaed/app/ui/chat/ChatHomeScreen.kt
+@@ -840,12 +840,22 @@ private fun MessageRow(
+                     onSaveFile = onSaveFile,
+                     onRegenerate = onRegenerate
+                 )
+-                Text(
+-                    text = "Musaed قد يخطئ — راجع الأرقام قبل أي قرار",
+-                    style = MaterialTheme.typography.labelSmall,
+-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                    modifier = Modifier.padding(top = 6.dp)
+-                )
++                // Two Texts, not one. With a Latin word first in the same paragraph, the Arabic
++                // that followed it was drawn in isolated letter forms: every word after the dash
++                // came out unreadable while the same words elsewhere on the screen were joined
++                // correctly. Apart, the Arabic is a paragraph of its own and shapes like the rest.
++                Row(modifier = Modifier.padding(top = 6.dp)) {
++                    Text(
++                        text = "Musaed",
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                    Text(
++                        text = " قد يخطئ — راجع الأرقام قبل أي قرار",
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
+             }
+             if (message.streaming) {
+                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

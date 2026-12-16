@@ -1,0 +1,58 @@
+diff --git a/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt b/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt
+index d7d6a0e..0321038 100644
+--- a/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt
++++ b/app/src/test/java/dev/musaed/app/data/CapabilityMapTest.kt
+@@ -34,9 +34,52 @@ class CapabilityMapTest {
+                     "shape \"${shape.name}\" routes to \"${route.tool}\", which is not a tool here",
+                     exists(route.tool)
+                 )
+-                assertTrue("a route with no reason is not a route", route.why.length > 20)
+             }
+         }
++        assertEquals(
++            "a route with no reason is not a route",
++            emptyList<String>(),
++            routesWithoutReason(CapabilityMap.shapes)
++        )
++    }
++
++    /**
++     * The rule the assertion above applies: a route says why it is worth making.
++     *
++     * Not a length. A threshold passes padding and fails an honest short sentence - "reads a page
++     * of rows" is exactly twenty characters and is a perfectly good reason - so the rule is that
++     * the reason says something at all.
++     */
++    private fun reasonIsReal(why: String): Boolean = why.isNotBlank()
++
++    /** That rule over a set of shapes, naming every route it catches. */
++    private fun routesWithoutReason(shapes: List<CapabilityMap.Shape>): List<String> =
++        shapes.flatMap { shape ->
++            shape.routes.filterNot { reasonIsReal(it.why) }.map { "${shape.name} -> ${it.tool}" }
++        }
++
++    @Test
++    fun `the reason rule catches a blank reason and lets a short one through`() {
++        // A guard that cannot fail is not a guard, so the rule is fed a shape with no reasons in
++        // it. This is the same function the assertion above uses, so weakening it fails here too.
++        val silent = CapabilityMap.Shape(
++            name = "a job nobody explained",
++            floor = CapabilityMap.Floor.ANY,
++            routes = listOf(
++                CapabilityMap.Route(ScaleTools.READ_ROWS, " ", CapabilityMap.Floor.ANY),
++                CapabilityMap.Route(ScaleTools.QUERY_ROWS, "", CapabilityMap.Floor.ANY),
++                CapabilityMap.Route(ScaleTools.AGGREGATE, "reads a page of rows", CapabilityMap.Floor.ANY)
++            ),
++            wall = "nothing left to try"
++        )
++        assertEquals(
++            "the rule must catch every route with no reason, and only those",
++            listOf(
++                "a job nobody explained -> ${ScaleTools.READ_ROWS}",
++                "a job nobody explained -> ${ScaleTools.QUERY_ROWS}"
++            ),
++            routesWithoutReason(listOf(silent))
++        )
+     }
+ 
+     @Test

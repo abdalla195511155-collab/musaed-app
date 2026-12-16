@@ -1,3 +1,6 @@
+// One switch, read in two places: the ABI filter below and the pip list further down.
+val arm64Only = providers.gradleProperty("arm64Only").isPresent
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,14 +24,19 @@ android {
         // The build number is what he reads in Settings, so it has to only ever go up. The first
         // repository's runs reached 10257; this offset keeps every build from here above that and
         // leaves room for a hundred thousand more.
-        versionCode = ciBuild?.let { 30_000 + it } ?: 30_000
-        versionName = ciBuild?.let { "1.49.$it" } ?: "1.49.0"
+        // GITHUB_RUN_NUMBER counts per workflow, not per repository: the release workflow was at
+        // 636 when the app on the phone was built, while the build workflow is at 131. A version
+        // that goes backwards is not an update - Android refuses it as a downgrade - so a build
+        // that must land on top of an existing install names its version instead of deriving it.
+        val namedCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
+        val namedName = providers.gradleProperty("versionName").orNull
+        versionCode = namedCode ?: (ciBuild?.let { 30_000 + it } ?: 30_700)
+        versionName = namedName ?: (ciBuild?.let { "1.49.$it" } ?: "1.49.700")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Python 3.12 and newer is 64-bit only: arm64 for the phone, x86_64 for the emulator.
         // -Parm64Only builds what a phone actually downloads, with the emulator's ABI left out,
         // so the cost of shipping both can be measured instead of estimated. Nothing else about
         // the build changes, and no ordinary build passes the property.
-        val arm64Only = providers.gradleProperty("arm64Only").isPresent
         ndk { abiFilters += if (arm64Only) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
     }
 
@@ -178,6 +186,16 @@ chaquopy {
             install("cryptography==42.0.8")
             install("cffi")
             install("pycparser")
+            // dateutil imports six, and --no-deps means pip never brings it: without it
+            // `import pandas` dies with ModuleNotFoundError on the device.
+            install("six")
+            // lxml has a cp312 wheel for every ABI the app ships, so it goes in both builds.
+            install("lxml")
+            // pypdfium2, which pdfplumber needs to render a page as an image, publishes Android
+            // wheels for arm64 and armv7 only. It is in the phone build and out of the emulator
+            // build, which is the trade he chose: the package is the product, the emulator is a
+            // convenience. -Parm64Only is what separates the two.
+            if (arm64Only) install("pypdfium2")
             // --no-deps also skips Chaquopy's own native support libraries, and without them the
             // extension modules fail at import with "library libffi.so not found" rather than at
             // build time. These are the ones this set of packages needs.

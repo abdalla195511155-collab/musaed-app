@@ -45,7 +45,10 @@ object AppViewModels {
         },
         SkillsViewModel::class.java to { SkillsViewModel(Graph.skills) },
         FilesViewModel::class.java to {
-            FilesViewModel(Graph.fileRecords, Graph.ingest, Graph.appContext, Graph.artifacts)
+            FilesViewModel(
+                Graph.fileRecords, Graph.ingest, Graph.appContext, Graph.artifacts, Graph.projects,
+                workspace = Graph.fileWorkspace
+            )
         }
     )
 

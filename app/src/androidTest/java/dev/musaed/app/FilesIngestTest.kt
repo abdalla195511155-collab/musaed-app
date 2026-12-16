@@ -7,6 +7,7 @@ import dev.musaed.app.data.FileIngestor
 import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.FileStatus
 import dev.musaed.app.testing.TestFilesProvider
+import dev.musaed.app.ui.files.FILES_LIST_TAG
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertArrayEquals
@@ -126,6 +127,9 @@ class FilesIngestTest : AppUiTest() {
         compose.waitUntil(20_000) { hasText("كشف الحساب") }
         assertTrue(hasText("PDF"))
         assertTrue(hasText("جاهز"))
+        // The second row can sit below the fold once the search box is above the list, so the
+        // list is scrolled by its own name rather than assumed to be on screen.
+        scrollListTo(FILES_LIST_TAG, "تالف")
         waitForText("تالف")
         assertTrue(hasText("فشل"))
     }
@@ -143,6 +147,7 @@ class FilesIngestTest : AppUiTest() {
             ArtifactKind.DOCUMENT,
             "# تقرير\nنص من الملفات\n"
         )
+            ?: throw AssertionError("Expected the تقرير-الملفات.md test fixture to be saved")
         waitForText("تقرير-الملفات.md")
         tap("تقرير-الملفات.md")
         waitForText("نص من الملفات")

@@ -20,6 +20,10 @@ on:
         description: 'How many emulator shards to run. Use 1 to check whether concurrent emulators are the problem.'
         required: false
         default: '3'
+      release_apk_url:
+        description: 'Optional: a published APK URL to install after the tests and photograph as it opens. Proves the exact published build installs and runs.'
+        required: false
+        default: ''
       live_test:
         description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
         required: false
@@ -69,14 +73,22 @@ jobs:
       # noise is what hides a real failure. Absent, the test skips by design.
       MUSAED_API_KEY: ${{ github.event.inputs.live_test == 'true' && secrets.MUSAED_API_KEY || '' }}
       # The run's own token lifts the app's GitHub rate limit from 60 requests an hour per IP
-      # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it.
-      MUSAED_GITHUB_TOKEN: ${{ github.event.inputs.live_test == 'true' && secrets.GITHUB_TOKEN || '' }}
+      # (which a shared runner exhausts) to 5000. Scoped to this run, expires with it. It used to be
+      # handed over only for a live run, but the add-on scan runs in every run: two tests scan
+      # github.com, and on a shared runner the sixty requests are already spent, which reads as a
+      # scan that hangs. The token is read-only and dies with the job.
+      MUSAED_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The per-test ceiling the runner enforces. One run_python call is allowed five minutes by
       # the app's own tool schema, so a live turn that reads a statement can legitimately outlast
       # the five minute default: the run that hit it had the app still in RunningTool at 256
-      # seconds. Ordinary runs keep the default; a live run gets thirty minutes, which is what the
-      # live runs that produced the verified workbook used.
-      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '300000' }}
+      # seconds. A live run gets thirty minutes, which is what the live runs that produced the
+      # verified workbook used.
+      #
+      # An ordinary run gets ten, not five. One test reads the catalog of a whole GitHub
+      # repository, which is hundreds of file reads: the five minute ceiling killed it mid-scan and
+      # the message named no stage, so the run said "timed out" about work that was still going.
+      # Ten minutes only costs anything when a test has already stopped working.
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '600000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
@@ -158,6 +170,25 @@ jobs:
           disable-animations: false
           script: echo "AVD created for the cache"
 
+      # The commit on a branch is not the tree that ships: the release build applies a chain of
+      # patches before it compiles, and without them Artifacts.kt:163 does not compile at all
+      # (`target.delete()` in the commit, `file.delete()` only after 5-final9.patch). This
+      # workflow built the commit as-is, so it went red on a tree nobody releases.
+      # The chain exists so a branch without the release patches is built the way it will ship. A
+      # branch that already carries that code cannot take the patches again: they conflict hunk by
+      # hunk, and the failure is about the patches, not about the branch. Try, and build the tree as
+      # it stands when the chain cannot apply - a tree that is genuinely missing the code fails at
+      # the build, which is the signal that matters.
+      - name: Apply the release patch chain
+        run: |
+          if bash .github/scripts/apply-patch-chain.sh; then
+            echo "the patch chain applied"
+          else
+            echo "::warning::the patch chain did not apply to this tree; building it as it stands"
+            git checkout -- . 2>/dev/null || true
+            git clean -fd app/src 2>/dev/null || true
+          fi
+
       # Warm the cache once, with nothing else running, so the test run itself downloads nothing.
       - name: Warm the Gradle cache
         run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
@@ -186,7 +217,13 @@ jobs:
           # test runs. That is the emulator startup failure that kept this suite red.
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash .github/scripts/run-instrumented.sh
+          # One line, on purpose: the action hands each line of `script` to `sh -c` on its own,
+          # so a multi-line if/fi arrived as a fragment and died with "end of file unexpected".
+          # The URL has to be exported: the script reads it from the environment, and the first
+          # attempt passed it nowhere, so the install step reported "nothing to install".
+          script: bash -c 'bash .github/scripts/run-instrumented.sh; status=$?; bash .github/scripts/published-apk-shot.sh; exit $status'
+        env:
+          RELEASE_APK_URL: ${{ github.event.inputs.release_apk_url }}
 
       # The workbook and the pictures live in the app's own external files, and on API 30 the
       # shell cannot read another app's files: every run until now uploaded an empty exports
@@ -195,6 +232,13 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
+          # The emulator action stops the device when its script ends, and every adb call after
+          # that waits for a device that never comes: run #183 and #186 both sat here until the job
+          # timed out, and a cancelled job proves nothing. Ask first, and never wait without a cap.
+          if ! adb devices | grep -q "emulator-"; then
+            echo "no emulator attached, so there is nothing to pull: the test step already printed its own lines"
+            exit 0
+          fi
           mkdir -p screenshots exports
           base=/data/data/dev.musaed.app/files
           adb exec-out run-as dev.musaed.app tar -cf - -C "$base" screenshots exports 2>/dev/null \
@@ -209,6 +253,21 @@ jobs:
             echo "PULLED $(basename "$f") $(stat -c%s "$f") bytes"
             base64 -w0 "$f" | sed "s|^|BASE64 $(basename "$f") |"
             echo
+          done
+          # The screenshots were only listed, never carried: the device is destroyed when the run
+          # ends, so the pictures the tests took were gone and nobody could look at the app without
+          # rebuilding it. They are printed the same way the exports are, and the size ceiling keeps
+          # a run's log from becoming a download.
+          for f in screenshots/*.png; do
+            [ -f "$f" ] || continue
+            size=$(stat -c%s "$f")
+            echo "SHOT $(basename "$f") $size bytes"
+            if [ "$size" -le 900000 ]; then
+              base64 -w0 "$f" | sed "s|^|SHOTBASE64 $(basename "$f") |"
+              echo
+            else
+              echo "SHOTTOOBIG $(basename "$f") $size bytes"
+            fi
           done
 
       # A failing test says which line failed only in the XML report, which nothing uploaded.
@@ -275,7 +334,23 @@ jobs:
         run: |
           # piped into tee, the step's exit code is tee's, so a check that failed reported success.
           set -uo pipefail
+          # The check regenerates the fixtures and compares bytes, so it needs the generator's
+          # two dependencies. They were never installed here, so it died on `from openpyxl
+          # import Workbook` (make-live-fixtures.py:35) and turned the run red over a missing
+          # import instead of a real document.
+          if ! python3 -m pip install --quiet --disable-pip-version-check openpyxl reportlab pypdf; then
+            echo "::error::openpyxl/reportlab/pypdf could not be installed, so the document check did not run"
+            exit 1
+          fi
           python3 .github/scripts/no-real-data.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A guard nobody has seen fail is not a guard: this breaks a fixture on purpose and requires
+      # the check above to go red, then requires it to go green again once the file is restored.
+      - name: The fixture guard still bites
+        if: always()
+        run: |
+          set -uo pipefail
+          python3 .github/scripts/no-real-data-selftest.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Shard summary
         if: always()
@@ -289,6 +364,17 @@ jobs:
       # green ones included, and printed "the sources declare 58 tests and none ran" while the
       # shards were passing. Only the small XML reports go up here: the pictures and the workbook
       # stay in the log as base64, which is what kept the artifact store from filling.
+      # The pictures are pulled to ./screenshots by the runner script; without this step they stay
+      # on a machine that is deleted at the end of the run, which is the same as not taking them.
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ github.sha }}-shard${{ matrix.shard }}
+          path: screenshots
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Upload the shard's report
         if: always()
         uses: actions/upload-artifact@v4
@@ -303,7 +389,15 @@ jobs:
       # only in logcat on a runner that was about to be thrown away.
       - name: The test's own log lines
         if: always()
-        run: adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300
+        run: |
+          # A diagnostic step: a timeout or a device that vanished must not turn the run red, so the
+          # pipe's own status is what counts here.
+          set -u
+          if ! adb devices | grep -q "emulator-"; then
+            echo "no emulator attached: its log lines are already in the step above"
+            exit 0
+          fi
+          timeout 120 adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300
 
       # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
       # that had proved everything died at its upload step; logs carry what we need, so the workbook
@@ -348,4 +442,14 @@ jobs:
               "reports/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Filtered run: the executed-vs-authored guard does not apply." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The summary above is prose. This is the verdict: a job that reported success while eight
+      # test cases had failed is quoted as "CI is green", so the failure has to reach the exit code.
+      - name: Fail the verdict when a test case failed
+        run: |
+          set -uo pipefail
+          if ! python3 .github/scripts/verdict-failures.py "reports/**/TEST-*.xml" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "::error::at least one instrumented test case failed, so this run is not green"
+            exit 1
           fi
