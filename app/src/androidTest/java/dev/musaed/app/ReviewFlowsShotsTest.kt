@@ -88,6 +88,10 @@ class ReviewFlowsShotsTest : AppUiTest() {
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
+        // The app keeps the previous test's conversation on disk, and the second test then read
+        // the first one's answer. A new chat per test is what a person does anyway.
+        runCatching { Graph.chat.newChat() }
+        compose.waitForIdle()
     }
 
     @Test
@@ -147,7 +151,11 @@ class ReviewFlowsShotsTest : AppUiTest() {
         typeIntoField(0, "اعمل ملف notes.md")
         tapDesc("إرسال")
         waitForText("جاهز", 60_000)
-        assertTrue("the card never appeared", scrollToText("notes.md"))
+        // The writer names the file itself (notes-2026-12-16.csv), so the test asks the store what
+        // it wrote instead of guessing the name it asked for.
+        val written = Graph.artifacts.artifacts.value.lastOrNull { it.callId == "w1" }
+        assertTrue("no artifact was written for the call", written != null)
+        assertTrue("the card never appeared", scrollToText(written!!.name))
 
         val monitor = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .addMonitor(
@@ -157,7 +165,7 @@ class ReviewFlowsShotsTest : AppUiTest() {
             )
         try {
             val card = UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
-                .wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("notes.md")), 10_000)
+                .wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(written.name)), 10_000)
             assertTrue("the card was not on screen", card != null)
             card!!.click()
             // The preview, in the app: the file's own text, and the app still in front.
@@ -174,7 +182,7 @@ class ReviewFlowsShotsTest : AppUiTest() {
 
             // Back to the chat, then the button: this one is allowed to leave the app.
             UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).pressBack()
-            awaitTrue(20_000) { hasText("notes.md") }
+            awaitTrue(20_000) { hasText(written.name) }
             val button = UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
                 .wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("فتح باستخدام")), 10_000)
             assertTrue("the open-with button was not on screen", button != null)
