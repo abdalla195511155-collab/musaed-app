@@ -566,6 +566,7 @@ private fun Conversation(
                 onVerify = onVerify,
                 onSaveAttachment = onSaveAttachment,
                 onOpenArtifact = onOpenArtifact,
+                onOpenArtifactExternal = onOpenArtifactExternal,
                 onRegenerate = onRegenerate
             )
         }
@@ -583,6 +584,7 @@ private fun MessageRow(
     onVerify: (String) -> Unit,
     onSaveAttachment: (Attachment) -> Unit,
     onOpenArtifact: (dev.musaed.app.data.Artifact) -> Unit,
+    onOpenArtifactExternal: (dev.musaed.app.data.Artifact) -> Unit,
     onRegenerate: () -> Unit
 ) {
     when (message.role) {
