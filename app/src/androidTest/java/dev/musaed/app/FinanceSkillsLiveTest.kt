@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
@@ -160,12 +161,11 @@ class FinanceSkillsLiveTest : AppUiTest() {
         val record = Graph.extensions.records.value.first { it.name == "finance" }
         log.put("install_record", recordJson(record))
         shoot("finance-installed")
-        // The import screen is a full screen of its own: leave it, and open the chat the way a
-        // person does, before any skill is asked for. Run 49877234028 installed the plugin and
-        // then failed all eight skills on the same step because the app was still on this screen.
-        back()
-        drawer("محادثة جديدة")
-        waitForText("إيه اللي في دماغك", 30_000)
+        // Back from the import screen closes the activity (the base class says the same about
+        // settings), and with it the Compose hierarchy: run 49881631655 installed the plugin and
+        // then failed all eight skills with "No compose hierarchies found in the app". The app is
+        // restarted on the chat instead, which keeps what is on disk and gives the run a composer.
+        relaunchOnTheChat()
 
         // The eight skill bodies the app now holds, so the table can say what was on the device.
         val bodies = JSONArray()
@@ -304,11 +304,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
         try {
             Graph.chat.newChat()
             // The composer has to be the thing on screen, or the next tap lands on another screen.
-            if (!hasDesc("مرفق")) {
-                back()
-                drawer("محادثة جديدة")
-                awaitTrue(30_000) { hasDesc("مرفق") }
-            }
+            if (!hasDesc("مرفق")) relaunchOnTheChat()
             // Only this skill's files may be in the run's inputs/.
             Graph.fileRecords.all().forEach { Graph.fileRecords.delete(it.id) }
             Graph.artifacts.artifacts.value.forEach { Graph.artifacts.delete(it.id) }
@@ -570,6 +566,20 @@ class FinanceSkillsLiveTest : AppUiTest() {
      * screen. No Compose synchronization: a screen that animates forever (the scan spinner is one)
      * never reports idle, and the Compose scroll helpers wait for exactly that.
      */
+    /** Starts the app again on the chat screen, keeping everything it has on disk. */
+    private fun relaunchOnTheChat() {
+        scenario.close()
+        scenario = ActivityScenario.launch(
+            android.content.Intent(app, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        if (manualClock) {
+            compose.mainClock.autoAdvance = false
+            compose.mainClock.advanceTimeBy(1_000)
+        }
+        awaitTrue(40_000) { hasDesc("مرفق") }
+    }
+
     private fun clickOnDevice(label: String): Boolean {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.findObject(By.text(label))?.let { node ->
