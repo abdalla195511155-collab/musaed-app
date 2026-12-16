@@ -103,9 +103,13 @@ remove_package() {
 remove_package dev.musaed.app || exit 1
 remove_package dev.musaed.app.test || true
 
+# The build under test names itself the way the published one does, so a run's own record says
+# which version was exercised instead of a CI run number. Only the version metadata is pinned: the
+# code is the tree the workflow checked out, which on the release tag is what 1.52 shipped.
+VERSION_ARGS=(-PversionCode=30690 -PversionName=1.52)
 # Install once, compile the dex on the device, then run: the same APK, already ahead of ART.
-./gradlew installDebug installDebugAndroidTest --no-daemon --offline >/dev/null 2>&1 || \
-  ./gradlew installDebug installDebugAndroidTest --no-daemon
+./gradlew installDebug installDebugAndroidTest "${VERSION_ARGS[@]}" --no-daemon --offline >/dev/null 2>&1 || \
+  ./gradlew installDebug installDebugAndroidTest "${VERSION_ARGS[@]}" --no-daemon
 adb shell cmd package compile -m speed -f dev.musaed.app || true
 adb shell cmd package compile -m speed -f dev.musaed.app.test || true
 
@@ -125,6 +129,18 @@ for pair in gl-september-2026.xlsx:gl.xlsx statement-september-2026.pdf:sep.pdf 
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
     -d "file:///sdcard/Download/$dst" >/dev/null 2>&1 || true
 done
+# The finance skill fixtures: one synthetic book per skill, generated from a fixed seed, never a
+# real one. Short names for the same reason as above: the picker ellipsises a long row.
+if [ -d app/src/androidTest/assets/finance ]; then
+  for f in app/src/androidTest/assets/finance/*.xlsx; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f")
+    adb push "$f" "/sdcard/Download/$name" >/dev/null 2>&1 || true
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+      -d "file:///sdcard/Download/$name" >/dev/null 2>&1 || true
+  done
+  echo "finance fixtures staged: $(ls app/src/androidTest/assets/finance/*.xlsx | wc -l)"
+fi
 echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
@@ -163,6 +179,7 @@ adb logcat -b main -G 16M || true
 adb logcat -b main -c || true
 
 ARGS=(connectedDebugAndroidTest --no-daemon --stacktrace
+  "${VERSION_ARGS[@]}"
   "${SELECTION[@]}"
   "${LIVE_ARGS[@]}"
   # Leave the app installed after the run. Gradle uninstalls it when the tests finish, and

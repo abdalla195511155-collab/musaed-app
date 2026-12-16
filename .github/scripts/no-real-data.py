@@ -18,6 +18,7 @@ fixtures from before the generator existed; they are listed, not compared, so no
 the rule.
 """
 import filecmp
+import os
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,33 @@ def main():
         for name in generated:
             if name not in committed:
                 problems.append(f"the generator produces {name} but it is not committed")
+
+    # The finance skill fixtures, in their own folder with their own generator, under the same
+    # rule: regenerate from the fixed seed and compare every cell. A real book cannot hide there
+    # either, because nobody has its seed.
+    finance = REPO / "app/src/androidTest/assets/finance"
+    if finance.is_dir():
+        fgen = REPO / ".github/scripts/make-finance-skill-fixtures.py"
+        with tempfile.TemporaryDirectory() as tmp2:
+            env = dict(
+                os.environ,
+                FINANCE_FIXTURE_OUT=tmp2,
+                FINANCE_GROUND_TRUTH=os.path.join(tmp2, "ground-truth.json"),
+            )
+            run = subprocess.run([sys.executable, str(fgen)], env=env, capture_output=True, text=True)
+            if run.returncode != 0:
+                print("the finance fixture generator failed:")
+                print(run.stdout[-2000:], run.stderr[-2000:])
+                problems.append("the finance fixture generator failed")
+            else:
+                for path in sorted(finance.glob("*.xlsx")):
+                    fresh = Path(tmp2) / path.name
+                    if not fresh.is_file():
+                        problems.append(f"{path} is committed but the generator does not produce it")
+                    elif not same_workbook(fresh, path):
+                        problems.append(f"{path} differs from what the generator produces")
+                    else:
+                        print(f"  finance/{path.name}: matches the generator")
 
     others = subprocess.run(
         ["git", "-C", str(REPO), "ls-files"],

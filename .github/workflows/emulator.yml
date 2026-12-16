@@ -55,7 +55,7 @@ jobs:
   instrumented:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -88,7 +88,7 @@ jobs:
       # repository, which is hundreds of file reads: the five minute ceiling killed it mid-scan and
       # the message named no stage, so the run said "timed out" about work that was still going.
       # Ten minutes only costs anything when a test has already stopped working.
-      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '1800000' || '600000' }}
+      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '4800000' || '600000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
     steps:
@@ -202,8 +202,10 @@ jobs:
         # will tolerate. Boot plus install is about four minutes of this.
         # Boot plus install is about four minutes of this, and a suite that reaches a real
         # network operation then needs the time that operation takes. A 12 minute ceiling
-        # reported a timeout where the app was still working.
-        timeout-minutes: 25
+        # reported a timeout where the app was still working. A run of the eight finance skills
+        # is eight real turns of several minutes each, so the ceiling is raised for it; the
+        # per-skill deadline inside the test is what bounds a skill that gets stuck.
+        timeout-minutes: 110
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -303,6 +305,13 @@ jobs:
           set -uo pipefail
           shopt -s nullglob
           books=(exports/*.xlsx)
+          # This check belongs to the live reconciliation run, whose workbook has known figures.
+          # A different class was asked for here, and its workbooks are checked against its own
+          # ground truth outside the app rather than against the reconciliation's numbers.
+          if [ -n "${TEST_CLASS:-}" ] && [ "${TEST_CLASS}" != "dev.musaed.app.LiveReconciliationTest" ]; then
+            echo "this run asked for ${TEST_CLASS}, not the reconciliation workbook; nothing to compare here"
+            exit 0
+          fi
           if [ ${#books[@]} -eq 0 ]; then
             # A live run was asked for a workbook and wrote none: that has proved nothing, and a
             # green step here is the skip that reads like a pass - the next person sees the tick
