@@ -473,6 +473,30 @@ class WorkpaperContractTest {
     }
 
     @Test
+    fun `a CSV is refused when the request did not ask for one`() {
+        // The walk-around, twice over: refuse the workbook, then write the same deliverable as a
+        // flat file. A different format is allowed only when the user's own request asked for it.
+        val dir = File(
+            ApplicationProvider.getApplicationContext<Application>().cacheDir,
+            "csv-gate"
+        ).apply { mkdirs() }
+        val file = File(dir, "reconciliation.csv")
+        file.writeText("رقم الحركة,الحالة\n1,متطابقة\n2,غير متطابقة\n")
+        val refused = dev.musaed.app.data.workpaper.WorkpaperFileGate.problemsCsv(
+            WorkpaperContracts.of("reconciliation"), file
+        )
+        assertTrue("a CSV is not the workpaper: $refused", refused.isNotEmpty())
+        assertTrue("it says why: $refused", refused.first().contains("CSV"))
+        val allowed = dev.musaed.app.data.workpaper.WorkpaperFileGate.problemsCsv(
+            WorkpaperContracts.of("reconciliation"), file, allowCsv = true
+        )
+        assertTrue(
+            "with the format allowed it is measured as the table it is, not exempted: $allowed",
+            allowed.isNotEmpty()
+        )
+    }
+
+    @Test
     fun `the contract is found by the name the skill is offered under`() {
         assertNotNull(WorkpaperContracts.of("journal-entry"))
         assertNotNull(WorkpaperContracts.of("journal entry"))

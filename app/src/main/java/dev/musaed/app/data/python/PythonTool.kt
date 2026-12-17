@@ -124,7 +124,8 @@ object PythonTool {
          */
         contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null,
         sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList(),
-        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null
+        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null,
+        allowCsv: Boolean = false
     ): McpToolResult {
         val code = argument(argumentsJson, "code").orEmpty()
         if (code.isBlank()) {
@@ -164,7 +165,7 @@ object PythonTool {
             }
             // The file is inspected before it is listed, whichever route wrote it. Nothing is
             // handed over that does not meet its skill's shape and its population.
-            val refused = uncheckedWorkbooks(outputs, contract, sources, declared)
+            val refused = uncheckedWorkbooks(outputs, contract, sources, declared, allowCsv)
             if (refused.isNotEmpty()) {
                 return McpToolResult(
                     "No workbook was handed over: this is not the ${contract?.skill} workpaper yet.\n" +
@@ -205,9 +206,10 @@ object PythonTool {
         root: File,
         contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null,
         sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList(),
-        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null
+        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null,
+        allowCsv: Boolean = false
     ): McpToolResult = withContext(Dispatchers.IO) {
-        run(files, artifacts, conversationId, argumentsJson, runner, root, contract, sources, declared)
+        run(files, artifacts, conversationId, argumentsJson, runner, root, contract, sources, declared, allowCsv)
     }
 
     /**
@@ -317,7 +319,8 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
         outputs: File,
         contract: dev.musaed.app.data.workpaper.WorkpaperContract?,
         sources: List<dev.musaed.app.data.workpaper.SourcePopulation>,
-        declared: dev.musaed.app.data.workpaper.DeclaredShape?
+        declared: dev.musaed.app.data.workpaper.DeclaredShape?,
+        allowCsv: Boolean
     ): List<String> {
         if (contract == null) return emptyList()
         val books = outputs.listFiles()
@@ -335,7 +338,7 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
         // table it is. Refusing a workbook and then accepting the same deliverable as a flat file
         // is the walk-around this gate exists to stop, whichever tool writes it.
         for (table in tables) {
-            problems += dev.musaed.app.data.workpaper.WorkpaperFileGate.problemsCsv(contract, table, sources, declared)
+            problems += dev.musaed.app.data.workpaper.WorkpaperFileGate.problemsCsv(contract, table, sources, declared, allowCsv)
         }
         return problems
     }

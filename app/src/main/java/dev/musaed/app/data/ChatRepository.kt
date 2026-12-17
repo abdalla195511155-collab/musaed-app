@@ -639,6 +639,9 @@ class ChatRepository(
         // What the request asked the workbook to look like, if it asked. Read once, here, so every
         // write path in the turn is measured against the same shape.
         val declaredShape = DeclaredShape.from(prompt)
+        // A CSV is allowed only when the user asked for one: changing the format to escape a
+        // refused workbook is the walk-around this closes.
+        val allowCsv = prompt.contains("csv", ignoreCase = true) || prompt.contains("سي إس في")
         var nearMisses: List<String> = emptyList()
         if (_selected.value == null && skillToken == null && commandBody == null) {
             val decided = autoPickSkill(prompt)
@@ -1287,7 +1290,7 @@ class ChatRepository(
                 val contract = WorkpaperContracts.of(_selected.value?.name)
                 val sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all())
                 if (format == "csv") {
-                    WorkpaperFileGate.problemsCsv(contract, written, sources, declaredShape)
+                    WorkpaperFileGate.problemsCsv(contract, written, sources, declaredShape, allowCsv)
                 } else {
                     WorkpaperFileGate.problems(contract, written, sources, declaredShape)
                 }
@@ -1663,7 +1666,8 @@ class ChatRepository(
                     // the file it produced, so the shape cannot be walked around by using Python.
                     contract = WorkpaperContracts.of(_selected.value?.name),
                     sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all()),
-                    declared = declaredShape
+                    declared = declaredShape,
+                    allowCsv = allowCsv
                 )
             }
             if (call.tool == SkillFiles.TOOL) {

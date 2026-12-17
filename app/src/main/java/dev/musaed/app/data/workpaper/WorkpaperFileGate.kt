@@ -64,9 +64,24 @@ object WorkpaperFileGate {
         contract: WorkpaperContract?,
         file: File,
         sources: List<SourcePopulation> = emptyList(),
-        declared: DeclaredShape? = null
+        declared: DeclaredShape? = null,
+        /**
+         * Whether the user's own request allowed a CSV.
+         *
+         * A skill's workpaper is an xlsx, and a refused workbook that comes back as a CSV is the
+         * same walk-around in a different costume - it has happened twice. A different format is
+         * allowed only when the request asked for one, and then it is measured as what it is.
+         */
+        allowCsv: Boolean = false
     ): List<String> {
         if (contract == null) return emptyList()
+        if (!allowCsv) {
+            return listOf(
+                "the workbook was written as a CSV and the request did not ask for one: a " +
+                    "skill's workpaper is an Excel file, and a flat file is not the same " +
+                    "deliverable. Write it as xlsx, or ask the user whether a CSV is what he wants"
+            )
+        }
         if (!file.isFile || file.length() > MAX_BYTES) return emptyList()
         val lines = runCatching { file.readLines() }.getOrNull() ?: return emptyList()
         if (lines.isEmpty()) return listOf("the file «${file.name}» is empty, so it holds no table")
