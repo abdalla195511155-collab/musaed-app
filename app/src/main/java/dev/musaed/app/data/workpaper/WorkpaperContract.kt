@@ -538,9 +538,13 @@ object WorkpaperContracts {
         needsSource = false,
         needsCheckRow = false,
         integrity = listOf(
+            // The status belongs to the ledger side, not the statement: a posting is matched or
+            // it is not, and that is where Claude's own workbook carries it (the ledger sheet's
+            // status column). Requiring it on the statement sheet refused the workbook the app
+            // builds itself, which is how this was found.
             WorkpaperContract.IntegrityRule(
-                id = "every statement row typed",
-                sheetNames = listOf("كشف البنك", "statement"),
+                id = "every posting typed",
+                sheetNames = listOf("دفتر الأستاذ", "ledger", "gl"),
                 kind = WorkpaperContract.IntegrityRule.Kind.EVERY_ROW_TYPED
             ),
             WorkpaperContract.IntegrityRule(
