@@ -4,6 +4,9 @@ import dev.musaed.app.data.extract.Csv
 import dev.musaed.app.data.python.WorkbookPolish
 import dev.musaed.app.data.extract.WorkbookWriter
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -97,7 +100,11 @@ object ArtifactWriter {
             "tab cannot appear inside a cell, so nothing splits. Leave an empty cell empty - two " +
             "delimiters in a row - and never write the word EMPTY or a dash in its place. Write " +
             "the number a cell should show, not the expression that produces it: 495000, never " +
-            "540000-45000.",
+            "540000-45000. When a cell itself holds a comma, a quote or more than one line, send " +
+            "the content as JSON instead of rows: an array of rows, each row an array of cells, " +
+            "with \\n inside a string for a line break in that cell - " +
+            "[[\"المهمة\",\"المبلغ\"],[\"اعتماد القيود فوق 50,000 ريال\",50000]] - and several sheets " +
+            "as {\"sheets\":[{\"name\":\"...\",\"rows\":[[...]]}]}. JSON has no delimiter to trip over.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +
@@ -252,10 +259,120 @@ object ArtifactWriter {
      *
      * A body with no "## " marker is one sheet, which is what every older call produces.
      */
+    /**
+     * One sheet out of the rows of its body: the header row names the columns, the rest are data.
+     *
+     * Shared by the delimited reader and the JSON reader, so a workbook means the same thing
+     * whichever way the model sent it.
+     */
+    private fun sheetOf(
+        name: String?,
+        title: List<Pair<String, String>>,
+        parsed: List<List<String>>,
+        index: Int,
+        style: WorkbookStyle
+    ): WorkbookWriter.Sheet? {
+        if (parsed.isEmpty()) return null
+        val header = parsed.first()
+        val data = joinSplitNumbers(parsed.drop(1), header.size)
+        val columns = header.mapIndexed { column, label ->
+            WorkbookWriter.Column(
+                header = label.trim(),
+                kind = WorkbookWriter.inferKind(
+                    data.map { it.getOrNull(column).orEmpty() },
+                    header = label
+                )
+            )
+        }
+        val rows = data.map { row ->
+            val first = row.firstOrNull()?.trim().orEmpty()
+            when {
+                first.startsWith("==") ->
+                    WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
+
+                // A total row: the label in the first cell, the amounts where they belong, and
+                // the writer's own total style. Without a marker a total is an ordinary row,
+                // and a total is the one row of a table that must not look like the others.
+                first.startsWith("!!") -> WorkbookWriter.Row(
+                    listOf(first.removePrefix("!!").trim()) + row.drop(1),
+                    WorkbookWriter.RowKind.TOTAL
+                )
+
+                else -> WorkbookWriter.Row(row)
+            }
+        }
+        val sheetTitle = name ?: "Sheet${index + 1}"
+        val sheet = WorkbookWriter.Sheet(
+            name = WorkbookWriter.sheetName(sheetTitle, index),
+            columns = columns,
+            rows = rows,
+            title = title,
+            widths = style.widths[sheetTitle.trim()].orEmpty(),
+            // The reference's summary is a page of sections, not a table: it is left unfrozen,
+            // and each of its note rows is merged across the three columns so the sentence
+            // reads as one line rather than being cut at the column edge. The rows are clamped
+            // to what the sheet holds, so a shorter summary does not merge empty space.
+            freezeHeader = style.mergeNotesOn.trim() != sheetTitle.trim(),
+            merges = if (style.mergeNotesOn.trim() == sheetTitle.trim()) {
+                val lastRow = title.size + 1 + 1 + rows.size
+                style.noteRows.filter { it <= lastRow }.map { "A$it:C$it" }
+            } else {
+                emptyList()
+            }
+        )
+        return sheet
+    }
+
+    /**
+     * A workbook sent as JSON, or null when the body is not JSON.
+     *
+     * Two shapes are accepted, both of which a model writes naturally:
+     * `[["header","header"],["a","b"]]` for one sheet, and
+     * `{"sheets":[{"name":"...","rows":[["header"],["a"]]}]}` for several. Cells are strings or
+     * numbers; `\n` inside a string is a line break inside the cell, which is the one thing a
+     * delimited body can never carry. An empty string is an empty cell, and nothing invents a word
+     * for it.
+     */
+    private fun jsonSheets(content: String, style: WorkbookStyle): List<WorkbookWriter.Sheet>? {
+        val text = content.trim()
+        if (!text.startsWith("[") && !text.startsWith("{")) return null
+        val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return null
+        fun cell(element: JsonElement): String = when (element) {
+            is JsonNull -> ""
+            is JsonPrimitive -> element.content
+            else -> element.toString()
+        }
+        fun rows(array: JsonArray): List<List<String>> = array.map { row ->
+            (row as? JsonArray)?.map { cell(it) } ?: listOf(cell(row))
+        }.filterNot { row -> row.all { it.isBlank() } }
+        val sheets = ArrayList<WorkbookWriter.Sheet>()
+        when (root) {
+            is JsonArray -> sheets += sheetOf("Sheet1", emptyList(), rows(root), 0, style)
+            is JsonObject -> {
+                val declared = root["sheets"] as? JsonArray ?: JsonArray(emptyList())
+                declared.forEachIndexed { index, element ->
+                    val sheet = element as? JsonObject ?: return@forEachIndexed
+                    val name = (sheet["name"] as? JsonPrimitive)?.contentOrNull ?: "Sheet${index + 1}"
+                    val body = (sheet["rows"] as? JsonArray)?.let { rows(it) } ?: emptyList()
+                    val title = (sheet["title"] as? JsonArray)?.mapNotNull { line ->
+                        val pair = line as? JsonArray ?: return@mapNotNull null
+                        if (pair.size < 2) null else cell(pair[0]) to cell(pair[1])
+                    }.orEmpty()
+                    sheets += sheetOf(name, title, body, index, style)
+                }
+            }
+            else -> return null
+        }
+        return sheets.ifEmpty { null }
+    }
+
     internal fun sheetsOf(
         content: String,
         style: WorkbookStyle = WorkbookStyle.CONTENT
     ): List<WorkbookWriter.Sheet> {
+        // A body sent as JSON has no delimiter at all, so a comma, a quote or a line break inside a
+        // cell cannot be mistaken for the end of one. It is tried first because it is unambiguous.
+        jsonSheets(content, style)?.let { return it }
         val blocks = ArrayList<Pair<String?, MutableList<String>>>()
         for (line in content.trim('\n').lines()) {
             val trimmed = line.trim()
@@ -301,54 +418,7 @@ object ArtifactWriter {
                     else rows
                 }
                 .filterNot { row -> row.size == 1 && row[0].isBlank() }
-            if (parsed.isEmpty()) return@forEachIndexed
-            val header = parsed.first()
-            val data = joinSplitNumbers(parsed.drop(1), header.size)
-            val columns = header.mapIndexed { column, label ->
-                WorkbookWriter.Column(
-                    header = label.trim(),
-                    kind = WorkbookWriter.inferKind(
-                        data.map { it.getOrNull(column).orEmpty() },
-                        header = label
-                    )
-                )
-            }
-            val rows = data.map { row ->
-                val first = row.firstOrNull()?.trim().orEmpty()
-                when {
-                    first.startsWith("==") ->
-                        WorkbookWriter.Row(listOf(first.removePrefix("==").trim()), WorkbookWriter.RowKind.BAND)
-
-                    // A total row: the label in the first cell, the amounts where they belong, and
-                    // the writer's own total style. Without a marker a total is an ordinary row,
-                    // and a total is the one row of a table that must not look like the others.
-                    first.startsWith("!!") -> WorkbookWriter.Row(
-                        listOf(first.removePrefix("!!").trim()) + row.drop(1),
-                        WorkbookWriter.RowKind.TOTAL
-                    )
-
-                    else -> WorkbookWriter.Row(row)
-                }
-            }
-            val sheetTitle = name ?: "Sheet${index + 1}"
-            sheets += WorkbookWriter.Sheet(
-                name = WorkbookWriter.sheetName(sheetTitle, index),
-                columns = columns,
-                rows = rows,
-                title = title,
-                widths = style.widths[sheetTitle.trim()].orEmpty(),
-                // The reference's summary is a page of sections, not a table: it is left unfrozen,
-                // and each of its note rows is merged across the three columns so the sentence
-                // reads as one line rather than being cut at the column edge. The rows are clamped
-                // to what the sheet holds, so a shorter summary does not merge empty space.
-                freezeHeader = style.mergeNotesOn.trim() != sheetTitle.trim(),
-                merges = if (style.mergeNotesOn.trim() == sheetTitle.trim()) {
-                    val lastRow = title.size + 1 + 1 + rows.size
-                    style.noteRows.filter { it <= lastRow }.map { "A$it:C$it" }
-                } else {
-                    emptyList()
-                }
-            )
+            sheetOf(name, title, parsed, index, style)?.let { sheets += it }
         }
         return sheets
     }

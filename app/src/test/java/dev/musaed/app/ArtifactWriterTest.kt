@@ -61,6 +61,33 @@ class ArtifactWriterTest {
      * columns, and the audit-support control matrix lost a column the same way. A tab cannot
      * appear inside a cell, so a body written with tabs keeps every comma where the author put it.
      */
+    /**
+     * A body sent as JSON has no delimiter to trip over: a comma, a quote and a line break all stay
+     * inside their cell. The audit-support control matrix came back as thirty-one rows because the
+     * testing steps were written across several lines in one cell.
+     */
+    @Test
+    fun `a json body keeps a comma and a line break inside the cell`() {
+        val store = store()
+        val body = """[
+            ["Code", "Testing steps", "Amount"],
+            ["C-03", "1. Confirm approval\n2. Select 20 entries", "50000.00"]
+        ]""".trimIndent()
+        val result = ArtifactWriter.write(store, "conv-1", "controls.xlsx", "xlsx", body)
+        assertFalse("a JSON body is accepted: ${result.text}", result.isError)
+
+        val artifact = store.artifacts.value.single()
+        val read = TextExtraction.extract(File(store.pathOf(artifact)).readBytes(), xlsxMime, artifact.name)
+        val table = read.tables.single()
+        assertEquals("header plus one row", 2, table.rowCount)
+        assertEquals("three columns", 3, table.columnCount)
+        assertTrue(
+            "the line break is inside the cell: ${table.cells.first { it.address == "B2" }.text}",
+            table.cells.first { it.address == "B2" }.text.contains("1. Confirm approval")
+        )
+        assertEquals("50000.00", table.cells.first { it.address == "C2" }.text)
+    }
+
     @Test
     fun `a tab-separated body keeps a comma inside the cell`() {
         val store = store()
