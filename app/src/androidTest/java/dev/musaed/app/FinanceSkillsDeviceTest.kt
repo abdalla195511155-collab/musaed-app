@@ -350,6 +350,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
             )
             result.put("system_prompt_chars", systemPrompt.length)
             result.put("system_prompt_has_skill_block", systemPrompt.contains("## Skill: ${skill.token}"))
+            result.put("composer_on_screen", showChat(null))
             shot("skill-${skill.token}-composer")
 
             val startedAt = System.currentTimeMillis()
@@ -395,6 +396,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
             val produced = Graph.artifacts.artifacts.value.filter { it.id !in artifactsBefore }
             result.put("artifacts", artifactsJson(produced))
 
+            result.put("answer_on_screen", showChat(answer?.content?.take(30)))
             shot("skill-${skill.token}-answer")
             result.put("ok", true)
         } catch (e: Throwable) {
@@ -569,6 +571,23 @@ class FinanceSkillsDeviceTest : AppUiTest() {
     private fun exportsDir(): File = File(app.filesDir, "exports").apply { mkdirs() }
 
     private fun screenshotsDir(): File = File(app.filesDir, "screenshots").apply { mkdirs() }
+
+    /**
+     * Puts the conversation on screen before the shutter.
+     *
+     * This test drives the app through Graph, so the device stays wherever it was left: on
+     * 03e2524 all three pictures of a live run were the same frame of the app's start screen,
+     * which is evidence of nothing. The chat is opened and the text the picture is named after is
+     * waited for, and whether it got there is written into the log beside the picture.
+     */
+    private fun showChat(expected: String?, timeoutMs: Long = 25_000): Boolean = runCatching {
+        Graph.chat.currentId.value?.let { id -> compose.runOnIdle { Graph.chat.openChat(id) } }
+        if (expected.isNullOrBlank()) {
+            awaitTrue(timeoutMs) { hasDesc("إرسال") }
+        } else {
+            awaitTrue(timeoutMs) { hasText(expected) }
+        }
+    }.getOrDefault(false)
 
     private fun shot(name: String) {
         val file = File(screenshotsDir(), "$name.png")
