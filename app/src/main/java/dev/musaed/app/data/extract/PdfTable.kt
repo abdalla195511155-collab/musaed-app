@@ -78,7 +78,8 @@ internal object PdfTable {
                 // path has always put that back (Parsed.text), and the table path did not, so a
                 // table built from an Arabic statement had a header the reader could not recognise
                 // even though every cell was in the right column.
-                val text = TextUtil.normaliseArabicForms(ArabicBidi.reorder(run.text.trim()))
+                val text = ArabicBidi.reorder(listOf(run.text.trim())).joinToString("")
+                    .let { TextUtil.normaliseArabicForms(it) }
                 if (text.isEmpty()) continue
                 // The nearest band, not the last one that starts before this run: a right-aligned
                 // figure can begin before its column's average x.
