@@ -136,8 +136,23 @@ class FinanceSkillsDeviceTest : AppUiTest() {
 
         step("type the repository")
         val field = awaitNode(By.clazz("android.widget.EditText"), 20_000)
+        // Setting the text through the accessibility action is not enough on a Compose field that
+        // does not hold focus yet: the run that started on the import screen showed an empty field
+        // and a greyed-out scan button after 240 seconds, which is a scan that never had anything
+        // to scan. So focus it, set it, read it back, and type it as keys if it did not take.
+        field.click()
+        Thread.sleep(300)
         field.text = pluginUrl
-        step("scan")
+        Thread.sleep(500)
+        if (field.text.isNullOrBlank()) {
+            device.executeShellCommand("input text $pluginUrl")
+            Thread.sleep(800)
+        }
+        val typed = field.text.orEmpty()
+        if (!typed.contains("finance")) {
+            failWithEvidence("repo-not-typed", "the repository never reached the field: '$typed'")
+        }
+        step("scan: $typed")
         clickText("افحص")
 
         // The review screen's own heading is the signal that the plan is ready: the word تثبيت
