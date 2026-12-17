@@ -39,8 +39,8 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import dev.musaed.app.data.search.FileWorkspace
 import dev.musaed.app.data.search.SearchFilesTool
-import dev.musaed.app.data.workpaper.DeclaredShape
 import dev.musaed.app.data.workpaper.SourceCounts
+import dev.musaed.app.data.workpaper.TurnShape
 import dev.musaed.app.data.workpaper.WorkpaperFileGate
 import dev.musaed.app.data.workpaper.WorkpaperContracts
 
@@ -636,12 +636,11 @@ class ChatRepository(
         // nothing in play while looking exactly like a turn that had - which is what three measured
         // runs showed. The pick happens before the system prompt, the tool policy, the model
         // override and the contract are read, so all four come from one decision.
-        // What the request asked the workbook to look like, if it asked. Read once, here, so every
-        // write path in the turn is measured against the same shape.
-        val declaredShape = DeclaredShape.from(prompt)
-        // A CSV is allowed only when the user asked for one: changing the format to escape a
-        // refused workbook is the walk-around this closes.
-        val allowCsv = prompt.contains("csv", ignoreCase = true) || prompt.contains("سي إس في")
+        // What the request asked the workbook to look like, and whether it allows a CSV. Read
+        // once, here, and carried down to every write route as an argument: a field would let a
+        // second turn inherit the first one's shape and refuse a correct workbook over words
+        // nobody said in it.
+        val turnShape = TurnShape.from(prompt)
         var nearMisses: List<String> = emptyList()
         if (_selected.value == null && skillToken == null && commandBody == null) {
             val decided = autoPickSkill(prompt)
@@ -1045,7 +1044,7 @@ class ChatRepository(
                                 )
                             }
                             val startedAt = System.currentTimeMillis()
-                            val run = runTool(use, tools)
+                            val run = runTool(use, tools, turnShape)
                             Timings.mark("tool:end", use.name)
                             if (generation != stopGeneration) return
                             val result = run.result
@@ -1277,7 +1276,12 @@ class ChatRepository(
      * page, a count or a path: never the rows. The model's context stays the same size whether the
      * file is 600 rows or 600,000.
      */
-    private fun scaleTool(tool: String, argumentsJson: String, callId: String = ""): McpToolResult {
+    private fun scaleTool(
+        tool: String,
+        argumentsJson: String,
+        callId: String = "",
+        turnShape: TurnShape = TurnShape()
+    ): McpToolResult {
         val answer = ScaleTools.run(
             tool = tool,
             argumentsJson = argumentsJson,
@@ -1290,9 +1294,11 @@ class ChatRepository(
                 val contract = WorkpaperContracts.of(_selected.value?.name)
                 val sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all())
                 if (format == "csv") {
-                    WorkpaperFileGate.problemsCsv(contract, written, sources, declaredShape, allowCsv)
+                    WorkpaperFileGate.problemsCsv(
+                        contract, written, sources, turnShape.declared, turnShape.allowCsv
+                    )
                 } else {
-                    WorkpaperFileGate.problems(contract, written, sources, declaredShape)
+                    WorkpaperFileGate.problems(contract, written, sources, turnShape.declared)
                 }
             }
         )
@@ -1441,7 +1447,8 @@ class ChatRepository(
 
     private suspend fun runTool(
         use: StreamEvent.ToolUse,
-        tools: Map<String, List<McpTool>>
+        tools: Map<String, List<McpTool>>,
+        turnShape: TurnShape = TurnShape()
     ): ToolRun {
         val call = ToolBridge.parseCall(use.name, use.argumentsJson)
             ?: return ToolRun(McpToolResult("Unknown tool ${use.name}.", true), ToolDecision.UNKNOWN)
@@ -1479,7 +1486,7 @@ class ChatRepository(
         // Past this line the call runs. What the row records is the decision that let it, taken
         // here rather than inferred from the answer that comes back.
         val decided = ToolDecision.ALLOWED
-        return ToolRun(runDecided(call, use.callId), decided)
+        return ToolRun(runDecided(call, use.callId, turnShape), decided)
     }
 
     internal suspend fun runLocalWorkbook(work: () -> McpToolResult): McpToolResult = coroutineScope {
@@ -1499,7 +1506,11 @@ class ChatRepository(
      * connector's, a connector that failed - comes back through the one place that knows what
      * decision let it run.
      */
-    private suspend fun runDecided(call: ToolBridge.ToolCall, callId: String = ""): McpToolResult {
+    private suspend fun runDecided(
+        call: ToolBridge.ToolCall,
+        callId: String = "",
+        turnShape: TurnShape = TurnShape()
+    ): McpToolResult {
 
         // A skill's own reference file is local data, so it is read here instead of over MCP.
         if (call.server == SkillFiles.SERVER) {
@@ -1551,7 +1562,7 @@ class ChatRepository(
                             // The skill in play decides what the workbook has to contain: a
                             // measured shape, refused rather than tidied when the body falls short.
                             contract = WorkpaperContracts.of(_selected.value?.name),
-                            declared = declaredShape,
+                            declared = turnShape.declared,
                             // Where the source is in hand the population is counted here rather
                             // than trusted from the body: a workbook that covers a tenth of the
                             // rows and still adds up is the failure that costs the user most,
@@ -1591,7 +1602,7 @@ class ChatRepository(
                 )
             }
             if (ScaleTools.handles(call.tool)) {
-                return scaleTool(call.tool, call.arguments.toString(), callId)
+                return scaleTool(call.tool, call.arguments.toString(), callId, turnShape)
             }
             // Code execution runs on the phone, in the conversation's own run folder: the files
             // are mounted, the output is capped, and what the script writes lands in Files.
@@ -1666,8 +1677,8 @@ class ChatRepository(
                     // the file it produced, so the shape cannot be walked around by using Python.
                     contract = WorkpaperContracts.of(_selected.value?.name),
                     sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all()),
-                    declared = declaredShape,
-                    allowCsv = allowCsv
+                    declared = turnShape.declared,
+                    allowCsv = turnShape.allowCsv
                 )
             }
             if (call.tool == SkillFiles.TOOL) {
