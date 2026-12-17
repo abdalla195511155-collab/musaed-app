@@ -1305,7 +1305,16 @@ class ChatRepository(
         return McpToolResult(answer.text, answer.isError)
     }
 
-    /** A file the user brought in, found the way the reconciliation tool finds one: by name. */
+    /**
+     * A file the tools can read, found the way the reconciliation tool finds one: by name.
+     *
+     * Two places, because the work has two: the files the user brought in, and the files the app
+     * itself produced. A script that writes `outputs/statement_sep.csv` and then cannot read it
+     * back leaves the model with no way to check its own work - on the fcceda0 run read_rows
+     * refused exactly that, because a file a script wrote was not in the user's file list. The
+     * name the model uses is the one the script wrote, often with the run folder in front of it,
+     * so the base name is matched too.
+     */
     private fun sourceFile(name: String): SourceFile? {
         val wanted = name.trim()
         if (wanted.isEmpty()) return null
@@ -1317,10 +1326,21 @@ class ChatRepository(
                 it.originalName.contains(wanted, ignoreCase = true) ||
                     it.displayName.contains(wanted, ignoreCase = true)
             }.singleOrNull()
-        val path = match?.storagePath ?: return null
-        val file = File(path)
-        if (!file.isFile) return null
-        return SourceFile(match.originalName, file)
+        match?.storagePath?.let { path ->
+            val file = File(path)
+            if (file.isFile) return SourceFile(match.originalName, file)
+        }
+        val base = wanted.substringAfterLast('/').substringAfterLast('\\')
+        // This conversation's own outputs only: a file of the same name from another chat is not
+        // the file this turn wrote, and reading the wrong one would be worse than refusing.
+        val mine = artifacts.artifacts.value.filter { it.conversationId == _currentId.value }
+        val produced = mine.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
+            ?: mine.firstOrNull { it.name.equals(base, ignoreCase = true) }
+            ?: mine.filter { it.name.contains(base, ignoreCase = true) }.singleOrNull()
+            ?: return null
+        val written = artifacts.fileFor(produced) ?: return null
+        if (!written.isFile) return null
+        return SourceFile(produced.name, written)
     }
 
     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
