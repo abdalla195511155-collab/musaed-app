@@ -175,7 +175,11 @@ data class WorkpaperContract(
                 problems += "the ${rule.id} step is missing: ${rule.requirement}"
                 continue
             }
-            val body = sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
+            // The column headers count as what the sheet shows: the words that say a figure is
+            // the book one, the recalculated one or the difference live in the header row, which is
+            // not among the rows.
+            val body = sheet.columns.joinToString(" ") { it.header } + " " +
+                sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
             val missing = rule.words.filterNot { body.contains(it) }
             if (missing.isNotEmpty()) {
                 problems += "the ${rule.id} step does not show ${missing.joinToString("، ")}: " +
