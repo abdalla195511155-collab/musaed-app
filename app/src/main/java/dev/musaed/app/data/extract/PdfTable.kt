@@ -87,6 +87,17 @@ internal object PdfTable {
         usable.forEachIndexed { row, line ->
             val buckets = Array(columns.size) { StringBuilder() }
             for (run in line.runs) {
+                // This generator draws Arabic one glyph at a time, so a run holds a single letter and
+                // a word arrives as several runs. Joining them with a space spelled the date header
+                // out as «ا ل ت ا ر ي خ», which matches no word in any language, and spelled a figure
+                // out as «4 2 8 , 3 5 0 . 7 5», which parses as nothing. So the letters of a cell are
+                // put back together without a separator, and the space between two words is the one
+                // thing the page still draws for itself: a blank run.
+                if (run.text.isBlank()) {
+                    val blank = columns.indices.minByOrNull { column -> abs(columns[column] - run.x) }
+                    if (blank != null && buckets[blank].isNotEmpty()) buckets[blank].append(' ')
+                    continue
+                }
                 // A PDF draws Arabic in visual order: the letters of each word come out reversed,
                 // and a header drawn that way reads «خيراتلا» rather than «التاريخ». The plain-text
                 // path has always put that back (Parsed.text), and the table path did not, so a
@@ -103,7 +114,6 @@ internal object PdfTable {
                 val index = columns.indices.minByOrNull { column -> abs(columns[column] - run.x) }
                     ?: continue
                 if (abs(columns[index] - run.x) > EDGE_BAND) continue
-                if (buckets[index].isNotEmpty()) buckets[index].append(' ')
                 buckets[index].append(text)
             }
             buckets.forEachIndexed { column, text ->
