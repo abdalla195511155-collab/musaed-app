@@ -90,8 +90,13 @@ data class WorkpaperContract(
         append("Write the whole population out, row by row, not a summary of it.")
     }
 
-    /** What a body got wrong, in words the model can act on. Empty when the body meets the shape. */
-    fun problems(sheets: List<WorkbookWriter.Sheet>): List<String> {
+    /**
+     * What a body got wrong, in words the model can act on. Empty when the body meets the shape.
+     *
+     * Internal because the sheet type it reads is: a caller outside this module has no business
+     * holding one, and the compiler refuses to expose it through a public function.
+     */
+    internal fun problems(sheets: List<WorkbookWriter.Sheet>): List<String> {
         val problems = ArrayList<String>()
         if (sheets.isEmpty()) return listOf("the workbook has no sheets")
         for (rule in this.sheets) {
