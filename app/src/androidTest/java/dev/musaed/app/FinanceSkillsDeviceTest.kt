@@ -135,11 +135,22 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         awaitNode(By.textContains("github.com/owner/repo"), 60_000)
 
         step("type the repository")
-        val field = awaitNode(By.clazz("android.widget.EditText"), 20_000)
+        // The first EditText in the tree is not the import screen's field: the drawer's own search
+        // box is composed around every screen, closed or not, and it comes first. Two runs typed
+        // the repository into a field nobody could see and then waited for a review that was never
+        // coming. So the field is the one under the repository hint, which is the hint this screen
+        // draws inside it.
+        val hint = awaitNode(By.textContains("github.com/owner/repo"), 60_000)
+        val underHint = hint.visibleCenter
+        val field = device.findObjects(By.clazz("android.widget.EditText"))
+            .firstOrNull { it.visibleBounds.contains(underHint.x, underHint.y) }
+            ?: failWithEvidence(
+                "no-repo-field",
+                "no text field under the repository hint at ${underHint.x},${underHint.y}"
+            )
         // Setting the text through the accessibility action is not enough on a Compose field that
-        // does not hold focus yet: the run that started on the import screen showed an empty field
-        // and a greyed-out scan button after 240 seconds, which is a scan that never had anything
-        // to scan. So focus it, set it, read it back, and type it as keys if it did not take.
+        // does not hold focus yet: focus it, set it, read it back, and type it as keys if it did
+        // not take.
         field.click()
         Thread.sleep(300)
         field.text = pluginUrl
