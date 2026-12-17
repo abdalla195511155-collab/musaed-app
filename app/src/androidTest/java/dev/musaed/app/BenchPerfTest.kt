@@ -366,7 +366,29 @@ class BenchPerfTest : AppUiTest() {
         financeInstalled = landed
         step("finance installed=$landed: " + Graph.extensions.records.value.joinToString(",") { it.name })
         assertTrue("the finance plugin did not install, so no skill could be chosen", landed)
+        leaveImportScreen()
         goToNewChat()
+    }
+
+    /**
+     * Back to the chat from the import screen.
+     *
+     * That screen is a full screen with its own back arrow and no hamburger, so a drawer tap there
+     * never lands: the run that installed the plugin sat on the success state and then died inside
+     * the drawer. The arrow is used first, a system back press second, and the wait is on the hint
+     * being gone rather than on a fixed sleep.
+     */
+    private fun leaveImportScreen() {
+        val hint = "الصق لينك ريبو GitHub"
+        if (!hasText(hint)) return
+        runCatching { tapDesc("رجوع") }
+        var gone = runCatching { awaitTrue(10_000) { !hasText(hint) } }.isSuccess
+        if (!gone) {
+            runCatching { back() }
+            gone = runCatching { awaitTrue(10_000) { !hasText(hint) } }.isSuccess
+        }
+        step("left the import screen gone=$gone")
+        assertTrue("the import screen stayed up after the install; on screen: " + screenText(), gone)
     }
 
     /**
