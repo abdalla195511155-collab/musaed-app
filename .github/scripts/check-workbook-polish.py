@@ -47,6 +47,11 @@ def build(path):
     sheet["B8"] = "=ROUND(B2-B7,2)"
     # And a cell that already carries an error value, as a file written elsewhere can.
     sheet["B9"] = "#VALUE!"
+    # A count, not money: the audit-support control matrix printed «حجم العينة» as 4.00 and 60.00,
+    # which reads as an amount. A count keeps a plain format.
+    sheet["C1"] = "حجم العينة"
+    sheet["C2"] = 60
+    sheet["C3"] = 4
     workbook.save(path)
 
 
@@ -109,6 +114,9 @@ def main():
             failures.append("the sign was not moved to the end of the label: %r" % (label,))
         if formulas["B4"].number_format in ("General", ""):
             failures.append("the money cell kept the General format")
+        count_format = formulas["C2"].number_format or ""
+        if "." in count_format or "," in count_format:
+            failures.append("a count was formatted as money: %r" % (count_format,))
         book_again = openpyxl.load_workbook(book)
         if book_again.calculation is None or not book_again.calculation.fullCalcOnLoad:
             failures.append("the workbook does not ask for a recalculation on load")

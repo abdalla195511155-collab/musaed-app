@@ -450,7 +450,14 @@ def _round_and_format(workbook):
 
 COUNT_WORDS = (
     "عدد", "كمية", "الكمية", "رقم", "أزواج", "زوج", "مطابقة", "صفوف", "أسطر", "قيود", "حركات",
-    "qty", "quantity", "count", "no.", "id",
+    # A sample size is a number of things, not money: the audit-support control matrix printed
+    # «حجم العينة» as 4.00 and 60.00, which reads as an amount.
+    "عينة", "عينات", "العينة", "وحدات", "وحدة", "قطع", "قطعة", "أصناف", "صنف", "بنود", "بند",
+    "مستند", "مستندات", "فاتورة", "فواتير", "موظف", "موظفين", "عميل", "عملاء", "مورد", "موردين",
+    "أيام", "أسابيع", "شهور", "أشهر", "سنوات", "ساعات", "معاملات", "اختبارات",
+    "qty", "quantity", "count", "no.", "id", "sample", "samples", "units", "items", "lines",
+    "entries", "records", "days", "weeks", "months", "years", "hours", "employees", "vendors",
+    "invoices", "transactions", "controls", "postings",
 )
 
 
