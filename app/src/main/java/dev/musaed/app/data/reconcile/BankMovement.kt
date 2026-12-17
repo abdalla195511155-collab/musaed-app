@@ -39,7 +39,7 @@ internal object BankMovement {
  * decided from one row: it is a property of the file, so it is read from the file, and the
  * reconciliation reports which one it used.
  */
-internal enum class LedgerConvention {
+enum class LedgerConvention {
     DEBITS_MONEY_IN,
     CREDITS_MONEY_IN
 }
