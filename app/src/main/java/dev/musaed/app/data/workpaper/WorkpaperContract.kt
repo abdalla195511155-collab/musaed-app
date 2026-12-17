@@ -276,20 +276,28 @@ data class WorkpaperContract(
         var chainChecked = 0
         var chainBreaks = 0
         if (balanceAt >= 0 && (netAt >= 0 || debitAt >= 0 || creditAt >= 0)) {
+            // The amount beside a balance belongs to the row above it in the layout the app itself
+            // writes: his statement is newest first, and the balance printed on a row is the one
+            // after that row's transaction, so balance(above) minus amount(above) is balance(this).
+            // An ascending sheet puts the amount on the row it moves instead, so both are accepted
+            // and the size of the move is what has to hold.
+            fun amountOf(index: Int): Double? {
+                if (index < 0) return null
+                if (netAt >= 0) return number(rows[index].cells.getOrNull(netAt))
+                val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
+                val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
+                return debit - credit
+            }
             for (index in 1 until rows.size) {
                 val previous = number(rows[index - 1].cells.getOrNull(balanceAt)) ?: break
                 val current = number(rows[index].cells.getOrNull(balanceAt)) ?: break
-                val movement = if (netAt >= 0) {
-                    number(rows[index].cells.getOrNull(netAt)) ?: break
-                } else {
-                    val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
-                    val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
-                    debit - credit
-                }
+                val beside = amountOf(index) ?: break
+                val above = amountOf(index - 1)
+                val moved = Math.abs(current - previous)
                 chainChecked++
-                if (Math.abs(Math.abs(current - previous) - Math.abs(movement)) > 0.011) {
-                    chainBreaks++
-                }
+                val fits = Math.abs(moved - Math.abs(beside)) <= 0.011 ||
+                    (above != null && Math.abs(moved - Math.abs(above)) <= 0.011)
+                if (!fits) chainBreaks++
             }
         }
         return SheetFacts(
