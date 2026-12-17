@@ -54,6 +54,35 @@ class ArtifactWriterTest {
         assertTrue("and say how many rows", result.text.contains("4 rows"))
     }
 
+    /**
+     * A cell of Arabic prose that contains a comma is one cell.
+     *
+     * The close-management plan came back with «اعتماد القيود فوق 50,000 ريال» split into two
+     * columns, and the audit-support control matrix lost a column the same way. A tab cannot
+     * appear inside a cell, so a body written with tabs keeps every comma where the author put it.
+     */
+    @Test
+    fun `a tab-separated body keeps a comma inside the cell`() {
+        val store = store()
+        val body = "المهمة\tالمسؤول\tالمبلغ\n" +
+            "اعتماد القيود فوق 50,000 ريال\tمنى الحربي\t50000.00\n" +
+            "مطابقة البنك\tأحمد المصري\t1250.50"
+        val result = ArtifactWriter.write(store, "conv-1", "close-plan.xlsx", "xlsx", body)
+        assertFalse(result.isError)
+
+        val artifact = store.artifacts.value.single()
+        val read = TextExtraction.extract(File(store.pathOf(artifact)).readBytes(), xlsxMime, artifact.name)
+        val table = read.tables.single()
+        assertEquals("header plus two rows", 3, table.rowCount)
+        assertEquals("three columns, not four", 3, table.columnCount)
+        assertEquals(
+            "the comma stayed inside the cell",
+            "اعتماد القيود فوق 50,000 ريال",
+            table.cells.first { it.address == "A2" }.text
+        )
+        assertEquals("منى الحربي", table.cells.first { it.address == "B2" }.text)
+    }
+
     @Test
     fun `an xlsx is a workbook the app's own reader reads back cell for cell`() {
         val store = store()
