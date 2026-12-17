@@ -233,7 +233,14 @@ object WorkpaperGate {
             val carrying = sheets
                 .filter { candidate -> !isDigest(candidate.name) && carriesAmounts(candidate) }
                 .maxByOrNull { it.rows }
-            val sheet = named ?: carrying ?: continue
+            // A request that named its own sheets still has to carry the population somewhere: if
+            // no sheet carries the amounts, the largest sheet that is not a digest is the one that
+            // claims to hold the work, and it is measured. Without this, declaring a shape was a
+            // way to escape the population rule again.
+            val sheet = named
+                ?: carrying
+                ?: sheets.filter { !isDigest(it.name) }.maxByOrNull { it.rows }
+                ?: continue
             if (isDigest(sheet.name)) continue
             // Population and totals catch different failures, and the data showed it: a workbook
             // that is short by exactly one movement has the right sheet, the right columns and a
