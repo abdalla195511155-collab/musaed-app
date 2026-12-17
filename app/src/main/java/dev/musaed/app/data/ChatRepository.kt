@@ -1718,10 +1718,12 @@ class ChatRepository(
             val body = skillBody(selectedSkill)?.let { SkillArguments.substitute(it, "") }
             parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
             else SkillInPlay.missing(selectedSkill)
-            // The shape its workbook has to have, said before the model writes rather than after
-            // it is refused: a workpaper costs a lot of output tokens to send twice.
-            WorkpaperContracts.of(selectedSkill.name)?.let { parts += it.brief() }
         }
+        // The shape its workbook has to have, said before the model writes rather than after it is
+        // refused: a workpaper costs a lot of output tokens to send twice. Outside the block above
+        // because naming the skill in the message is the commonest way to load it, and that path
+        // would otherwise leave the model writing without the shape.
+        WorkpaperContracts.of(selectedSkill?.name)?.let { parts += it.brief() }
         return parts.joinToString("\n\n")
     }
 
