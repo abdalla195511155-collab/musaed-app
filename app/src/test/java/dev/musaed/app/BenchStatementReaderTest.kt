@@ -37,6 +37,17 @@ class BenchStatementReaderTest {
             "page-text reader: rows=${byText.rows.size} " +
                 "problems=${byText.problems.take(2).map { "${it.page}: ${it.reason}" }}"
         )
+        // What the reader actually sees on the first page: the cells of the first few rows, so a
+        // header that is not recognised can be looked at rather than guessed about.
+        extraction.tables.firstOrNull()?.let { table ->
+            for (row in 0 until minOf(4, table.rowCount)) {
+                val cells = (0 until table.columnCount).map { column ->
+                    table.cell(row, column)?.text.orEmpty()
+                }
+                println("page1 row $row: " + cells.joinToString(" | "))
+            }
+            println("page1 columns=${table.columnCount} rows=${table.rowCount}")
+        }
         val rows = (byColumns.table?.rows?.size ?: 0) + byText.rows.size
         assertTrue(
             "the reader has to rebuild rows from this layout: column=${byColumns.refusal} " +
