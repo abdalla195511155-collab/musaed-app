@@ -10,6 +10,8 @@ import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.TurnSteps
 import dev.musaed.app.data.reconcile.ReconcileTool
+import dev.musaed.app.data.workpaper.DeclaredShape
+import dev.musaed.app.data.workpaper.TurnShape
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -113,4 +115,43 @@ class ReconcileTwoInputTest {
             !done.factsVerified
         )
     }
+
+    @Test
+    fun `the route carries the turn's shape, and a request that named its own sheets is measured`() {
+        // The fourth route that writes a file. It never received the turn's shape, so a request
+        // that asked for its own sheets got the skill's four and nothing noticed. The shape now
+        // reaches the writer through this route: the workbook it builds is measured against the
+        // sheets the request named, and refused when one of them is not there.
+        ingest("statement-september-2026.pdf")
+        ingest("gl-september-2026.xlsx")
+        val declared = DeclaredShape.from("اعمل ملف فيه ورقة اسمها «المطابقة» وورقة «ملخص»")
+        assertNotNull("the request's shape was read", declared)
+
+        val refused = ReconcileTool.run(
+            files = records,
+            argumentsJson = """{"bank_file":"statement-september-2026.pdf","ledger_file":"gl-september-2026.xlsx"}""",
+            artifacts = artifacts,
+            conversationId = "chat-1",
+            callId = "call-1",
+            turnShape = TurnShape(declared = declared, allowCsv = false)
+        )
+        assertTrue("the request's shape reaches this route: ${refused.text.takeLast(900)}", refused.isError)
+        assertTrue(
+            "the refusal names the sheet the request asked for: ${refused.text.takeLast(900)}",
+            refused.text.contains("ملخص")
+        )
+
+        // And with nothing declared the same call writes, so the refusal above is the shape and
+        // not the route failing on its own inputs.
+        val written = ReconcileTool.run(
+            files = records,
+            argumentsJson = """{"bank_file":"statement-september-2026.pdf","ledger_file":"gl-september-2026.xlsx"}""",
+            artifacts = artifacts,
+            conversationId = "chat-1",
+            callId = "call-2",
+            turnShape = TurnShape(declared = null, allowCsv = false)
+        )
+        assertFalse("the same call without a declared shape writes: ${written.text.takeLast(900)}", written.isError)
+    }
+
 }
