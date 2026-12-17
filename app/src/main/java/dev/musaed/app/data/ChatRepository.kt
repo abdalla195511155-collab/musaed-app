@@ -36,6 +36,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
+import dev.musaed.app.data.search.FileWorkspace
+import dev.musaed.app.data.search.SearchFilesTool
 
 /** What the chat screen shows above the composer. */
 sealed interface ChatStatus {
@@ -78,6 +80,11 @@ class ChatRepository(
     private val artifacts: ArtifactStore = ArtifactStore(context),
     /** The files the user brought in, which is where reconcile_files reads its two sides from. */
     private val fileRecords: FileRecordStore = FileRecordStore(context),
+    /**
+     * The index over the text of those files, so the model can search them as a tool instead of
+     * carrying a whole workbook into the turn. Null in a test that does not build one.
+     */
+    private val fileWorkspace: FileWorkspace? = null,
     /** What the app keeps between turns and between chats, and the tools that write to it. */
     private val memory: MemoryStore = MemoryStore(context),
     /** How many times the model may be asked in one turn before it is asked to wrap up. */
@@ -624,6 +631,11 @@ class ChatRepository(
                         MemoryTools.declarations.forEach { add(it) }
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
+                        // Only when there is something indexed to search: a tool the app cannot
+                        // serve should never be dangled in front of the model.
+                        if (fileWorkspace?.status?.value?.let { it.indexed + it.noText + it.failed } ?: 0 > 0) {
+                            add(SearchFilesTool.declaration)
+                        }
                         add(PlanSteps.declaration)
                         add(PythonTool.declaration(appContext))
                         // An add-on skill's body is in the app's storage, so it is read on request
@@ -1433,6 +1445,24 @@ class ChatRepository(
                         )
                     }
                 }
+            }
+            if (call.tool == SearchFilesTool.TOOL) {
+                val workspace = fileWorkspace
+                    ?: return McpToolResult("The file index is not available in this build.", true)
+                val ask = SearchFilesTool.ask(call.arguments.toString())
+                    ?: return McpToolResult(
+                        "search_files needs a query string, for example " +
+                            "{\"query\":\"bank statement September\"}.",
+                        true
+                    )
+                val hits = workspace.search(ask.query)
+                return SearchFilesTool.answer(
+                    ask = ask,
+                    hits = hits,
+                    content = { fileId -> workspace.content(fileId) },
+                    waiting = workspace.status.value.waiting,
+                    broken = workspace.status.value.broken
+                )
             }
             if (ScaleTools.handles(call.tool)) {
                 return scaleTool(call.tool, call.arguments.toString(), callId)

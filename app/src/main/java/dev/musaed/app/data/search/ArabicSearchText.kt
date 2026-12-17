@@ -146,6 +146,80 @@ object ArabicSearchText {
     }
 
     /**
+     * One place in a file where the query matched, and where in the file it is.
+     *
+     * A snippet on its own tells the model what the words are but not where they came from, and a
+     * passage it cannot place is one it cannot go back to: a tool answer that says "line 412" is
+     * what lets a second read ask for the rows around it.
+     */
+    data class Passage(
+        /** The words around the match, cut on word boundaries with «…» where text was left out. */
+        val text: String,
+        /** Where the first matched word starts in the original text. */
+        val offset: Int,
+        /** The 1-based line the match starts on, counted on the original text. */
+        val line: Int
+    )
+
+    /**
+     * Up to [limit] places in [text] where the query matched, each with its line.
+     *
+     * The matches are found on the normalised text and then mapped back, because normalising
+     * removes the diacritics and unifies the letter forms: searching the original would miss a
+     * match the index itself counted. Two passages on the same line are one passage, so a line
+     * that repeats a word does not fill the answer with itself.
+     */
+    fun passages(
+        text: String,
+        tokens: List<String>,
+        limit: Int = 3,
+        width: Int = SNIPPET_CHARS
+    ): List<Passage> {
+        if (text.isEmpty() || tokens.isEmpty() || limit <= 0) return emptyList()
+        val (normalised, map) = normaliseWithMap(text)
+        if (normalised.isEmpty()) return emptyList()
+        val seenLines = LinkedHashSet<Int>()
+        val found = ArrayList<Passage>()
+        for (token in tokens) {
+            var at = normalised.indexOf(token)
+            while (at >= 0 && found.size < limit) {
+                val anchor = map.getOrElse(at) { at }
+                val line = lineAt(text, anchor)
+                if (seenLines.add(line)) {
+                    found += Passage(text = window(text, anchor, width), offset = anchor, line = line)
+                }
+                at = normalised.indexOf(token, at + token.length)
+            }
+            if (found.size >= limit) break
+        }
+        return found.sortedBy { it.offset }
+    }
+
+    /** The 1-based line [offset] falls on, counted from the start of [text]. */
+    fun lineAt(text: String, offset: Int): Int {
+        val end = offset.coerceIn(0, text.length)
+        var line = 1
+        var index = 0
+        while (index < end) {
+            if (text[index] == '\n') line++
+            index++
+        }
+        return line
+    }
+
+    /** The words around [anchor], cut on word boundaries with «…» where text was left out. */
+    private fun window(text: String, anchor: Int, width: Int): String {
+        var start = (anchor - width / 4).coerceAtLeast(0)
+        var end = (start + width).coerceAtMost(text.length)
+        if (end - start < width) start = (end - width).coerceAtLeast(0)
+        while (start > 0 && !text[start - 1].isWhitespace()) start--
+        while (end < text.length && !text[end].isWhitespace()) end++
+        val head = if (start > 0) "…" else ""
+        val tail = if (end < text.length) "…" else ""
+        return head + text.substring(start, end).trim().replace(SPACE_RUN, " ") + tail
+    }
+
+    /**
      * The normalised text and, for every character of it, the position it came from in the
      * original. [snippet] needs the map because normalising removes characters, so an offset in
      * the normalised text is not an offset in the text the user will read.

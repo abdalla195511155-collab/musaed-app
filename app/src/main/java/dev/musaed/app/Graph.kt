@@ -134,6 +134,7 @@ object Graph {
             pluginAgents = extensionAgents,
             artifacts = artifacts,
             fileRecords = fileRecords,
+            fileWorkspace = fileWorkspace,
             memory = memory
         )
     }
