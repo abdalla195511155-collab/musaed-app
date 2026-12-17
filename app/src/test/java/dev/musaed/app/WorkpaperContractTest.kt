@@ -397,6 +397,7 @@ class WorkpaperContractTest {
             "it names the shortfall: ${result.text}",
             result.text.contains("53,695.80")
         )
+        assertTrue("it names both totals: ${result.text}", result.text.contains("59,900.00"))
     }
 
     @Test

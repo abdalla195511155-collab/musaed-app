@@ -163,20 +163,25 @@ object WorkpaperGate {
             // Population and totals catch different failures, and the data showed it: a workbook
             // that is short by exactly one movement has the right sheet, the right columns and a
             // row count one off, and the figure that says so is the column total.
+            // A column may print its side as negative - a credit column often does - so the
+            // magnitude is what is compared. A missing movement changes the magnitude, which is
+            // the failure this is for; a sign convention is not a wrong figure.
             source.debitTotal?.let { expected ->
                 val got = sheet.debitSum
-                if (got != null && Math.abs(got - expected) > 0.011) {
+                if (got != null && !sameTotal(got, expected)) {
                     problems += "«${sheet.name}»'s debit total is ${money(got)} and the source " +
-                        "«${source.name}» adds up to ${money(expected)}: the workbook does not " +
-                        "carry the figures it claims to"
+                        "«${source.name}» adds up to ${money(expected)}, a difference of " +
+                        "${money(Math.abs(got - expected))}: the workbook does not carry the " +
+                        "figures it claims to"
                 }
             }
             source.creditTotal?.let { expected ->
                 val got = sheet.creditSum
-                if (got != null && Math.abs(got - expected) > 0.011) {
+                if (got != null && !sameTotal(got, expected)) {
                     problems += "«${sheet.name}»'s credit total is ${money(got)} and the source " +
-                        "«${source.name}» adds up to ${money(expected)}: the workbook does not " +
-                        "carry the figures it claims to"
+                        "«${source.name}» adds up to ${money(expected)}, a difference of " +
+                        "${money(Math.abs(got - expected))}: the workbook does not carry the " +
+                        "figures it claims to"
                 }
             }
             // One row either way is the header: a header is not a posting. Anything further apart
@@ -224,6 +229,9 @@ object WorkpaperGate {
             stated > 0 && Regex("(?<![0-9])$stated(?![0-9])").containsMatchIn(text)
         }
     }
+
+    private fun sameTotal(got: Double, expected: Double): Boolean =
+        Math.abs(got - expected) <= 0.011 || Math.abs(got + expected) <= 0.011
 
     private fun money(value: Double): String {
         val rounded = Math.round(value * 100.0) / 100.0
