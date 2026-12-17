@@ -62,6 +62,25 @@ class ArtifactWriterTest {
      * appear inside a cell, so a body written with tabs keeps every comma where the author put it.
      */
     /**
+     * «فوق 50,000 ريال» arrives as `50` and `000 ريال` when the comma splits it. The second half
+     * carries the word that followed the number, so the join has to accept it - otherwise the row
+     * stays a column too wide and everything after it sits one cell to the right.
+     */
+    @Test
+    fun `a number split by a comma and followed by a word is joined back`() {
+        val rows = listOf(
+            listOf("Code", "Description", "Type"),
+            listOf("C-03", "Manual journal entries above 50", "000 SAR by director", "Manual")
+        )
+        val joined = ArtifactWriter.joinSplitNumbers(rows.drop(1), 3)
+        assertEquals(
+            "Manual journal entries above 50,000 SAR by director",
+            joined.single()[1]
+        )
+        assertEquals(3, joined.single().size)
+    }
+
+    /**
      * A body sent as JSON has no delimiter to trip over: a comma, a quote and a line break all stay
      * inside their cell. The audit-support control matrix came back as thirty-one rows because the
      * testing steps were written across several lines in one cell.
@@ -85,7 +104,7 @@ class ArtifactWriterTest {
             "the line break is inside the cell: ${table.cells.first { it.address == "B2" }.text}",
             table.cells.first { it.address == "B2" }.text.contains("1. Confirm approval")
         )
-        assertEquals("50000.00", table.cells.first { it.address == "C2" }.text)
+        assertEquals("the amount is a number, not text", 50000.0, table.cells.first { it.address == "C2" }.number!!, 0.001)
     }
 
     @Test
