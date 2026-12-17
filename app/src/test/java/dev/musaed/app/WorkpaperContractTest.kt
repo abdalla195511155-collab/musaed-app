@@ -140,6 +140,28 @@ class WorkpaperContractTest {
     }
 
     @Test
+    fun `a variance analysis that merges volume and mix is refused`() {
+        val twoWay = "## تحليل التباين\nالبند,الأثر\nأثر الحجم والمزيج,-4000\nالإجمالي,-4000\n"
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "variance.xlsx", "xlsx", twoWay,
+            contract = WorkpaperContracts.of("variance-analysis")
+        )
+        assertTrue("two drivers is a different answer: ${result.text}", result.isError)
+        assertTrue("it says which driver is missing: ${result.text}", result.text.contains("السعر"))
+    }
+
+    @Test
+    fun `a variance analysis with the three drivers is written`() {
+        val threeWay = "## تحليل التباين\nالبند,الأثر\nأثر الحجم,12000\nأثر المزيج,-9000\n" +
+            "أثر السعر,3000\nالإجمالي,6000\n"
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "variance.xlsx", "xlsx", threeWay,
+            contract = WorkpaperContracts.of("variance-analysis")
+        )
+        assertFalse("the decomposition is there: ${result.text}", result.isError)
+    }
+
+    @Test
     fun `the contract is found by the name the skill is offered under`() {
         assertNotNull(WorkpaperContracts.of("journal-entry"))
         assertNotNull(WorkpaperContracts.of("journal entry"))

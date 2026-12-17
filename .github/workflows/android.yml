@@ -71,6 +71,10 @@ jobs:
       - name: Check the depreciation analysis check
         run: python3 .github/scripts/check-depreciation.py --selftest
 
+      # The other half of the analytical bar: three drivers, not two, and they add up.
+      - name: Check the variance analysis check
+        run: python3 .github/scripts/check-variance.py --selftest
+
       # A fixed sleep in a device test is a guess at how long something takes, and that class of
       # guess has already cost four runs. Only the poll interval inside UiTest.pollPause may sleep.
       - name: No device test guesses with a sleep

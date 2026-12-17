@@ -303,7 +303,64 @@ object WorkpaperContracts {
         )
     )
 
-    private val ALL = listOf(JOURNAL_ENTRY_PREP, JOURNAL_ENTRY)
+    /**
+     * variance-analysis, where the analytical step is the whole of the value.
+     *
+     * Claude split the variance into volume, mix and price. Ours merged volume and mix, the total
+     * still reconciled, and the mix drag - the line that says which products moved the margin -
+     * disappeared from the answer. No sheets are required here because this app's reference for the
+     * skill's layout has not been measured; the decomposition is, and it is what goes missing.
+     */
+    val VARIANCE_ANALYSIS = WorkpaperContract(
+        skill = "variance-analysis",
+        aliases = listOf("تحليل التباين"),
+        sheets = emptyList(),
+        minRows = 0,
+        needsPeriod = false,
+        needsSource = false,
+        needsCheckRow = false,
+        analyses = listOf(
+            WorkpaperContract.AnalysisRule(
+                id = "three-way decomposition",
+                requirement = "decompose the variance into volume, mix and price as three separate " +
+                    "lines with their contributions, and show that the three add up to the total",
+                sheetNames = listOf("تباين", "variance", "تحليل"),
+                words = listOf("الحجم", "المزيج", "السعر"),
+                // The rows carry one figure each in the shape this skill writes; the arithmetic of
+                // the three adding up is checked by check-variance.py, which reads any layout.
+                comparedRows = 0
+            )
+        )
+    )
+
+    /**
+     * reconciliation, where an unmatched item is only useful once it is classified.
+     *
+     * A count of unmatched items says how many; the type says what to do about them - a cheque in
+     * flight is timing, a bank charge is a missing entry, an unrecorded deposit is a customer
+     * problem. The reference's own workbook carries that classification.
+     */
+    val RECONCILIATION = WorkpaperContract(
+        skill = "reconciliation",
+        aliases = listOf("التسوية البنكية", "المطابقة"),
+        sheets = emptyList(),
+        minRows = 0,
+        needsPeriod = false,
+        needsSource = false,
+        needsCheckRow = false,
+        analyses = listOf(
+            WorkpaperContract.AnalysisRule(
+                id = "unmatched classification",
+                requirement = "classify every unmatched item by type - a cheque in flight, a bank " +
+                    "charge, a deposit in transit - rather than only counting them",
+                sheetNames = listOf("المطابقة", "التسوية", "reconciliation", "unmatched"),
+                words = listOf("غير مطابق", "النوع"),
+                comparedRows = 0
+            )
+        )
+    )
+
+    private val ALL = listOf(JOURNAL_ENTRY_PREP, JOURNAL_ENTRY, VARIANCE_ANALYSIS, RECONCILIATION)
 
     /** The contract for a skill, by the name the model sees, or null when it has no measured shape. */
     fun of(skill: String?): WorkpaperContract? {
