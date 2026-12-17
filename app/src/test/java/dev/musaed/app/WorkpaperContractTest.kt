@@ -140,15 +140,28 @@ class WorkpaperContractTest {
     }
 
     @Test
-    fun `a variance analysis that merges volume and mix is refused`() {
-        val twoWay = "## تحليل التباين\nالبند,الأثر\nأثر الحجم والمزيج,-4000\nالإجمالي,-4000\n"
+    fun `a variance analysis with no mix line at all is refused, quoting the skill`() {
+        val noMix = "## تحليل التباين\nالبند,الأثر\nأثر الحجم,12000\nأثر السعر,3000\nالإجمالي,15000\n"
         val result = ArtifactWriter.write(
-            store(), "conv-1", "variance.xlsx", "xlsx", twoWay,
+            store(), "conv-1", "variance.xlsx", "xlsx", noMix,
             contract = WorkpaperContracts.of("variance-analysis")
         )
-        assertTrue("two drivers is a different answer: ${result.text}", result.isError)
+        assertTrue("the mix line is the one that goes missing: ${result.text}", result.isError)
         assertTrue("it quotes the skill's own sentence: ${result.text}",
             result.text.contains("Three-way decomposition"))
+    }
+
+    @Test
+    fun `a merged volume-and-mix line passes the contract and is caught by the check instead`() {
+        // Honest about what a word-based rule can do: «أثر الحجم والمزيج» names the mix, so the
+        // contract cannot tell it from a separate line. The arithmetic is what refuses it -
+        // check-variance.py's selftest builds exactly this line and fails on it.
+        val merged = "## تحليل التباين\nالبند,الأثر\nأثر الحجم والمزيج,-4000\nالإجمالي,-4000\n"
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "variance.xlsx", "xlsx", merged,
+            contract = WorkpaperContracts.of("variance-analysis")
+        )
+        assertFalse("a word rule cannot tell a merged line apart: ${result.text}", result.isError)
     }
 
     @Test
