@@ -206,7 +206,16 @@ object ArtifactWriter {
          * The shape the request itself asked for, when it named one. The request wins over the
          * skill's default; the figures are checked either way.
          */
-        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null
+        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null,
+        /**
+         * Whether the request itself allows a format other than the workbook.
+         *
+         * A skill's deliverable is an xlsx. A refused workbook that comes back as a CSV, or as a
+         * document, is the same walk-around in a different costume, and it was open on this route
+         * while the other three already asked: the permission is checked here, where the file is
+         * actually written, so no caller can forget to pass it on.
+         */
+        allowCsv: Boolean = false
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX &&
@@ -223,6 +232,19 @@ object ArtifactWriter {
                     "was written. Split it into more than one file.",
                 true
             )
+        }
+        if (contract != null && !allowCsv) {
+            // The skill owes a workbook. A CSV is not it, and neither is a document: a deliverable
+            // in another format is the refusal walked around, and the model is told what the
+            // deliverable is rather than being left to guess why a flat file was not accepted.
+            if (cleanFormat != FORMAT_XLSX) {
+                return McpToolResult(
+                    "No file was written: this skill's deliverable is an Excel workbook, and a " +
+                        "$cleanFormat is not it. Write the workbook, or ask the user whether a " +
+                        "different format is what he wants.\n" + contract.deliverable(declared),
+                    true
+                )
+            }
         }
         if (cleanFormat == FORMAT_DOCX || cleanFormat == FORMAT_PDF) {
             return writeDocument(store, conversationId, name, cleanFormat, content, callId)
@@ -681,7 +703,9 @@ object ArtifactWriter {
          * The shape the request itself asked for, when it named one. The request wins over the
          * skill's default; the figures are checked either way.
          */
-        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null
+        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null,
+        /** Whether the request itself allows a format other than the workbook. */
+        allowCsv: Boolean = false
     ): McpToolResult {
         val name = argument(argumentsJson, "name")
         val format = argument(argumentsJson, "format")
@@ -691,7 +715,7 @@ object ArtifactWriter {
         }
         return write(
             store, conversationId, name, format, content, callId,
-            contract = contract, sources = sources, declared = declared
+            contract = contract, sources = sources, declared = declared, allowCsv = allowCsv
         )
     }
 

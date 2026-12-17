@@ -70,7 +70,16 @@ object ReconcileTool {
         artifacts: ArtifactStore? = null,
         conversationId: String? = null,
         /** The call writing the workbook, so its record carries the id of the turn that made it. */
-        callId: String = ""
+        callId: String = "",
+        /**
+         * What the request said about the workbook this turn.
+         *
+         * This tool is the fourth route that produces a file, and it was the one route the shape
+         * rule and the format permission never reached: a rule on three routes and a gap on the
+         * fourth is a bypass with extra steps.
+         */
+        turnShape: dev.musaed.app.data.workpaper.TurnShape =
+            dev.musaed.app.data.workpaper.TurnShape()
     ): McpToolResult {
         val bankNames = bankNames(argumentsJson)
         val ledgerName = argument(argumentsJson, "ledger_file")
@@ -125,6 +134,8 @@ object ReconcileTool {
             // model writes: the counts come from the parsers, not from a summary cell, and the
             // shape is the skill's contract rather than the tool's habit.
             contract = dev.musaed.app.data.workpaper.WorkpaperContracts.of("reconciliation"),
+            declared = turnShape.declared,
+            allowCsv = turnShape.allowCsv,
             sources = listOf(
                 dev.musaed.app.data.workpaper.SourcePopulation(
                     name = ledgerRecord.originalName,

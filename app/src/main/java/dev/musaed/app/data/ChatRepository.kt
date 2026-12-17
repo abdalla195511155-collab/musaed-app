@@ -1590,7 +1590,9 @@ class ChatRepository(
                             sources = SourceCounts.forSkill(
                                 _selected.value?.name,
                                 fileRecords.all()
-                            )
+                            ),
+                            // The format permission, on the route the model actually uses.
+                            allowCsv = turnShape.allowCsv
                         )
                     } else {
                         ReconcileTool.run(
@@ -1598,7 +1600,9 @@ class ChatRepository(
                             argumentsJson = call.arguments.toString(),
                             artifacts = artifacts,
                             conversationId = conversationId,
-                            callId = callId
+                            callId = callId,
+                            // The fourth route that writes a file takes the turn's shape too.
+                            turnShape = turnShape
                         )
                     }
                 }
