@@ -122,7 +122,8 @@ data class WorkpaperContract(
      */
     fun brief(): String = buildString {
         append("## Workpaper shape for this skill\n")
-        if (source.isNotBlank()) append("Where this shape comes from: $source\n")
+        append("This is the app's standard for the skill, not a suggestion: a workbook that does ")
+        append("not match it is refused and nothing is written.\n")
         append("The workbook you hand over with write_file has ")
         append("${sheets.size} sheets, in this order:\n")
         sheets.forEachIndexed { index, rule ->
@@ -297,14 +298,16 @@ data class WorkpaperContract(
 /**
  * The shape of each finance skill's workbook, as measured from Claude's own file for that skill.
  *
- * Every finance skill has one, and each says where its shape came from. Three were measured from
- * Claude's own workbook for that skill - journal-entry and journal-entry-prep share one file,
- * reconciliation and variance-analysis have their own. The other four have no reference file in
- * hand, so their shape is read off the skill's own SKILL.md: the instruction the skill ships, which
- * is the next best evidence after a measurement and better than leaving the shape to the model. A
- * shape invented from nothing would refuse correct work, so nothing here is invented, and the
- * floors on a prose-derived shape are set low - the pieces must be there, the row counts are not
- * the claim.
+ * Every finance skill has one, and each says where its shape came from.
+ *
+ * None of the eight skills sets a sheet count: their Output sections list deliverables, not tabs.
+ * So this is the app's standard for the skill, not a rule the skill handed down, and it is derived
+ * in one of two ways. Three shapes were measured from Claude's own workbook for that skill -
+ * journal-entry and journal-entry-prep share one file, reconciliation and variance-analysis have
+ * their own. The other four have no reference file in hand, so their shape is read off the
+ * content sections the skill does have: the same pieces of work, arranged as sheets. A shape
+ * invented from nothing would refuse correct work, so nothing here is invented, and the floors on
+ * a section-derived shape are set low - the pieces must be there, the row counts are not the claim.
  */
 object WorkpaperContracts {
 
@@ -326,6 +329,7 @@ object WorkpaperContracts {
     val JOURNAL_ENTRY = WorkpaperContract(
         skill = "journal-entry",
         aliases = listOf("journal-entry-prep", "قيد اليومية"),
+        source = "measured: claude-journal-entry-ea41236d.xlsx",
         sheets = listOf(
             WorkpaperContract.SheetRule(names = listOf("قيد اليومية", "journal entry"), minRows = 23),
             WorkpaperContract.SheetRule(names = listOf("تحليل الكشف", "تحليل", "analysis"), minRows = 21),
@@ -347,6 +351,8 @@ object WorkpaperContracts {
     val JOURNAL_ENTRY_PREP = WorkpaperContract(
         skill = "journal-entry-prep",
         aliases = listOf("قيد اليومية"),
+        source = "measured: claude-journal-entry-ea41236d.xlsx (the same file: this is the skill " +
+            "Claude ran for the work)",
         sheets = JOURNAL_ENTRY.sheets,
         minRows = JOURNAL_ENTRY.minRows,
         needsFormulas = true,
@@ -373,14 +379,14 @@ object WorkpaperContracts {
      * summary, which is the difference between a workpaper and a tidy report.
      *
      * The sixth sheet, تفكيك التباين, is not in the reference: an expense workbook has no volume and
-     * mix to decompose. It comes from the skill's own text, and it is where the rule that already
-     * enforced the three-way decomposition now lands.
+     * mix to decompose. It is the house standard for the step the skill describes, and it is where
+     * the rule that already enforced the three-way decomposition now lands.
      */
     val VARIANCE_ANALYSIS = WorkpaperContract(
         skill = "variance-analysis",
         aliases = listOf("تحليل التباين", "تحليل الانحرافات"),
         source = "measured: claude-8aaedaee.xlsx (الملخص، التحليل الشهري، أعلى 10، المصروفات، " +
-            "الميزانية) + SKILL.md (تفكيك التباين)",
+            "الميزانية), plus one sheet for the decomposition step the skill describes",
         sheets = listOf(
             WorkpaperContract.SheetRule(
                 names = listOf("الملخص", "summary"),
@@ -509,18 +515,19 @@ object WorkpaperContracts {
     )
 
     /**
-     * financial-statements, from the skill's own §6 Output: the formatted statement with its
-     * comparisons, the key metrics summary, the material variances with investigation flags, and
-     * the follow-up questions for what is not explained.
+     * financial-statements: the formatted statement with its comparisons, the key metrics summary,
+     * the material variances with investigation flags, and the follow-up questions for what is not
+     * explained - the four deliverables §6 Output lists, arranged as sheets.
      *
-     * No reference workbook for this skill is in hand, so this shape is the skill's instruction
-     * rather than a measurement, and the floors are set low on purpose: what is enforced is that
+     * No reference workbook for this skill is in hand, so this shape is read off the skill's own
+     * content rather than measured, and the floors are set low on purpose: what is enforced is that
      * the four pieces are there, not how many rows each one takes.
      */
     val FINANCIAL_STATEMENTS = WorkpaperContract(
         skill = "financial-statements",
         aliases = listOf("قائمة الدخل", "القوائم المالية"),
-        source = "prose: SKILL.md §6 Output (1-4)",
+        source = "house standard read off SKILL.md §6 Output, which lists four deliverables and sets "
+            + "no sheet count",
         sheets = listOf(
             WorkpaperContract.SheetRule(
                 names = listOf("قائمة الدخل", "الدخل", "income statement", "p&l"),
@@ -552,15 +559,17 @@ object WorkpaperContracts {
     )
 
     /**
-     * sox-testing, from the skill's own §7 Output: control matrix, sample selections with the
-     * method, the testing workpaper, the results, and the deficiency evaluation with remediation.
+     * sox-testing: control matrix, sample selections with the method, the testing workpaper, the
+     * results, and the deficiency evaluation with remediation - the six deliverables §7 Output
+     * lists, arranged as sheets.
      *
-     * Prose-derived, like the two below it: no reference workbook for this skill is in hand.
+     * Section-derived, like the two below it: no reference workbook for this skill is in hand.
      */
     val SOX_TESTING = WorkpaperContract(
         skill = "sox-testing",
         aliases = listOf("اختبار الضوابط", "ضوابط sox"),
-        source = "prose: SKILL.md §7 Output (1-6)",
+        source = "house standard read off SKILL.md §7 Output, which lists six deliverables and sets "
+            + "no sheet count",
         sheets = listOf(
             WorkpaperContract.SheetRule(
                 names = listOf("مصفوفة الضوابط", "الضوابط", "control matrix", "controls"),
@@ -598,16 +607,17 @@ object WorkpaperContracts {
     )
 
     /**
-     * close-management, from the skill's own sections: the close status dashboard, the task
-     * sequencing with its dependency map and critical path, and the metrics the close is tracked by.
+     * close-management: the close status dashboard, the task sequencing with its dependency map
+     * and critical path, and the metrics the close is tracked by - the skill's own sections,
+     * arranged as sheets.
      *
-     * Prose-derived: no reference workbook for this skill is in hand.
+     * Section-derived: no reference workbook for this skill is in hand.
      */
     val CLOSE_MANAGEMENT = WorkpaperContract(
         skill = "close-management",
         aliases = listOf("إغلاق الفترة", "الإغلاق الشهري", "month-end close"),
-        source = "prose: SKILL.md (Close Status Dashboard, Task Sequencing and Dependencies, " +
-            "Close Metrics to Track Over Time)",
+        source = "house standard read off SKILL.md's close dashboard, task sequencing and close "
+            + "metrics sections, which set no sheet count",
         sheets = listOf(
             WorkpaperContract.SheetRule(
                 names = listOf("لوحة حالة الإغلاق", "لوحة الحالة", "dashboard", "status"),
@@ -633,16 +643,17 @@ object WorkpaperContracts {
     )
 
     /**
-     * audit-support, from the skill's own sections: the scoping of significant accounts and their
-     * assertions, the sample selection, the testing documentation, and the deficiency classification.
+     * audit-support: the scoping of significant accounts and their assertions, the sample
+     * selection, the testing documentation, and the deficiency classification - the skill's own
+     * sections, arranged as sheets.
      *
-     * Prose-derived: no reference workbook for this skill is in hand.
+     * Section-derived: no reference workbook for this skill is in hand.
      */
     val AUDIT_SUPPORT = WorkpaperContract(
         skill = "audit-support",
         aliases = listOf("دعم المراجعة", "المراجعة الداخلية"),
-        source = "prose: SKILL.md (SOX 404 Control Testing Methodology, Sample Selection " +
-            "Approaches, Testing Documentation Standards, Control Deficiency Classification)",
+        source = "house standard read off SKILL.md's scoping, sample selection, testing " +
+            "documentation and deficiency sections, which set no sheet count",
         sheets = listOf(
             WorkpaperContract.SheetRule(
                 names = listOf("نطاق الاختبار", "النطاق", "scope", "scoping"),
