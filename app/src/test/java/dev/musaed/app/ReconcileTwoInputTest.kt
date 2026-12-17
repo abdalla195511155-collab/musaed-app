@@ -70,7 +70,7 @@ class ReconcileTwoInputTest {
             callId = "call-1"
         )
 
-        assertFalse("the run has to succeed: ${result.text.take(400)}", result.isError)
+        assertFalse("the run has to succeed: ${result.text.takeLast(900)}", result.isError)
         assertTrue(
             "the statement's own numbers are in the answer: ${result.text.take(300)}",
             result.text.contains("statement: 600 rows rebuilt")

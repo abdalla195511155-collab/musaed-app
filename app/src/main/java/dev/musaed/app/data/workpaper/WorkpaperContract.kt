@@ -572,7 +572,13 @@ object WorkpaperContracts {
                     "charge, a deposit in transit - rather than only counting them",
                 quote = "«Reconciling Item Categorization» - outstanding checks, deposits in " +
                     "transit, in-transit transactions - each with its expected resolution",
-                sheetNames = listOf("المطابقة اليومية", "المطابقة", "daily", "unmatched"),
+                // The classification may be shown on the summary - as the pending payments it
+                // lists - or on the day-by-day sheet, and the app's own workbook puts it on the
+                // summary. The rule reads every sheet named here, so either is a pass.
+                sheetNames = listOf(
+                    "المطابقة اليومية", "المطابقة", "daily", "unmatched",
+                    "التسوية البنكية", "التسوية", "reconciliation"
+                ),
                 words = listOf("غير مطابق", "unmatched", "معلقة", "in transit")
             )
         )
