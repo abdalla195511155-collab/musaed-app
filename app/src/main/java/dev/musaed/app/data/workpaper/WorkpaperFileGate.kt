@@ -63,7 +63,10 @@ object WorkpaperFileGate {
         }
         val rows = (1 until table.rowCount).mapNotNull { row ->
             val cells = (0 until table.columnCount).map { column ->
-                table.cell(row, column)?.text.orEmpty()
+                val cell = table.cell(row, column)
+                // A formula reads as a formula, so the rules that ask "is this calculated" can
+                // answer it on a workbook that was written to disk and read back.
+                cell?.formula?.let { "=$it" } ?: cell?.text.orEmpty()
             }
             if (cells.all { it.isBlank() }) null else WorkbookWriter.Row(cells)
         }

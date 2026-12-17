@@ -87,7 +87,16 @@ data class Cell(
     val kind: CellKind,
     val text: String,
     val number: Double? = null,
-    val boolean: Boolean? = null
+    val boolean: Boolean? = null,
+    /**
+     * The formula the cell carries, without its leading "=", or null when it carries none.
+     *
+     * Kept because a workbook whose figures are formulas is a different artefact from one whose
+     * figures are typed, and the gate that inspects a produced file has to be able to tell them
+     * apart. Reading a workbook back used to lose this entirely, which meant a formula check on a
+     * file read from disk could only ever say "no formulas here".
+     */
+    val formula: String? = null
 ) {
     val isEmpty: Boolean get() = kind == CellKind.EMPTY
 

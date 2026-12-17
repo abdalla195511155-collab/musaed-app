@@ -120,7 +120,23 @@ object ReconcileTool {
             // This is the one workbook held to the reference a finance person reads: its widths and
             // its merged note lines are the reference's own, and the style is asked for by name
             // here instead of being guessed from the sheet's title inside the writer.
-            style = ArtifactWriter.WorkbookStyle.RECONCILIATION
+            style = ArtifactWriter.WorkbookStyle.RECONCILIATION,
+            // The tool's own workbook is held to the same shape and the same populations as one the
+            // model writes: the counts come from the parsers, not from a summary cell, and the
+            // shape is the skill's contract rather than the tool's habit.
+            contract = dev.musaed.app.data.workpaper.WorkpaperContracts.of("reconciliation"),
+            sources = listOf(
+                dev.musaed.app.data.workpaper.SourcePopulation(
+                    name = ledgerRecord.originalName,
+                    kind = dev.musaed.app.data.workpaper.SourcePopulation.Kind.LEDGER,
+                    rows = outcome.ledgerRows
+                ),
+                dev.musaed.app.data.workpaper.SourcePopulation(
+                    name = banks.joinToString(" + ") { it.name },
+                    kind = dev.musaed.app.data.workpaper.SourcePopulation.Kind.STATEMENT,
+                    rows = outcome.statementRows
+                )
+            )
         )
         val figures = if (marker >= 0) outcome.text.substring(0, marker) else ""
         // Do not include a success sentence or a receipt if the store could not save the file.

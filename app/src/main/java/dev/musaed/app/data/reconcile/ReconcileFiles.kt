@@ -18,7 +18,19 @@ object ReconcileFiles {
     const val MAX_WINDOW_DAYS = 31
 
     /** What the run produced: the text to hand back, and whether it is a refusal. */
-    data class Outcome(val text: String, val failed: Boolean)
+    data class Outcome(
+        val text: String,
+        val failed: Boolean,
+        /**
+         * How many rows each side came to, counted here from the files.
+         *
+         * The workbook this tool writes is held to the same population gate as a workbook the
+         * model writes, and that gate needs the counts. Reading them out of the text would be
+         * trusting a number the model could have typed; these are the numbers the parsers found.
+         */
+        val statementRows: Int = 0,
+        val ledgerRows: Int = 0
+    )
 
     /** One document of the statement side: its name, its bytes, and the type the app detected. */
     data class BankFile(val name: String, val bytes: ByteArray, val type: String?)
@@ -148,7 +160,9 @@ object ReconcileFiles {
         val result = Reconciler.match(statement, ledger, window)
         return Outcome(
             ReconcileReport.text(bankName, statement, ledgerName, ledger, result, merge = merged.report),
-            false
+            false,
+            statementRows = statement.rows.size,
+            ledgerRows = ledger.rows.size
         )
     }
 }

@@ -207,8 +207,10 @@ internal object XlsxExtractor {
         var styleIndex: Int? = null
         val value = StringBuilder()
         val inline = StringBuilder()
+        val formula = StringBuilder()
         var insideValue = false
         var insideInline = false
+        var insideFormula = false
         var truncated = false
 
         fun emit() {
@@ -217,12 +219,19 @@ internal object XlsxExtractor {
             val column = columnIndex.coerceAtLeast(0)
             val address = cellAddress ?: Cell.addressOf(row, column)
             val raw = if (inline.isNotEmpty()) inline.toString() else value.toString()
-            cells.add(buildCell(address, row, column, cellType, styleIndex, raw, shared, styles))
+            // The formula is kept beside the value: a workbook read back for inspection has to show
+            // which figures are calculated and which are typed, and the text of the formula is the
+            // only thing that can say.
+            cells.add(
+                buildCell(address, row, column, cellType, styleIndex, raw, shared, styles)
+                    .copy(formula = formula.takeIf { it.isNotEmpty() }?.toString())
+            )
             cellAddress = null
             cellType = null
             styleIndex = null
             value.setLength(0)
             inline.setLength(0)
+            formula.setLength(0)
         }
 
         TinyXml.walk(xml) { event ->
@@ -254,16 +263,22 @@ internal object XlsxExtractor {
                     }
                     "v" -> insideValue = true
                     "is" -> insideInline = true
+                    "f" -> {
+                        insideFormula = true
+                        formula.setLength(0)
+                    }
                     "t" -> Unit
                 }
                 is TinyXml.Event.End -> when (TinyXml.localName(event.name)) {
                     "v" -> insideValue = false
                     "is" -> insideInline = false
+                    "f" -> insideFormula = false
                     "c" -> emit()
                 }
                 is TinyXml.Event.Text -> {
                     if (insideValue) value.append(event.text)
                     else if (insideInline) inline.append(event.text)
+                    else if (insideFormula) formula.append(event.text)
                 }
             }
         }

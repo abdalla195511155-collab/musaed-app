@@ -58,6 +58,14 @@ def as_number(value):
     return None
 
 
+def is_blank(value):
+    return value is None or (isinstance(value, str) and value.strip() == "")
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def formula_text(value):
     if isinstance(value, str) and value.strip().startswith("="):
         return " ".join(value.split())
@@ -97,6 +105,7 @@ def compare(ours_path, claude_path, tolerance=0.0, structure_only=False):
     formulas_differ = 0
     unverified = 0
     formats_differ = 0
+    styles_differ = 0
     widths_differ = 0
     for name in claude_names:
         if name not in ours_names:
@@ -138,6 +147,15 @@ def compare(ours_path, claude_path, tolerance=0.0, structure_only=False):
                         details.append(
                             f"{where}: number format {my_cell.number_format!r} / "
                             f"{their_cell.number_format!r}"
+                        )
+                # Bold is how a total reads as a total at a glance, so it is part of the shape.
+                my_bold = bool(my_cell.font and my_cell.font.bold)
+                their_bold = bool(their_cell.font and their_cell.font.bold)
+                if my_bold != their_bold:
+                    styles_differ += 1
+                    if styles_differ <= 20:
+                        details.append(
+                            f"{where}: bold {my_bold} / Claude's {their_bold}"
                         )
 
                 if my_formula and their_formula:
@@ -195,13 +213,37 @@ def compare(ours_path, claude_path, tolerance=0.0, structure_only=False):
 
                 if structure_only:
                     continue
+                my_blank = is_blank(my_cell.value)
+                their_blank = is_blank(their_cell.value)
+                if my_blank != their_blank:
+                    # A zero and an empty cell are not the same cell: one says "nothing here" and
+                    # the other says "zero", and a reader acts differently on each.
+                    cells_differ += 1
+                    details.append(
+                        f"{where}: ours {my_cell.value!r} / Claude's {their_cell.value!r} "
+                        "(one side is blank)"
+                    )
+                    continue
+                if my_blank and their_blank:
+                    continue
                 my_number = as_number(my_cell.value)
                 their_number = as_number(their_cell.value)
+                my_numeric = is_number(my_cell.value)
+                their_numeric = is_number(their_cell.value)
+                if my_numeric != their_numeric:
+                    # The same figure stored one way as a number and the other as text: Excel does
+                    # not add a text figure up, so this is the defect that hides in plain sight.
+                    cells_differ += 1
+                    details.append(
+                        f"{where}: ours {my_cell.value!r} / Claude's {their_cell.value!r} "
+                        "(a figure stored as text on one side)"
+                    )
+                    continue
                 if my_number is not None and their_number is not None:
                     if abs(my_number - their_number) > tolerance:
                         cells_differ += 1
                         details.append(f"{where}: ours {my_number} / Claude's {their_number}")
-                elif (my_cell.value or "") != (their_cell.value or ""):
+                elif my_cell.value != their_cell.value:
                     cells_differ += 1
                     details.append(
                         f"{where}: ours {my_cell.value!r} / Claude's {their_cell.value!r}"
@@ -211,6 +253,8 @@ def compare(ours_path, claude_path, tolerance=0.0, structure_only=False):
         problems.append(f"{formulas_differ} cells differ in formula or in having one at all")
     if formats_differ:
         problems.append(f"{formats_differ} cells differ in number format")
+    if styles_differ:
+        problems.append(f"{styles_differ} cells differ in bold")
     if widths_differ:
         problems.append(f"{widths_differ} columns differ in width by more than half a character")
     if cells_differ:
@@ -229,6 +273,7 @@ def compare(ours_path, claude_path, tolerance=0.0, structure_only=False):
         "cells_differ": cells_differ,
         "formulas_differ": formulas_differ,
         "formats_differ": formats_differ,
+        "styles_differ": styles_differ,
         "widths_differ": widths_differ,
         "unverified": unverified,
         "problems": problems,
@@ -252,7 +297,7 @@ def selftest():
         sheet = book.active
         sheet.title = "الملخص"
         sheet.append(["التصنيف", "المبلغ"])
-        sheet.append(["إيجار", formula if formula else rent])
+        sheet.append(["إيجار", formula if formula else rent])  # None writes a blank cell
         sheet["B2"].number_format = number_format
         if second_sheet:
             other = book.create_sheet("الميزانية")
@@ -297,9 +342,38 @@ def selftest():
     assert two_formulas["formulas_differ"] >= 1, two_formulas["problems"]
     assert any("formula =104000" in detail for detail in two_formulas["details"]), two_formulas["details"]
 
+    # A figure stored as text on one side is a difference even when it reads the same.
+    text_number = os.path.join(directory, "text-number.xlsx")
+    build(text_number, rent="1000")
+    as_text = compare(text_number, claude_path)
+    assert as_text["cells_differ"] >= 1, as_text["problems"]
+    assert any("figure stored as text" in detail for detail in as_text["details"]), as_text["details"]
+
+    # A zero is not a blank.
+    zero_path = os.path.join(directory, "zero.xlsx")
+    blank_path = os.path.join(directory, "blank.xlsx")
+    build(zero_path, rent=0)
+    build(blank_path, rent=None)
+    zero_vs_blank = compare(zero_path, blank_path)
+    assert zero_vs_blank["cells_differ"] >= 1, zero_vs_blank["problems"]
+    assert any("one side is blank" in detail for detail in zero_vs_blank["details"]), zero_vs_blank["details"]
+
+    # Bold on a total is part of the shape.
+    bold_path = os.path.join(directory, "bold.xlsx")
+    build(bold_path)
+    from openpyxl.styles import Font
+    bold_book = load_workbook(bold_path)
+    bold_book["الملخص"]["B2"].font = Font(bold=True)
+    bold_book.save(bold_path)
+    bold = compare(bold_path, claude_path, structure_only=True)
+    assert bold["styles_differ"] >= 1, bold["problems"]
+    assert any("differ in bold" in problem for problem in bold["problems"]), bold["problems"]
+
     print("selftest: identical is clean; a missing sheet and a one-cent change are counted; a formula "
           "where Claude typed a value is counted; two different formulas are counted; a wrong number "
-          "format is counted in structure-only mode; structure-only ignores the values")
+          "format is counted in structure-only mode; a figure stored as text is counted; a zero "
+          "against a blank is counted; bold against no bold is counted; structure-only ignores the "
+          "values")
 
 
 def main():
