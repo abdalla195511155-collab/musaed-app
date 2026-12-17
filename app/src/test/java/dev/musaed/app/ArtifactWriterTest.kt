@@ -83,18 +83,27 @@ class ArtifactWriterTest {
     }
 
     /**
-     * A row that is longer than its header for a real reason keeps its columns: the join is only
-     * taken when it is what brings the row back to the width of the header.
+     * A comma inside prose splits a row even when no number is involved: "a receipt, and invoice
+     * match" lands as two extra cells. The header names the columns, so the overflow stays in the
+     * last column as the sentence it was, and the row is as wide as its header.
      */
     @Test
-    fun `an over-long row with a real extra column is not joined`() {
+    fun `a row split twice comes back to the width of its header`() {
         val rows = listOf(
-            listOf("Code", "Description", "Type"),
-            listOf("C-03", "Manual entries above 50", "000 SAR", "Manual", "note")
+            listOf("Code", "Description", "Steps"),
+            listOf(
+                "C-02", "Three-way match", "1. Confirm match", "receipt", "and invoice match"
+            ),
+            listOf("C-03", "اعتماد القيود اليدوية فوق 50", "000 ريال من مدير مالي مستقل", "Manual")
         )
         val joined = ArtifactWriter.joinSplitNumbers(rows.drop(1), 3)
-        assertEquals(5, joined.single().size)
-        assertEquals("Manual entries above 50", joined.single()[1])
+        assertEquals(3, joined[0].size)
+        assertEquals("1. Confirm match, receipt, and invoice match", joined[0][2])
+        assertEquals(3, joined[1].size)
+        assertEquals(
+            "اعتماد القيود اليدوية فوق 50,000 ريال من مدير مالي مستقل",
+            joined[1][1]
+        )
     }
 
     /**

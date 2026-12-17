@@ -278,7 +278,15 @@ object ArtifactWriter {
     ): WorkbookWriter.Sheet? {
         if (parsed.isEmpty()) return null
         val header = parsed.first()
-        val data = joinSplitNumbers(parsed.drop(1), header.size)
+        val data = joinSplitNumbers(
+            parsed.drop(1),
+            header.size,
+            // A workbook built by code has columns the code chose, so its rows are already the
+            // width of its header and nothing is glued together. A workbook a model wrote as a
+            // delimited body can lose a cell to a comma inside prose, and that row is put back
+            // together: the header is the only list of columns there is.
+            mergeOverflow = style === WorkbookStyle.CONTENT
+        )
         val columns = header.mapIndexed { column, label ->
             WorkbookWriter.Column(
                 header = label.trim(),
@@ -455,8 +463,16 @@ object ArtifactWriter {
      * cell of one to three digits followed by a cell of exactly three digits (with or without a
      * decimal part) is the one shape that can only be a split number, so it is joined and the money
      * parser then reads it. It is applied only to rows that are already longer than the header.
+     *
+     * A row that is still too long after that lost a cell to a comma inside prose - "a receipt, and
+     * invoice match" splits with no number in sight - and the overflow is put back into the last
+     * column, because the header is the only list of columns the sheet has.
      */
-    internal fun joinSplitNumbers(rows: List<List<String>>, width: Int): List<List<String>> {
+    internal fun joinSplitNumbers(
+        rows: List<List<String>>,
+        width: Int,
+        mergeOverflow: Boolean = true
+    ): List<List<String>> {
         if (width <= 0) return rows
         return rows.map { row ->
             if (row.size <= width) return@map row
@@ -467,10 +483,9 @@ object ArtifactWriter {
                 val right = cells[index + 1].trim()
                 // A bare number pair is a split number wherever it appears in an over-long row.
                 val barePair = SPLIT_HEAD.matches(left) && SPLIT_TAIL.matches(right)
-                // A description that ends in the first half of the number is joined only when that
-                // join is what brings the row back to the width of its header, so an over-long row
-                // with a genuine extra column is left alone.
-                val tailPair = cells.size == width + 1 &&
+                // A description that ends in the first half of the number is joined too: a number
+                // split inside a sentence is never two columns, however many cells the row lost.
+                val tailPair = cells.size > width &&
                     SPLIT_HEAD_TAIL.containsMatchIn(left) &&
                     SPLIT_TAIL.matches(right)
                 if (barePair || tailPair) {
@@ -478,6 +493,15 @@ object ArtifactWriter {
                     cells.removeAt(index + 1)
                 }
                 index++
+            }
+            // A row that is still longer than its header lost a cell to a comma inside prose -
+            // "a receipt, and invoice match" splits even when no number is involved. The header
+            // is the contract for what the columns are, so the overflow belongs to the last
+            // column as the sentence it was, rather than to columns the header does not name.
+            if (mergeOverflow && cells.size > width) {
+                val kept = cells.take(width - 1).toMutableList()
+                kept += cells.drop(width - 1).joinToString(", ")
+                return@map kept
             }
             cells
         }

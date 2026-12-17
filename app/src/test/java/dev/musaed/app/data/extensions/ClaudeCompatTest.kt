@@ -56,7 +56,7 @@ class ClaudeCompatTest {
     }
 
     @Test
-    fun `a folded description comes out as one sentence, not a '>'`() {
+    fun `a folded description comes out as one sentence, not an angle bracket`() {
         val description = FrontMatter.parse(File(dir("academy-guide"), "SKILL.md").readText())
             .get("description").orEmpty()
         assertNotEquals(">", description)
