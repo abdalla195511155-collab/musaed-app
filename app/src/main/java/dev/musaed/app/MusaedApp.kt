@@ -42,6 +42,9 @@ class MusaedApp : Application() {
         // an app that closes on every launch, with nothing on screen and nothing to send us.
         installCrashHandler()
         Graph.init(this)
+        // The last hand on a written workbook needs to be able to start Python from anywhere a
+        // tool saves one, including the reconciliation workbook, which no script writes.
+        dev.musaed.app.data.python.WorkbookPolish.install(this)
         // Reading the files starts here, before any screen is drawn: whatever was still waiting
         // when the app was last closed is picked up where it stopped, instead of waiting for the
         // user to open the Files screen. It is started on its own thread because building the two

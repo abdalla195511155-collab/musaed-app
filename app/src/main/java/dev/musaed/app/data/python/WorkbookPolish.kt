@@ -25,6 +25,20 @@ object WorkbookPolish {
     private const val TAG = "MusaedWorkbook"
 
     /**
+     * The application context, so the pass can run from a tool that has none.
+     *
+     * The reconciliation workbook is written by [dev.musaed.app.data.ArtifactWriter], which is an
+     * object with no context and no Python: it is the one workbook with formulas and Arabic labels,
+     * so the interpreter has to be startable from there.
+     */
+    @Volatile
+    private var application: Context? = null
+
+    fun install(context: Context) {
+        application = context.applicationContext
+    }
+
+    /**
      * Polishes an xlsx in place. Returns the module's own report, or null when it did not run.
      *
      * [context] is what lets the pass run outside a Python turn: the reconciliation tool writes
@@ -35,8 +49,8 @@ object WorkbookPolish {
         if (!file.isFile || !file.name.lowercase().endsWith(".xlsx")) return null
         return try {
             if (!Python.isStarted()) {
-                if (context == null) return null
-                Python.start(AndroidPlatform(context.applicationContext))
+                val host = context ?: application ?: return null
+                Python.start(AndroidPlatform(host.applicationContext))
             }
             val report = Python.getInstance().getModule(MODULE).callAttr("polish", file.absolutePath).toString()
             Log.i(TAG, "polished ${file.name}: $report")

@@ -50,6 +50,13 @@ class ToolRoundsAndWorkbookTest {
      * than failing the write that produced it.
      */
     @Test
+    fun `a workbook held as bytes and polished without a runtime is left alone`() {
+        val bytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4)
+        assertNull("the write path keeps its own bytes", WorkbookPolish.polish(bytes, "book.xlsx"))
+        assertNull("and a csv is never touched", WorkbookPolish.polish(bytes, "rows.csv"))
+    }
+
+    @Test
     fun `a workbook with no Python runtime is kept as it was`() {
         val file = folder.newFile("book.xlsx")
         file.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
