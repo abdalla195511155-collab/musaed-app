@@ -408,8 +408,20 @@ def _round_and_format(workbook):
     formatted = 0
     for sheet in workbook.worksheets:
         counts = _count_columns(sheet)
+        labels = _row_labels(sheet)
         for row in sheet.iter_rows():
             for cell in row:
+                if cell.column in counts or _counts_row(labels.get(cell.row, "")):
+                    # A count is not money: «أزواج مطابقة 200» is a number of pairs, and 200.00
+                    # reads like an amount. It keeps a plain format.
+                    if (
+                        _numbers_only(cell.value)
+                        and float(cell.value).is_integer()
+                        and cell.number_format.startswith("#,##0.00")
+                    ):
+                        cell.number_format = "#,##0"
+                        formatted += 1
+                    continue
                 value = cell.value
                 if _is_formula(value):
                     # A formula's result is money as much as a written number is: the cell that
@@ -436,7 +448,25 @@ def _round_and_format(workbook):
     return rounded, formatted
 
 
-COUNT_WORDS = ("عدد", "كمية", "الكمية", "رقم", "qty", "quantity", "count", "no.", "id")
+COUNT_WORDS = (
+    "عدد", "كمية", "الكمية", "رقم", "أزواج", "زوج", "مطابقة", "صفوف", "أسطر", "قيود", "حركات",
+    "qty", "quantity", "count", "no.", "id",
+)
+
+
+def _row_labels(sheet):
+    """The first text cell of each row, which is what names the number beside it."""
+    labels = {}
+    for row in sheet.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str) and cell.value.strip():
+                labels[cell.row] = cell.value.strip().lower()
+                break
+    return labels
+
+
+def _counts_row(label):
+    return bool(label) and any(word in label for word in COUNT_WORDS)
 
 
 def _count_columns(sheet):

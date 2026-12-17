@@ -1819,7 +1819,11 @@ class ChatRepository(
         )
     }
 
-    private companion object {
+    /**
+     * Internal, not private: the limits that decide how long a turn may work are asserted by the
+     * tests, and a number nobody can assert on is a number that drifts.
+     */
+    internal companion object {
         /**
          * How many times the model may be asked in one turn.
          *
