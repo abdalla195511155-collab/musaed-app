@@ -129,12 +129,14 @@ internal object DocxWriter {
                 next
             }
             val segment = line.substring(index, end)
+            // A left-to-right mark on each side is what actually holds a date together: a run
+            // marked as not right-to-left is still reordered by the paragraph, while these two
+            // characters are strong left-to-right stops the reordering cannot cross.
+            val text = if (range != null) "\u200E$segment\u200E" else segment
             builder.append("<w:r><w:rPr>")
             builder.append("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/>")
-            if (rtl) {
-                if (range != null) builder.append("<w:rtl w:val=\"0\"/>") else builder.append("<w:rtl/>")
-            }
-            builder.append("</w:rPr><w:t xml:space=\"preserve\">").append(escape(segment)).append("</w:t></w:r>")
+            if (rtl) builder.append("<w:rtl/>")
+            builder.append("</w:rPr><w:t xml:space=\"preserve\">").append(escape(text)).append("</w:t></w:r>")
             index = end
         }
     }
