@@ -124,8 +124,8 @@ class WorkpaperContractTest {
     fun `a skill with no measured shape writes as before`() {
         val store = store()
         val result = ArtifactWriter.write(
-            store, "conv-1", "variance.xlsx", "xlsx", thinBody(),
-            contract = WorkpaperContracts.of("variance-analysis")
+            store, "conv-1", "close.xlsx", "xlsx", thinBody(),
+            contract = WorkpaperContracts.of("close-management")
         )
         assertFalse("no contract, no refusal: ${result.text}", result.isError)
     }
@@ -166,7 +166,9 @@ class WorkpaperContractTest {
         assertNotNull(WorkpaperContracts.of("journal-entry"))
         assertNotNull(WorkpaperContracts.of("journal entry"))
         assertNotNull(WorkpaperContracts.of("قيد اليومية"))
-        assertNull(WorkpaperContracts.of("reconciliation"))
+        assertNotNull("reconciliation has its classification rule", WorkpaperContracts.of("reconciliation"))
+        assertNotNull("and variance-analysis its three drivers", WorkpaperContracts.of("variance-analysis"))
+        assertNull("a skill with nothing measured has no contract", WorkpaperContracts.of("sox-testing"))
         assertNull(WorkpaperContracts.of(null))
     }
 }
