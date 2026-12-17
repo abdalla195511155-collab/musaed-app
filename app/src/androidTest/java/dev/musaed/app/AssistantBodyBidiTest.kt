@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
@@ -75,6 +77,34 @@ class AssistantBodyBidiTest {
                 "the line: colon at ${mark.left}..${mark.right}, the word ends at ${word.right}",
             mark.left >= word.right - 4f && mark.left <= word.right + 12f
         )
+    }
+
+    /**
+     * The same body, drawn by the app, saved as a picture. The layout assertions above are the
+     * proof; this is the thing a person can look at, and it is the real body from a real run
+     * rather than a sentence written to make a point.
+     */
+    @Test
+    fun the_drawn_body_is_saved_as_a_picture() {
+        val drawn = MixedBidi.isolate(body)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(Modifier.width(300.dp)) {
+                    Text(
+                        text = drawn,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("assistant-body-shot")
+                    )
+                }
+            }
+        }
+        val bitmap = compose.onNodeWithTag("assistant-body-shot").captureToImage().asAndroidBitmap()
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val dir = java.io.File(instrumentation.targetContext.filesDir, "screenshots").apply { mkdirs() }
+        java.io.File(dir, "bidi-body-56a43a1.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        assertTrue("the picture was written", java.io.File(dir, "bidi-body-56a43a1.png").length() > 0)
     }
 
     @Test
