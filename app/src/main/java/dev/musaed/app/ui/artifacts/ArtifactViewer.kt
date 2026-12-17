@@ -203,17 +203,27 @@ private fun ViewerScaffold(
                 }
             }
 
-            preview is ArtifactPreview.Text -> Text(
-                text = preview.text,
-                style = ltrStyle(MaterialTheme.typography.bodySmall),
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-            )
+            preview is ArtifactPreview.Text -> {
+                // A report is prose, and Arabic prose in a monospace, left-to-right box is neither
+                // of those things: the letters are drawn by the platform's own shaper but the line
+                // starts on the wrong side, so an Arabic line is read from its end and the first
+                // words are the ones scrolled out of sight. Prose wraps; a code file scrolls.
+                val prose = preview.text.any { it.code in 0x0600..0x06FF }
+                Text(
+                    text = preview.text,
+                    style = if (prose) MaterialTheme.typography.bodyMedium
+                    else ltrStyle(MaterialTheme.typography.bodySmall),
+                    fontFamily = if (prose) FontFamily.Default else FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .then(
+                            if (prose) Modifier else Modifier.horizontalScroll(rememberScrollState())
+                        )
+                        .padding(horizontal = 16.dp)
+                )
+            }
 
             preview is ArtifactPreview.Html -> HtmlPane(preview.html)
 

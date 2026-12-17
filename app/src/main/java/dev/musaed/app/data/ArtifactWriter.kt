@@ -330,7 +330,9 @@ object ArtifactWriter {
         val headings = blocks.count { it is dev.musaed.app.data.doc.DocBlock.Heading }
         val tables = blocks.count { it is dev.musaed.app.data.doc.DocBlock.Table }
         return McpToolResult(
-            "Wrote $fileName, ${artifact.sizeBytes} bytes: $headings headings and $tables tables, " +
+            "Wrote $fileName, ${artifact.sizeBytes} bytes: " +
+                "$headings ${if (headings == 1) "heading" else "headings"} and " +
+                "$tables ${if (tables == 1) "table" else "tables"}, " +
                 "with the Arabic joined and laid out right to left. It is in the Files screen under " +
                 "the assistant's outputs, and can be opened or saved from there.",
             false,
