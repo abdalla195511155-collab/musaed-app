@@ -31,7 +31,14 @@ data class WorkpaperContract(
     /** The workpaper must name the source it was built from. */
     val needsSource: Boolean = true,
     /** The workpaper must carry a check row: a total that proves the parts add up. */
-    val needsCheckRow: Boolean = true
+    val needsCheckRow: Boolean = true,
+    /**
+     * The entry sheet must be formulas pointing at the analysis sheet, not pasted values.
+     *
+     * The reference's own words: change a line in the analysis and the entry updates itself. It is
+     * the most visible difference between a workpaper and a table of numbers.
+     */
+    val needsFormulas: Boolean = false
 ) {
 
     /**
@@ -75,6 +82,11 @@ data class WorkpaperContract(
         if (needsCheckRow) {
             append("Include a check row that proves the parts add up. ")
         }
+        if (needsFormulas) {
+            append("Every line of the entry is a formula pointing at the analysis sheet ")
+            append("(='تحليل الكشف'!B6), the totals are =SUM over those lines, and the check row ")
+            append("must visibly break if a figure is typed wrong. ")
+        }
         append("Write the whole population out, row by row, not a summary of it.")
     }
 
@@ -107,6 +119,20 @@ data class WorkpaperContract(
         }
         if (needsSource && !mentions(sheets, SOURCE_WORDS)) {
             problems += "the source is not named: a workpaper says which file it was built from"
+        }
+        if (needsFormulas) {
+            // Every line of the entry is a formula into the analysis sheet, and the totals are
+            // SUM formulas over those lines: change a figure in the analysis and the entry and its
+            // totals follow. A workpaper whose numbers are typed values is a different artefact -
+            // it looks the same and cannot be checked.
+            val entry = sheets.first()
+            val lines = entry.rows.drop(1)
+            val typed = lines.count { row -> row.cells.none { it.trimStart().startsWith("=") } }
+            if (typed > 0) {
+                problems += "the entry is pasted values: $typed of ${lines.size} lines carry no " +
+                    "formula, and every line must point at the analysis sheet (='تحليل الكشف'!B6) " +
+                    "with the totals as SUM formulas over those lines"
+            }
         }
         if (needsCheckRow && !hasCheckRow(sheets)) {
             problems += "there is no check row: a total row that proves the parts add up to the " +
@@ -160,21 +186,31 @@ data class WorkpaperContract(
 object WorkpaperContracts {
 
     /**
-     * journal-entry, from claude-journal-entry-ea41236d.xlsx: four sheets in this order, ninety-
-     * nine rows in all. The first sheet is the entry itself and is matched by its own name; the
-     * other three are matched by what they are, because the model may title them slightly
-     * differently and a near-miss name is not a missing sheet.
+     * journal-entry, measured from claude-journal-entry-ea41236d.xlsx with openpyxl.
+     *
+     * The reference is four sheets in this order, holding 38 / 28 / 16 / 17 rows - 99 in all - and
+     * the rows of work in each are 23 entry lines, 21 analysed items, 13 accounts and 14 notes.
+     * The floors here are those rows of work, not the reference's total: the difference is the
+     * reference's title blocks, section headers and check rows, which this app's body language
+     * writes as `@` title lines and `!!` totals rather than as table rows, so a faithful body would
+     * be refused by a floor set on the total. Twenty-three lines is still four times what a terse
+     * model produced for the same two files, which is the failure this exists to catch.
+     *
+     * The first sheet is the entry itself and is matched by its own name; the other three are
+     * matched by what they are, because the model may title them slightly differently and a
+     * near-miss name is not a missing sheet.
      */
     val JOURNAL_ENTRY = WorkpaperContract(
         skill = "journal-entry",
-        aliases = listOf("قيد اليومية"),
+        aliases = listOf("journal-entry-prep", "قيد اليومية"),
         sheets = listOf(
-            WorkpaperContract.SheetRule(names = listOf("قيد اليومية", "journal entry"), minRows = 8),
-            WorkpaperContract.SheetRule(names = listOf("تحليل", "analysis"), minRows = 3),
-            WorkpaperContract.SheetRule(names = listOf("الحسابات", "accounts"), minRows = 3),
-            WorkpaperContract.SheetRule(names = listOf("ملاحظ", "notes", "مراجعة", "review"), minRows = 2)
+            WorkpaperContract.SheetRule(names = listOf("قيد اليومية", "journal entry"), minRows = 23),
+            WorkpaperContract.SheetRule(names = listOf("تحليل الكشف", "تحليل", "analysis"), minRows = 21),
+            WorkpaperContract.SheetRule(names = listOf("الحسابات المستخدمة", "الحسابات", "accounts"), minRows = 13),
+            WorkpaperContract.SheetRule(names = listOf("ملاحظات ومراجعة", "ملاحظ", "notes", "review"), minRows = 14)
         ),
-        minRows = 99
+        minRows = 75,
+        needsFormulas = true
     )
 
     private val ALL = listOf(JOURNAL_ENTRY)

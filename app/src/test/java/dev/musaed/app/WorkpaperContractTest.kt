@@ -44,9 +44,13 @@ class WorkpaperContractTest {
         appendLine("@ المصدر: كشف الإيجار سبتمبر 2026")
         appendLine("التاريخ,الحساب,مدين,دائن")
         repeat(60) { i ->
-            appendLine("2026-09-${(i % 28 + 1).toString().padStart(2, '0')},إيجار مكتب,1000.00,0.00")
+            val line = i + 2
+            appendLine(
+                "2026-09-${(i % 28 + 1).toString().padStart(2, '0')}," +
+                    "=\'تحليل القيد\'!C$line,=\'تحليل القيد\'!D$line,=\'تحليل القيد\'!E$line"
+            )
         }
-        appendLine("!!الإجمالي,,60000.00,60000.00")
+        appendLine("!!الإجمالي,,=SUM(C2:C61),=SUM(D2:D61)")
         appendLine("## تحليل القيد")
         appendLine("البند,المبلغ,الملاحظة")
         repeat(20) { appendLine("بند $it,1000.00,مطابق") }
@@ -55,7 +59,7 @@ class WorkpaperContractTest {
         repeat(12) { appendLine("6${(100 + it)},إيجار,مصروف") }
         appendLine("## ملاحظات ومراجعة")
         appendLine("الملاحظة,من قام بها")
-        repeat(8) { appendLine("ملاحظة $it,المحاسب") }
+        repeat(14) { appendLine("ملاحظة $it,المحاسب") }
         appendLine("فحص: الفرق 0.00")
     }
 
@@ -71,7 +75,7 @@ class WorkpaperContractTest {
         val said = result.text
         assertTrue("says no file was written: $said", said.contains("No file was written"))
         assertTrue("names the missing sheet: $said", said.contains("تحليل"))
-        assertTrue("names the row floor: $said", said.contains("99"))
+        assertTrue("names the row floor: $said", said.contains("75"))
         assertTrue("asks for the whole workpaper: $said", said.contains("again in this turn"))
     }
 
@@ -101,7 +105,7 @@ class WorkpaperContractTest {
         val brief = WorkpaperContracts.of("journal-entry")!!.brief()
         assertTrue(brief, brief.contains("4 sheets"))
         assertTrue(brief, brief.contains("قيد اليومية"))
-        assertTrue(brief, brief.contains("99 rows"))
+        assertTrue(brief, brief.contains("75 rows"))
         assertTrue(brief, brief.contains("check row"))
     }
 
