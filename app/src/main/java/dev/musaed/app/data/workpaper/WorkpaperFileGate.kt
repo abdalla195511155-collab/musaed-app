@@ -57,11 +57,12 @@ object WorkpaperFileGate {
      * period, a source - stays in the cells and is still read by the checks that look for words.
      */
     private fun sheetOf(table: dev.musaed.app.data.extract.ExtractionTable): WorkbookWriter.Sheet {
-        val header = (1..table.columnCount).map { column ->
-            table.cell(1, column)?.text.orEmpty()
+        // Cells are addressed from zero: row 0 is the header, the rows after it are the data.
+        val header = (0 until table.columnCount).map { column ->
+            table.cell(0, column)?.text.orEmpty()
         }
-        val rows = (2..table.rowCount).mapNotNull { row ->
-            val cells = (1..table.columnCount).map { column ->
+        val rows = (1 until table.rowCount).mapNotNull { row ->
+            val cells = (0 until table.columnCount).map { column ->
                 table.cell(row, column)?.text.orEmpty()
             }
             if (cells.all { it.isBlank() }) null else WorkbookWriter.Row(cells)

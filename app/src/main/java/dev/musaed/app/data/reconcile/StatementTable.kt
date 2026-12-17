@@ -81,6 +81,15 @@ object StatementTableBuilder {
     )
 
     fun build(result: ExtractionResult): StatementTable {
+        // The reader may have rebuilt the page as a table of columns - it does so when the page's
+        // runs line up vertically, which is what a JasperReports statement looks like. When it has,
+        // the columns are already known and there is nothing to guess: read the rows out of it.
+        // The line reader below is the fallback, and it is what a page of runs that do not line up
+        // has always needed. Both paths end in the same row type and the same balance check.
+        result.tables.firstOrNull()?.let { table ->
+            val fromTable = fromTable(table)
+            if (fromTable != null && fromTable.rows.isNotEmpty()) return fromTable
+        }
         val pages = pagesOf(result)
         val candidates = ArrayList<Candidate>()
         val problems = ArrayList<StatementProblem>()
@@ -173,6 +182,130 @@ object StatementTableBuilder {
             openingBalance = if (rows.isEmpty()) null
             else Money.round2(rows.last().balance - rows.last().amount),
             closingBalance = if (rows.isEmpty()) null else rows.first().balance
+        )
+    }
+
+    /**
+     * The rows of a page the reader rebuilt as a table.
+     *
+     * The columns are found by what they hold, not by their headings: this bank prints its headings
+     * in Arabic presentation forms, and a heading that does not compare equal to a normalised word
+     * would fail a check that a date, a time and two money columns pass without asking. The balance
+     * column is then the one whose consecutive differences are the movement column, which is the
+     * only definition of "balance" that cannot be fooled by a column order.
+     *
+     * Null when the table does not carry what a statement needs, so the caller falls back to the
+     * line reader instead of returning an empty statement.
+     */
+    private fun fromTable(table: dev.musaed.app.data.extract.ExtractionTable): StatementTable? {
+        if (table.rowCount < 3 || table.columnCount < 4) return null
+        fun text(row: Int, column: Int) = table.cell(row, column)?.text?.trim().orEmpty()
+        fun column(index: Int) = (0 until table.rowCount).map { row -> text(row, index) }
+
+        val gregorian = (0 until table.columnCount).maxByOrNull { column ->
+            column(it).count { value -> dateLine.matches(value) }
+        } ?: return null
+        if (column(gregorian).count { dateLine.matches(it) } == 0) return null
+        val hijri = (0 until table.columnCount).maxByOrNull { column ->
+            column(it).count { value -> hijriLine.matches(value) }
+        }
+        val time = (0 until table.columnCount).maxByOrNull { column ->
+            column(it).count { value -> timeLine.matches(value) }
+        }
+        val money = (0 until table.columnCount).filter { column ->
+            val values = column(it)
+            val numeric = values.count { value -> Money.parseCell(value) != null }
+            numeric >= maxOf(2, values.count { it.isNotEmpty() } / 2) &&
+                it != gregorian && it != hijri && it != time
+        }
+        if (money.size < 2) return null
+
+        // The pair that makes a chain: balance[i] - movement[i] = balance[i+1], in either direction.
+        var best: Pair<Int, Int>? = null
+        var bestHits = 0
+        for (balanceColumn in money) {
+            for (movementColumn in money) {
+                if (balanceColumn == movementColumn) continue
+                var hits = 0
+                for (row in 1 until table.rowCount) {
+                    val previous = Money.parseCell(text(row - 1, balanceColumn)) ?: continue
+                    val current = Money.parseCell(text(row, balanceColumn)) ?: continue
+                    val movement = Money.parseCell(text(row, movementColumn)) ?: continue
+                    if (Money.cents(Money.round2(previous + movement)) == Money.cents(current) ||
+                        Money.cents(Money.round2(previous - movement)) == Money.cents(current)
+                    ) {
+                        hits++
+                    }
+                }
+                if (hits > bestHits) {
+                    bestHits = hits
+                    best = balanceColumn to movementColumn
+                }
+            }
+        }
+        val (balanceColumn, movementColumn) = best ?: return null
+        if (bestHits < 2) return null
+
+        val rows = ArrayList<StatementRow>()
+        val problems = ArrayList<StatementProblem>()
+        for (row in 0 until table.rowCount) {
+            val printed = text(row, gregorian)
+            if (!dateLine.matches(printed)) continue
+            val balance = Money.parseCell(text(row, balanceColumn))
+            val movement = Money.parseCell(text(row, movementColumn))
+            if (balance == null || movement == null) {
+                problems += StatementProblem(
+                    1,
+                    "the row closes on a date but its amounts could not be read",
+                    (0 until table.columnCount).map { text(row, it) }
+                )
+                continue
+            }
+            rows += StatementRow(
+                index = rows.size + 1,
+                page = 1,
+                date = Dates.iso(printed) ?: printed,
+                time = time?.let { text(row, it) }.orEmpty(),
+                channel = (0 until table.columnCount)
+                    .filter { it != gregorian && it != hijri && it != time && it != balanceColumn && it != movementColumn }
+                    .map { text(row, it) }
+                    .firstOrNull { it.isNotEmpty() && Money.parseCell(it) == null }
+                    .orEmpty(),
+                description = (0 until table.columnCount)
+                    .filter { it != gregorian && it != hijri && it != time && it != balanceColumn && it != movementColumn }
+                    .map { text(row, it) }
+                    .filter { it.isNotEmpty() && Money.parseCell(it) == null }
+                    .getOrNull(1)
+                    .orEmpty(),
+                reference = (0 until table.columnCount)
+                    .filter { it != gregorian && it != hijri && it != time && it != balanceColumn && it != movementColumn }
+                    .map { text(row, it) }
+                    .filter { it.isNotEmpty() && Money.parseCell(it) == null }
+                    .drop(2)
+                    .joinToString(" ")
+                    .trim(),
+                amount = movement,
+                balance = balance
+            )
+        }
+        if (rows.isEmpty()) return null
+        var chainBreaks = 0
+        for (position in 0 until rows.size - 1) {
+            val expected = Money.round2(rows[position].balance - rows[position].amount)
+            if (Money.cents(expected) != Money.cents(rows[position + 1].balance)) chainBreaks++
+        }
+        val dates = rows.map { it.date }
+        return StatementTable(
+            rows = rows,
+            problems = problems,
+            pageCount = 1,
+            headerLinesDropped = 0,
+            account = null,
+            periodFrom = dates.minOrNull(),
+            periodTo = dates.maxOrNull(),
+            chainBreaks = chainBreaks,
+            openingBalance = Money.round2(rows.last().balance - rows.last().amount),
+            closingBalance = rows.first().balance
         )
     }
 
