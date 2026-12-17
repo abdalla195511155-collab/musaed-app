@@ -84,5 +84,6 @@ reading the tree, not by a test.
 - The audit cap has no test. It is a ceiling and therefore a wish until one exists.
 - Nothing measures memory in the app; the statements above are about what is held and for how long,
   read from the code, not from a profiler.
-- The emulator suite, which is where a real device would show a leak, has not run green on `main`
-  this session.
+- The emulator suite, which is where a real device would show a leak, is green on the release commit
+  `3143b8f` (run `49822709561`, 91 tests) and on `5e9a7e3` (run `49835691289`). Green means the paths
+  its tests name did not leak; it is not a memory measurement, and no test in it watches memory.

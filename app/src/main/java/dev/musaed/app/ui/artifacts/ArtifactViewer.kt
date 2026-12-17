@@ -89,6 +89,7 @@ internal fun ArtifactViewer(
 @Composable
 internal fun FileViewer(
     file: FileRecord,
+    stored: dev.musaed.app.data.search.StoredContent? = null,
     onBack: () -> Unit
 ) {
     ViewerScaffold(
@@ -96,6 +97,7 @@ internal fun FileViewer(
         name = file.displayName,
         mime = file.mime,
         sourceFile = remember(file.id) { File(file.storagePath) },
+        stored = stored,
         onBack = onBack,
         onDelete = null
     )
@@ -107,6 +109,7 @@ private fun ViewerScaffold(
     name: String,
     mime: String,
     sourceFile: File,
+    stored: dev.musaed.app.data.search.StoredContent? = null,
     onBack: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
@@ -114,11 +117,13 @@ private fun ViewerScaffold(
     val context = LocalContext.current
     var note by remember { mutableStateOf<String?>(null) }
     val isImage = mime.startsWith("image/")
-    val preview = remember(key) {
+    val preview = remember(key, stored) {
         if (isImage) {
             null
         } else {
-            runCatching {
+            // What was read out of the file when it arrived, when there is such a copy: the
+            // whole point of keeping it is that opening a file does not read it again.
+            stored?.toPreview() ?: runCatching {
                 ArtifactPreviews.of(name, mime, sourceFile.readBytes())
             }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
         }

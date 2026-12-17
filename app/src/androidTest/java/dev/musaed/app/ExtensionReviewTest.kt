@@ -77,6 +77,65 @@ class ExtensionReviewTest {
     }
 
     @Test
+    fun theReviewNamesTheCommandsAndAgentsItWillInstall() {
+        // Built directly rather than copied from the plain plan: if a field does not survive the
+        // copy, the test would be measuring the copy and not the screen.
+        val shown = InstallPlan(
+            source = ExtensionSource("acme", "skills"),
+            commit = "8c1f0d2b4a6e9f3c5d7b1a2e4f6c8d0b2a4c6e8f",
+            kind = ComponentKind.SKILL,
+            runtime = ComponentRuntime.PROMPT,
+            name = "المطابقة البنكية",
+            description = "يطابق كشف البنك مع دفتر الأستاذ",
+            version = "1.2.0",
+            componentId = "acme/skills",
+            files = listOf(
+                PlannedFile("SKILL.md", 2048, "a".repeat(64), "body", "entry")
+            ),
+            commands = listOf(
+                dev.musaed.app.data.extensions.PluginCommand(
+                    name = "brainstorm",
+                    description = "Brainstorm a product idea",
+                    argumentHint = "<topic>",
+                    entryPath = "commands/brainstorm.md"
+                )
+            ),
+            agents = listOf(
+                dev.musaed.app.data.extensions.PluginAgent(
+                    name = "quality-assurance",
+                    description = "Checks content against the brand standards",
+                    entryPath = "agents/qa.md",
+                    tools = listOf("Read", "Grep")
+                )
+            )
+        )
+
+        assertEquals("the plan has to carry the command before the screen can show it", 1, shown.commands.size)
+        assertEquals("and the agent", 1, shown.agents.size)
+
+        compose.setContent {
+            MusaedTheme(darkTheme = false) {
+                ReviewContent(
+                    plan = shown,
+                    diff = null,
+                    declined = emptySet(),
+                    onTogglePermission = {},
+                    onInstall = {},
+                    onCancel = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText("الأوامر اللي هتتثبت").assertExists()
+        // The command is drawn with its name isolated so the slash stays in front of it, so the
+        // line is matched by what it says rather than by its exact characters.
+        compose.onNodeWithText("/brainstorm <topic>", substring = true).assertExists()
+        compose.onNodeWithText("الوكلاء اللي هيتثبتوا").assertExists()
+        // The tools an agent asks for are named, because the app cannot give it any of them.
+        compose.onNodeWithText("quality-assurance (بيسأل على: Read، Grep)").assertExists()
+    }
+
+    @Test
     fun aRefusedRepositoryHasNoInstallButton() {
         val refused = plan(
             refusal = Refusal(

@@ -104,6 +104,43 @@ data class PluginSkill(
     val fork: Boolean = false
 )
 
+/**
+ * One command inside a plugin: a `/name` the user types, and the file behind it.
+ *
+ * A command is not a skill. Its body is the instruction the turn runs, and the words typed after
+ * the name are the arguments the body asks for (`$ARGUMENTS`, or `$1` to `$9` one at a time).
+ */
+@Serializable
+data class PluginCommand(
+    val name: String,
+    val description: String = "",
+    /** `argument-hint`: what the person is expected to type after the name. */
+    val argumentHint: String = "",
+    val entryPath: String,
+    /** `allowed-tools`: named here so the review can say what the app cannot give it. */
+    val allowedTools: List<String> = emptyList(),
+    /** `model`: the command asks for its own model rather than the conversation's. */
+    val model: String = ""
+)
+
+/**
+ * One agent inside a plugin: its own instructions, run away from the conversation.
+ *
+ * Claude runs an agent as a subagent with its own prompt and its own tools. Musaed has one
+ * conversation, so an agent is offered to the model as a tool call and answers back in one result,
+ * the same way a forked skill is.
+ */
+@Serializable
+data class PluginAgent(
+    val name: String,
+    val description: String = "",
+    val entryPath: String,
+    /** `tools`: what it says it needs. Named on the review when this app cannot give it. */
+    val tools: List<String> = emptyList(),
+    /** `model`: the agent's own model, when it names one. */
+    val model: String = ""
+)
+
 /** An MCP server a plugin pre-configures. An empty url means declared but not configured. */
 @Serializable
 data class DeclaredConnector(
@@ -175,6 +212,10 @@ data class PluginChoice(
 data class PluginScan(
     val plugin: ClaudePlugin,
     val skills: List<PluginSkill>,
+    /** The plugin's `commands/`: `/name` in the composer, a file behind each one. */
+    val commands: List<PluginCommand> = emptyList(),
+    /** The plugin's `agents/`: offered to the model through one tool. */
+    val agents: List<PluginAgent> = emptyList(),
     val connectors: List<DeclaredConnector>,
     val files: List<TreeFile>,
     val documentation: List<String> = emptyList(),
@@ -384,6 +425,18 @@ object ClaudePluginReader {
             )
         }
 
+        // Commands and agents are files of their own, in `commands/` and `agents/` beside the
+        // skills, or wherever the manifest says those two kinds live. Their names come from the
+        // file here and from the front matter once the file is fetched, the same as a skill's.
+        val commandFiles = componentFiles(considered, NotImported.COMMANDS, root, plugin)
+        val agentFiles = componentFiles(considered, NotImported.AGENTS, root, plugin)
+        val commands = commandFiles.map { path ->
+            PluginCommand(name = path.substringAfterLast('/').removeSuffix(".md"), entryPath = path)
+        }
+        val agents = agentFiles.map { path ->
+            PluginAgent(name = path.substringAfterLast('/').removeSuffix(".md"), entryPath = path)
+        }
+
         val documentation = scoped
             .filter { it.path.substringAfterLast('/') in setOf("README.md", CONNECTORS_DOC, "LICENSE") }
             .map { it.path }
@@ -414,6 +467,12 @@ object ClaudePluginReader {
                 addAll(skill.resources)
             }
             addAll(shared)
+            // Skills first on purpose. The install is capped by file count, and a plugin with forty
+            // commands must not be able to push its own skills out of the install: the thing that
+            // makes the plugin useful is the skill, and a command whose skill is missing is a
+            // button that does nothing.
+            addAll(commands.map { it.entryPath })
+            addAll(agents.map { it.entryPath })
             addAll(documentation)
             if (mcpPath != null) add(mcpPath)
             if (manifestPath != null) add(manifestPath)
@@ -425,6 +484,8 @@ object ClaudePluginReader {
         return PluginScan(
             plugin = plugin,
             skills = skills,
+            commands = commands,
+            agents = agents,
             connectors = connectors,
             files = budgeted.mapNotNull { byPath[it] },
             documentation = documentation,
@@ -432,6 +493,29 @@ object ClaudePluginReader {
             skippedForSize = (ordered.size - budgeted.size).coerceAtLeast(0),
             totalBytes = totalBytes
         )
+    }
+
+    /**
+     * The `.md` files of one component kind: under `<root>/<kind>/`, or under a folder the manifest
+     * declares for that kind. Only that kind's own folder is widened, so a `commands` path cannot
+     * quietly pull a plugin's skills in as commands.
+     */
+    private fun componentFiles(
+        considered: List<TreeFile>,
+        kind: String,
+        root: String,
+        plugin: ClaudePlugin
+    ): List<String> {
+        val prefix = if (root.isBlank()) "" else "$root/"
+        val declared = declaredPaths(root, plugin.declared[kind].orEmpty(), considered.map { it.path })
+        return considered
+            .filter { file ->
+                file.path.endsWith(".md", ignoreCase = true) &&
+                    (file.path.startsWith("$prefix$kind/") ||
+                        declared.any { base -> file.path.startsWith("$base/") })
+            }
+            .map { it.path }
+            .sorted()
     }
 
     /** True when the tree holds a Claude plugin manifest at [root]. */
@@ -507,6 +591,48 @@ object ClaudePluginReader {
                 .filter { it.isNotEmpty() }
         )
     }
+
+    /** A command's own front matter, now that its file is fetched. */
+    fun refineCommands(
+        commands: List<PluginCommand>,
+        contents: Map<String, String>
+    ): List<PluginCommand> = commands.map { command ->
+        val raw = contents[command.entryPath]
+        val meta = raw?.let { frontMatter(it) }.orEmpty()
+        command.copy(
+            name = meta["name"]?.takeIf { it.isNotBlank() } ?: command.name,
+            description = meta["description"]?.takeIf { it.isNotBlank() }
+                ?: raw?.let { FrontMatter.firstLine(it) }.orEmpty(),
+            argumentHint = (meta["argument-hint"] ?: meta["argument_hint"]).orEmpty(),
+            model = (meta["model"] ?: "").trim(),
+            allowedTools = listOfTools(meta["allowed-tools"] ?: meta["allowed_tools"])
+        )
+    }
+
+    /**
+     * An agent's own front matter. A description written as a folded block keeps its line breaks
+     * here; the catalog is where it is cut to one line, so nothing is lost from the file.
+     */
+    fun refineAgents(
+        agents: List<PluginAgent>,
+        contents: Map<String, String>
+    ): List<PluginAgent> = agents.map { agent ->
+        val raw = contents[agent.entryPath]
+        val meta = raw?.let { frontMatter(it) }.orEmpty()
+        agent.copy(
+            name = meta["name"]?.takeIf { it.isNotBlank() } ?: agent.name,
+            description = (meta["description"] ?: "").trim(),
+            model = (meta["model"] ?: "").trim(),
+            tools = listOfTools(meta["tools"])
+        )
+    }
+
+    /** A list written in front matter: `[Read, Grep]`, `Read, Grep`, or one name per line. */
+    fun listOfTools(raw: String?): List<String> = raw.orEmpty()
+        .trim().trim('[', ']')
+        .split(',', '\n')
+        .map { it.trim().trim('[', ']', '"', '\'') }
+        .filter { it.isNotEmpty() }
 
     /** YAML front matter of a SKILL.md: quoted values, block scalars, lists, nested keys. */
     fun frontMatter(raw: String): Map<String, String> = FrontMatter.parse(raw)

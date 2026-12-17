@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileRecordStore
+import dev.musaed.app.data.python.PythonLibraries
 import dev.musaed.app.data.python.PythonRuntime
 import dev.musaed.app.data.python.PythonTool
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +45,24 @@ class PythonRuntimeTest {
         "statement-september-2026.pdf",
         "statement-august-september-2026.pdf"
     )
+
+    /**
+     * The model is told what this APK actually carries, and the list is the build's, not a copy.
+     *
+     * The manifest asset is written by the build from the same list the pip installs use; this
+     * reads it back out of the packaged APK and checks the tool's own description carries every
+     * name in it, so a build that drops a wheel cannot leave the model believing it is there.
+     */
+    @Test
+    fun the_tool_names_every_library_the_apk_ships() {
+        val shipped = PythonLibraries.shipped(app)
+        assertTrue("the build wrote no python-libraries.txt into the APK", shipped.isNotEmpty())
+        assertTrue("the manifest has fewer packages than the build installs", shipped.size >= 10)
+        val description = PythonTool.declaration(app).description
+        val unnamed = shipped.map { it.first }.filterNot { description.contains(it) }
+        assertTrue("these ship but the model is not told: $unnamed", unnamed.isEmpty())
+        assertTrue("the model must be told an import it does not have will fail", description.contains("no pip"))
+    }
 
     @Before
     fun setUp() {
@@ -191,5 +210,57 @@ class PythonRuntimeTest {
             """.trimIndent()
         )
         assertTrue("the socket must be closed: ${result.text}", result.text.contains("blocked: network is off"))
+    }
+
+    /**
+     * A path that is not there comes back as one line naming what to change.
+     *
+     * On a measured turn the same script was written twelve, seven and four times because each
+     * failure arrived as a traceback the model re-read instead of a sentence saying which file was
+     * missing and which ones exist. This is that sentence, and the traceback is cut to its tail.
+     */
+    @Test
+    fun a_missing_file_is_one_line_naming_what_is_actually_there() {
+        val result = run(
+            """
+            open("كشف-الحساب.pdf")
+            """.trimIndent()
+        )
+
+        assertTrue("a missing file is an error: ${result.text}", result.isError)
+        assertTrue(
+            "the cause names the exception and the path: ${result.text}",
+            result.text.contains("FileNotFoundError:") && result.text.contains("كشف-الحساب.pdf")
+        )
+        assertTrue(
+            "the cause says a file that is really mounted: ${result.text}",
+            result.text.contains("gl-september-2026.xlsx")
+        )
+        assertTrue(
+            "the cause says where the working directory is: ${result.text}",
+            result.text.contains("run folder")
+        )
+        assertFalse(
+            "the whole traceback is not what the model needs: ${result.text}",
+            result.text.contains("Traceback (most recent call last)")
+        )
+    }
+
+    /** A column that is not in the file is named too, with what to do instead of guessing. */
+    @Test
+    fun a_column_that_is_not_there_says_to_print_the_header_first() {
+        val result = run(
+            """
+            import pandas, musaed
+            frame = pandas.read_excel(musaed.path("gl-september-2026.xlsx"), header=None)
+            print(frame["البيان"].head())
+            """.trimIndent()
+        )
+
+        assertTrue("a missing column is an error: ${result.text}", result.isError)
+        assertTrue(
+            "the cause names the column and what to do: ${result.text}",
+            result.text.contains("KeyError") && result.text.contains("header row")
+        )
     }
 }

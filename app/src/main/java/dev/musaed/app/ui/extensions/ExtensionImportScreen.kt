@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.ui.CommandBidi
 import dev.musaed.app.data.extensions.Capabilities
 import dev.musaed.app.data.extensions.ExtensionException
 import dev.musaed.app.data.extensions.ExtensionInstaller
@@ -61,6 +62,8 @@ import dev.musaed.app.data.extensions.InstallPlan
 import dev.musaed.app.data.extensions.InstallRecord
 import dev.musaed.app.data.extensions.PlannedFile
 import dev.musaed.app.data.extensions.TrustPolicy
+import dev.musaed.app.data.extensions.agentLines
+import dev.musaed.app.data.extensions.commandLines
 import dev.musaed.app.data.extensions.notImportedLines
 import dev.musaed.app.data.extensions.dependencyLines
 import dev.musaed.app.data.extensions.headerLines
@@ -460,7 +463,12 @@ fun ReviewContent(
             }
         }
 
-        if (plan.skills.isNotEmpty() || plan.connectors.isNotEmpty()) {
+        // The scan card carries what the install brings and what it will not run. A plugin that
+        // ships only commands, or only agents, has nothing in the skills count and everything in
+        // this card, so it is drawn for those too rather than leaving the review silent about them.
+        if (plan.skills.isNotEmpty() || plan.connectors.isNotEmpty() ||
+            plan.commands.isNotEmpty() || plan.agents.isNotEmpty()
+        ) {
             item { SectionTitle("الفحص قبل التثبيت") }
             item {
                 Column {
@@ -511,6 +519,30 @@ fun ReviewContent(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    // What it brings and this app runs, said in the same breath as what it does
+                    // not: a command and an agent are typed and called like anything else here.
+                    if (plan.commands.isNotEmpty()) {
+                        Text("الأوامر اللي هتتثبت", style = MaterialTheme.typography.labelLarge)
+                        for (line in plan.commandLines()) {
+                            Text(
+                                // Isolated so a command name reads `/name` inside the Arabic
+                                // list rather than `name/`.
+                                CommandBidi.isolate(line),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (plan.agents.isNotEmpty()) {
+                        Text("الوكلاء اللي هيتثبتوا", style = MaterialTheme.typography.labelLarge)
+                        for (line in plan.agentLines()) {
+                            Text(
+                                line,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

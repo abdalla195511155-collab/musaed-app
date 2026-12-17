@@ -16,11 +16,18 @@ import dev.musaed.app.data.ProjectStore
 import dev.musaed.app.data.OpenAiClient
 import dev.musaed.app.data.SettingsStore
 import dev.musaed.app.data.SkillsRepository
+import dev.musaed.app.data.extensions.ExtensionAgents
+import dev.musaed.app.data.extensions.ExtensionCommands
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionInstaller
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.ExtensionStore
 import dev.musaed.app.data.extensions.HttpToolRunner
+import dev.musaed.app.data.ocr.ScanReader
+import dev.musaed.app.data.ocr.ScannedText
+import dev.musaed.app.data.search.ExtractionQueue
+import dev.musaed.app.data.search.FileIndex
+import dev.musaed.app.data.search.FileWorkspace
 
 /**
  * Tiny service locator. The app is small enough that a DI framework would add more
@@ -48,6 +55,20 @@ object Graph {
             connected = { mcp.servers().map { server -> server.name }.toSet() }
         )
     }
+    /** The commands an installed plugin brought, read from the installed copy like a skill's. */
+    val extensionCommands: ExtensionCommands by lazy {
+        ExtensionCommands(
+            records = { extensions.records.value },
+            readFile = { record, path -> extensions.readInstalledFile(record, path) }
+        )
+    }
+    /** The agents an installed plugin brought, read from the installed copy. */
+    val extensionAgents: ExtensionAgents by lazy {
+        ExtensionAgents(
+            records = { extensions.records.value },
+            readFile = { record, path -> extensions.readInstalledFile(record, path) }
+        )
+    }
     val skills: SkillsRepository by lazy { SkillsRepository(app(), extensionSkills) }
     val openAi: OpenAiClient by lazy { OpenAiClient() }
     val github: GitHubClient by lazy { GitHubClient(tokenProvider = { settings.settings.value.githubToken }) }
@@ -73,7 +94,30 @@ object Graph {
     val audit: AuditStore by lazy { AuditStore(app()) }
     val fileRecords: FileRecordStore by lazy { FileRecordStore(app()) }
     val fileContent: ContentStore by lazy { ContentStore(app()) }
-    val ingest: FileIngestor by lazy { FileIngestor(fileRecords, fileContent) }
+    /** The text read out of every file once, and the full-text search over it. */
+    val fileIndex: FileIndex by lazy { FileIndex(app()) }
+    val extractionQueue: ExtractionQueue by lazy { ExtractionQueue(app()) }
+    /**
+     * Reads the files in the background and answers the Files screen's search. One instance, so
+     * the queue, the index and the screen's view of both cannot disagree.
+     */
+    val fileWorkspace: FileWorkspace by lazy {
+        FileWorkspace(
+            records = fileRecords,
+            artifacts = artifacts,
+            index = fileIndex,
+            queue = extractionQueue,
+            // The recognizer is on the device and offline: a scanned statement is read on this
+            // background pass, and what it read lands in the same index as a normal document.
+            scanner = object : ScanReader {
+                override suspend fun read(file: java.io.File, mime: String) =
+                    ScannedText.read(app(), file, mime)
+            }
+        )
+    }
+    val ingest: FileIngestor by lazy {
+        FileIngestor(fileRecords, fileContent) { record -> fileWorkspace.onStored(record) }
+    }
     val extensionInstaller: ExtensionInstaller by lazy {
         ExtensionInstaller(
             github = github,
@@ -86,6 +130,8 @@ object Graph {
             app(), openAi, settings, skills, addOns, mcp, projects, audit,
             gateway = extensionGateway,
             pluginSkills = extensionSkills,
+            pluginCommands = extensionCommands,
+            pluginAgents = extensionAgents,
             artifacts = artifacts,
             fileRecords = fileRecords,
             memory = memory

@@ -8,6 +8,8 @@ import dev.musaed.app.data.composer.SkillArguments
 import dev.musaed.app.data.composer.SkillResolution
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
+import dev.musaed.app.data.extensions.ExtensionAgents
+import dev.musaed.app.data.extensions.ExtensionCommands
 import dev.musaed.app.data.extensions.ForkedSkill
 import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.SkillPolicy
@@ -67,6 +69,10 @@ class ChatRepository(
     private val gateway: ExtensionGateway = ExtensionGateway(),
     /** Skills an imported Claude plugin brought; read from the installed copy on disk. */
     private val pluginSkills: ExtensionSkills = ExtensionSkills(),
+    /** Commands an imported Claude plugin brought: `/name` in the composer. */
+    private val pluginCommands: ExtensionCommands = ExtensionCommands(),
+    /** Agents an imported Claude plugin brought: offered to the model through one tool. */
+    private val pluginAgents: ExtensionAgents = ExtensionAgents(),
     /** Where a file the model writes lands, so it shows up in the Files screen. */
     private val artifacts: ArtifactStore = ArtifactStore(context),
     /** The files the user brought in, which is where reconcile_files reads its two sides from. */
@@ -309,6 +315,13 @@ class ChatRepository(
             // The component-qualified form, so a name two plugins share is still reachable.
             add(SkillSelection.qualified(skill.second, skill.first))
         }
+        // A plugin's commands are typed the same way, so the composer has to recognise them as
+        // installed things rather than as a slash the user mistyped.
+        for (command in pluginCommands.names()) {
+            add(SkillSelection.token(command.first))
+            add(command.first.trim().lowercase())
+            add(SkillSelection.qualified(command.second, command.first))
+        }
     }
 
     /**
@@ -359,6 +372,8 @@ class ChatRepository(
      */
     fun skillTokenProblem(text: String): String? {
         val token = SkillMention.find(text, skillTokens()).second ?: return null
+        // A command is a real thing the user can type: it is not a skill that failed to resolve.
+        if (pluginCommands.has(token)) return null
         // The token that names the skill he picked keeps that exact identity: a same-named skill
         // in another add-on never quietly takes its place.
         val picked = _selected.value
@@ -489,7 +504,18 @@ class ChatRepository(
 
         // A token that names a skill becomes the skill in play for this conversation; the token
         // itself never reaches the model as text.
-        val (prompt, skillToken) = SkillMention.find(raw, skillTokens())
+        val (typed, found) = SkillMention.find(raw, skillTokens())
+        // A command is not a skill: its own file is this turn's instruction, and what the user
+        // typed after the name goes where the file asks for it. A command whose file is missing is
+        // said out loud, because a turn that ran nothing while looking like it ran is worse than
+        // no turn at all.
+        val commandBody = if (pluginCommands.has(found)) pluginCommands.expand(found, typed) else null
+        if (pluginCommands.has(found) && commandBody == null) {
+            _status.value = ChatStatus.Failed("الأمر «/${found}» موجود، بس ملفه مش على الجهاز. استورد الإضافة تاني.")
+            return
+        }
+        val prompt = commandBody ?: typed
+        val skillToken = if (commandBody != null) null else found
         skillToken?.let { token ->
             val picked = _selected.value
             // A token that names the skill already in play leaves it exactly as picked.
@@ -511,7 +537,10 @@ class ChatRepository(
 
         val userMessage = ChatMessage(
             role = ChatMessage.Role.USER,
-            content = prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
+            // A command's body is the instruction the turn runs, not something the person typed:
+            // the bubble keeps their own words and the model gets the expanded command.
+            content = if (commandBody != null) raw
+            else prompt.ifBlank { attachedOnlyMessage(_selected.value, attachments) },
             attachments = attachments,
             at = System.currentTimeMillis()
         )
@@ -595,13 +624,18 @@ class ChatRepository(
                         add(ArtifactWriter.declaration)
                         add(ReconcileTool.declaration)
                         add(PlanSteps.declaration)
-                        add(PythonTool.declaration)
+                        add(PythonTool.declaration(appContext))
                         // An add-on skill's body is in the app's storage, so it is read on request
                         // instead of being pasted in every turn. Offered only when there is one.
                         if (AddOnSkills.names(addOns).isNotEmpty()) add(AddOnSkills.declaration)
                         // Offered only when a skill actually asked to run in its own context, so a
                         // tool the app cannot serve is never dangled in front of the model.
                         if (pluginSkills.forked().isNotEmpty()) add(ForkedSkill.declaration)
+                        // An imported plugin's agents, offered as one tool with the agents named in
+                        // it, and only when there is at least one to run.
+                        if (pluginAgents.names().isNotEmpty()) {
+                            add(ExtensionAgents.declaration(pluginAgents.catalog()))
+                        }
                         // The tools that work on a file without carrying it: a profile, a page of
                         // rows, a count, a grouping, a join, a write. The model is told what is in
                         // the file, never handed the file.
@@ -629,6 +663,10 @@ class ChatRepository(
         val modelOverride = policy?.model?.takeIf { it.isNotBlank() }
 
         var lastError: String? = null
+        // The same failing call coming back is noticed here, per turn: a model that repeats it is
+        // told what to change on the second failure and stopped on the third, instead of spending
+        // the rest of the round budget on it.
+        val repeatGuard = RepeatGuard()
         // Every key that failed this turn, so the final line can say which were tried and why.
         val attempts = mutableListOf<Pair<String, String>>()
 
@@ -644,13 +682,21 @@ class ChatRepository(
                 _status.value = ChatStatus.Thinking(key.label)
                 var textFromThisKey = 0
                 var assistantForRound = assistantId
+                // Declared outside the try because the catch blocks need it: when the closing call
+                // is the one that fails, the app still owes the person what the turn produced.
+                var closing = false
+                // A reply cut by the output ceiling is not the end of the turn: the model is asked
+                // to carry on from the last thing it wrote, with more room, before the person is
+                // told the answer is short. Two continuations, and then it is said plainly.
+                var continuations = 0
+                var continuationNudge = ""
+                var ceiling = key.outputCeiling
 
                 try {
                     var round = 0
                     // The ceiling and the budget end the tool work, not the turn. When either is
                     // reached the model is asked once more with no tools offered, so it answers
                     // with what it has and the run ends with a result instead of dying mid-step.
-                    var closing = false
                     while (true) {
                         if (!closing) {
                             val overBudget = clock() > turnDeadline
@@ -671,7 +717,21 @@ class ChatRepository(
                                 }
                             )
                         )
-                        val history = window.messages
+                        // The transcript keeps what the person typed - `/brainstorm ربحية الربع` -
+                        // and the model is given the command's own instruction for that same
+                        // message. Without this the command's body never reaches the request, and
+                        // the turn answers a slash command as if it were a question.
+                        val history = if (commandBody != null) {
+                            window.messages.map { message ->
+                                if (message.role == ChatMessage.Role.USER && message.content == raw) {
+                                    message.copy(content = prompt)
+                                } else {
+                                    message
+                                }
+                            }
+                        } else {
+                            window.messages
+                        }
                         if (window.leftOut > 0 && window.note.isNotBlank()) {
                             // The model is told what it is no longer reading, and the user is told
                             // once: the transcript on the phone still has every message.
@@ -709,8 +769,8 @@ class ChatRepository(
                         var thinkingFrom = 0L
                         var realUsage: StreamEvent.Usage? = null
                         client.stream(
-                            key,
-                            systemPrompt,
+                            key.copy(maxOutputTokens = ceiling),
+                            systemPrompt + continuationNudge,
                             history,
                             if (closing) emptyMap() else offeredTools,
                             modelOverride
@@ -747,10 +807,36 @@ class ChatRepository(
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
                         // half-written file as if the model had finished.
-                        truncated?.let { cut ->
+                        val cut = truncated
+                        if (cut != null) {
                             val notice = cut.toolName?.let { name ->
                                 "الرد اتقطع في نص أمر «$name» لأن الموديل وصل لحد أقصى طول للمخرجات، فالأمر مااتنفذش. جرّب تاني أو قسّم الطلب."
                             } ?: "الرد اتقطع لأن الموديل وصل لحد أقصى طول للمخرجات، فاللي فوق ناقص."
+                            // Recovery before the notice. A reasoning model can spend the whole
+                            // output budget before its first visible word, which is exactly what a
+                            // first reply cut with no tool call looks like: so the same turn goes on
+                            // with twice the room and the last thing the model wrote in front of it,
+                            // and the person is told the answer is short only after that has failed.
+                            if (toolUses.isEmpty() && !closing && continuations < MAX_CONTINUATIONS) {
+                                continuations++
+                                ceiling = (ceiling * 2).coerceAtMost(MAX_CONTINUATION_CEILING)
+                                val written = _messages.value
+                                    .firstOrNull { it.id == assistantForRound }
+                                    ?.content.orEmpty()
+                                val tail = written.takeLast(CONTINUATION_TAIL_CHARS)
+                                continuationNudge = buildString {
+                                    append("\n\n")
+                                    append("ردك اللي فات اتقطع عند حد أقصى لطول المخرجات.")
+                                    if (tail.isNotBlank()) {
+                                        append(" ده آخر اللي كتبته:\n")
+                                        append(tail)
+                                    }
+                                    append("\nكمّل من بعده بالظبط، من غير مقدمة ولا إعادة للي كتبته، ")
+                                    append("وبأقصر طريق يوصل للنتيجة المطلوبة.")
+                                }
+                                _status.value = ChatStatus.Thinking(key.label)
+                                continue
+                            }
                             if (toolUses.isEmpty() || closing) {
                                 updateMessage(assistantForRound) { it.copy(streaming = false, error = notice) }
                                 _status.value = ChatStatus.Failed(notice)
@@ -768,7 +854,14 @@ class ChatRepository(
                             // two ways out are both said plainly: the thinking itself, or a line
                             // naming what happened.
                             if (answer.isBlank() && truncated == null) {
-                                val note = if (thinking.isNotBlank()) {
+                                val note = if (closing) {
+                                    // The closing call had nothing to say either, so the app says
+                                    // what the turn produced instead of leaving a status line.
+                                    closeOutText(
+                                        _progress.value.stoppedBy.ifBlank { "الدور وقف" },
+                                        turnStarted
+                                    )
+                                } else if (thinking.isNotBlank()) {
                                     "الموديل خلّص ميزانية الرد وهو لسه بيفكر، فمفيش إجابة نهائية. " +
                                         "التفكير كامل تحت، أو جرّب تاني بميزانية أكبر."
                                 } else {
@@ -862,10 +955,39 @@ class ChatRepository(
                                     durationMs = System.currentTimeMillis() - startedAt
                                 )
                             )
+                            val repeat = repeatGuard.record(
+                                use.name,
+                                use.argumentsJson,
+                                result.isError
+                            )
+                            if (repeat is RepeatGuard.Decision.Warn) {
+                                // Said in the turn as well as in the result: the person watching
+                                // sees the app notice, and the model reads what to change.
+                                val noticed = TurnSteps.begin(
+                                    _progress.value.steps,
+                                    "نفس النداء فشل تاني — بغيّر اللي فشل",
+                                    clock()
+                                )
+                                _progress.value = _progress.value.copy(
+                                    steps = TurnSteps.finish(
+                                        noticed.first,
+                                        noticed.second.id,
+                                        true,
+                                        "",
+                                        clock()
+                                    )
+                                )
+                            }
+                            if (repeat is RepeatGuard.Decision.Stop) {
+                                closing = true
+                                noteStop("وقفت: نفس النداء فشل ${repeat.times} مرات")
+                            }
                             setMessages(
                                 _messages.value + ChatMessage(
                                     role = ChatMessage.Role.TOOL,
-                                    content = result.text,
+                                    content = if (repeat is RepeatGuard.Decision.Warn ||
+                                        repeat is RepeatGuard.Decision.Stop
+                                    ) result.text + "\n\n" + RepeatGuard.NOTE else result.text,
                                     toolCallId = use.callId,
                                     at = System.currentTimeMillis()
                                 )
@@ -953,7 +1075,18 @@ class ChatRepository(
                         continue
                     }
 
-                    updateMessage(assistantForRound) { it.copy(streaming = false, error = reason) }
+                    updateMessage(assistantForRound) {
+                        it.copy(
+                            streaming = false,
+                            error = reason,
+                            // A closing call that failed still owes the person what was produced.
+                            content = if (closing && it.content.isBlank()) {
+                                closeOutText(_progress.value.stoppedBy.ifBlank { "الدور وقف" }, turnStarted)
+                            } else {
+                                it.content
+                            }
+                        )
+                    }
                     _status.value = ChatStatus.Failed(reason)
                     settle()
                     return
@@ -967,7 +1100,17 @@ class ChatRepository(
                     }
                     val message = t.message ?: t.javaClass.simpleName
                     lastError = message
-                    updateMessage(assistantForRound) { it.copy(streaming = false, error = message) }
+                    updateMessage(assistantForRound) {
+                        it.copy(
+                            streaming = false,
+                            error = message,
+                            content = if (closing && it.content.isBlank()) {
+                                closeOutText(_progress.value.stoppedBy.ifBlank { "الدور وقف" }, turnStarted)
+                            } else {
+                                it.content
+                            }
+                        )
+                    }
                     _status.value = ChatStatus.Failed(message)
                     settle()
                     return
@@ -1111,6 +1254,55 @@ class ChatRepository(
         }
     }
 
+    /**
+     * One agent, run away from the conversation and answered in one result.
+     *
+     * The nested request carries the agent's own file and the caller's request and nothing else:
+     * no conversation, no attachments it was not given, and no tools. It is one tool call in the
+     * turn that asked for it, so the round cap and the turn deadline already bound it; an agent
+     * cannot start another agent, which is what keeps the cost of one turn knowable.
+     */
+    private suspend fun runAgent(argumentsJson: String): McpToolResult {
+        val parsed = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement(argumentsJson).jsonObject
+        }.getOrNull() ?: return McpToolResult("run_agent needs an agent name and a request.", true)
+        val wanted = parsed["agent"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val request = parsed["request"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (wanted.isEmpty() || request.isEmpty()) {
+            return McpToolResult("run_agent needs both an agent name and a request.", true)
+        }
+        val (record, agent) = pluginAgents.find(wanted) ?: return McpToolResult(
+            "No agent called \"$wanted\" is installed. The agents there are: " +
+                pluginAgents.names().joinToString(", ") { it.first } + ".",
+            true
+        )
+        val body = pluginAgents.body(record.id, agent.entryPath)
+            ?: return McpToolResult("The agent \"${agent.name}\" could not be read.", true)
+        val key = orderedKeys().firstOrNull()
+            ?: return McpToolResult("No key is set up, so the agent could not run.", true)
+
+        val systemPrompt = "## Agent: ${agent.name}\n$body"
+        val answer = StringBuilder()
+        client.stream(
+            key,
+            systemPrompt,
+            listOf(ChatMessage(role = ChatMessage.Role.USER, content = request)),
+            emptyMap(),
+            agent.model.takeIf { it.isNotBlank() }
+        ).collect { event ->
+            if (event is StreamEvent.Delta) answer.append(event.text)
+        }
+        val text = answer.toString().trim()
+        val missing = agent.tools.filter { it.isNotBlank() }
+        val note = if (missing.isEmpty()) "" else
+            "\n\n(الأدوات اللي الوكيل طلبها ومش موجودة جوه التطبيق: ${missing.joinToString("، ")})"
+        return if (text.isEmpty()) {
+            McpToolResult("The agent \"${agent.name}\" returned nothing.$note", true)
+        } else {
+            McpToolResult(text + note, false)
+        }
+    }
+
     private suspend fun runTool(
         use: StreamEvent.ToolUse,
         tools: Map<String, List<McpTool>>
@@ -1179,6 +1371,9 @@ class ChatRepository(
             // words, and it never reaches the network.
             if (call.tool == ForkedSkill.TOOL) {
                 return runForkedSkill(call.arguments.toString())
+            }
+            if (call.tool == ExtensionAgents.TOOL) {
+                return runAgent(call.arguments.toString())
             }
             if (call.tool == AddOnSkills.TOOL) {
                 val name = runCatching {
@@ -1542,6 +1737,20 @@ class ChatRepository(
         )
     }
 
+    /**
+     * The app's own last line when the model could not give one.
+     *
+     * Only what the app knows for certain: why the turn stopped, the files this turn wrote into
+     * this conversation, and how many steps ran. See [TurnCloseout].
+     */
+    private fun closeOutText(reason: String, since: Long): String {
+        val conversationId = _currentId.value
+        val written = artifacts.artifacts.value
+            .filter { it.createdAt >= since && it.conversationId == conversationId }
+            .map { it.name }
+        return TurnCloseout.text(reason, written, _progress.value.steps.size)
+    }
+
     /** Settles the panel: no step keeps a spinner once the turn is over. */
     private fun settle(note: String = "") {
         // Whatever ended the turn, the phone stops being held: a service left behind would keep a
@@ -1605,6 +1814,21 @@ class ChatRepository(
          * the honest end of it is visible: reaching the ceiling asks the model to close out.
          */
         const val MAX_TOOL_ROUNDS = 40
+
+        /**
+         * How many times a reply cut by the output ceiling is carried on before the person is told.
+         *
+         * A reasoning model spends the same budget on its thinking before it writes a word, so a
+         * cut reply is often a budget that was too small rather than a model that cannot finish.
+         * Twice is enough to tell those apart, and after that the notice is the honest answer.
+         */
+        const val MAX_CONTINUATIONS = 2
+
+        /** What a continued round may ask for: double the last ceiling, never past this. */
+        const val MAX_CONTINUATION_CEILING = 32_768
+
+        /** How much of the cut reply is shown back to the model when it is asked to carry on. */
+        const val CONTINUATION_TAIL_CHARS = 4_000
 
         /** How often a running turn's draft reaches the journal. */
         const val DRAFT_SAVE_MS = 2_000L

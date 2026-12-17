@@ -1,5 +1,6 @@
 package dev.musaed.app.data.python
 
+import android.content.Context
 import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
@@ -57,7 +58,11 @@ object PythonTool {
             "write into outputs/ becomes a file the user can download. Print what you need to see " +
             "(counts, sums, the first rows, a traceback), then choose the next step from that " +
             "output; do not paste whole documents into the conversation. There is no internet and " +
-            "no stdin. A finished reconciliation workbook is four sheets (the summary, the ledger, " +
+            "no stdin. Each call starts in a brand new folder: inputs/ holds only this " +
+            "conversation's files and outputs/ starts empty, so a file you wrote in an earlier call " +
+            "is not there any more - write again what you need in the call that uses it, and never " +
+            "read back a name you wrote before. A finished reconciliation workbook is four sheets " +
+            "(the summary, the ledger, " +
             "the bank extract and the daily matching) and it comes from reconcile_files and " +
             "write_file, which store amounts and dates as values; a workbook assembled by hand in " +
             "Python usually ends up with its figures as text, which no formula can add up. " +
@@ -72,6 +77,24 @@ object PythonTool {
             """"required":["code"]}""",
         readOnly = false
     )
+
+    /**
+     * The same tool, with the libraries this APK actually carries spelled out.
+     *
+     * The model used to guess an import from memory of what Python usually has; a wrong guess is a
+     * failed run and a lost round. The list comes from the build's own package list (see
+     * [PythonLibraries]), so it says what is here and not what is usually here.
+     */
+    fun declaration(context: Context): McpTool {
+        val manifest = PythonLibraries.manifest(context)
+        if (manifest.isBlank()) return declaration
+        return McpTool(
+            name = declaration.name,
+            description = declaration.description + "\n\n" + manifest,
+            inputSchema = declaration.inputSchema,
+            readOnly = declaration.readOnly
+        )
+    }
 
     /** One honest line for the approval card, because this is the most powerful tool in the app. */
     const val CHANGE_NOTE =
@@ -320,7 +343,16 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
             }
             if (outcome.error.isNotBlank()) {
                 appendLine("--- error ---")
-                appendLine(outcome.error.trimEnd())
+                // The cause first, in one line, then only the last frames: the whole traceback is
+                // what a model re-reads instead of fixing the path it got wrong.
+                if (outcome.cause.isNotBlank()) {
+                    appendLine(outcome.cause.trim())
+                    appendLine()
+                    appendLine("Traceback, last lines:")
+                    appendLine(outcome.error.trimEnd().lines().takeLast(3).joinToString("\n"))
+                } else {
+                    appendLine(outcome.error.trimEnd())
+                }
             }
             if (outcome.dropped > 0) {
                 appendLine()

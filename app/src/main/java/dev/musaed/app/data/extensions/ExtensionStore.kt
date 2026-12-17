@@ -62,6 +62,10 @@ data class InstallRecord(
     val endpoint: String = "",
     val tools: List<ExtensionTool> = emptyList(),
     val skills: List<PluginSkill> = emptyList(),
+    /** The plugin's `commands/`, which the composer offers as `/name`. */
+    val commands: List<PluginCommand> = emptyList(),
+    /** The plugin's `agents/`, which the model reaches through one tool. */
+    val agents: List<PluginAgent> = emptyList(),
     val connectors: List<DeclaredConnector> = emptyList(),
     val permissions: List<ExtensionPermission> = emptyList(),
     val granted: List<String> = emptyList(),
@@ -217,6 +221,11 @@ class ExtensionStore(filesDir: File) {
             endpoint = plan.endpoint,
             tools = plan.tools,
             skills = plan.skills,
+            // A command or an agent that is not carried into the record is installed on disk and
+            // invisible to the composer and the model: the plugin would look installed and do
+            // nothing, which is the failure the review screen exists to prevent.
+            commands = plan.commands,
+            agents = plan.agents,
             connectors = plan.connectors,
             permissions = plan.permissions,
             granted = plan.permissions.map { it.cap },

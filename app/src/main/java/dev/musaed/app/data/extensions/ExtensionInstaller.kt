@@ -409,10 +409,20 @@ class ExtensionInstaller(
         }
 
         // The skill's own name and description come from its front matter, now that it is fetched.
-        val refined = ClaudePluginReader.refineSkills(
-            scan.skills,
-            planned.associate { it.path to it.text }
-        )
+        val fetched = planned.associate { it.path to it.text }
+        val refined = ClaudePluginReader.refineSkills(scan.skills, fetched)
+        // A command and an agent describe themselves the same way, in their own front matter.
+        val refinedCommands = ClaudePluginReader.refineCommands(scan.commands, fetched)
+        val refinedAgents = ClaudePluginReader.refineAgents(scan.agents, fetched)
+
+        // An agent says which tools it wants. Those names are Claude's, not this app's, so the
+        // review says which ones the agent asks for instead of quietly handing it none: an agent
+        // that silently loses its tools answers worse, and the person would have no way to know.
+        val agentTools = refinedAgents.flatMap { it.tools }.filter { it.isNotBlank() }.distinct()
+        if (agentTools.isNotEmpty()) {
+            warnings += "الوكلاء بيطلبوا أدوات: ${agentTools.joinToString("، ")}. " +
+                "الأدوات دي مش موجودة جوه التطبيق، فالوكيل بيشتغل من غيرها وبيقلك لو النتيجة ناقصة."
+        }
 
         val permissions = scan.configuredConnectors
             .map { ExtensionPermission(Capabilities.hostCap(it.host), "الاتصال بسيرفر ${it.name}") }
@@ -437,7 +447,8 @@ class ExtensionInstaller(
         // agents and hooks are not among the files this app installs at all, which is exactly what
         // the review has to say before the install rather than after.
         val pluginPrefix = rootPrefix.trim('/').let { if (it.isEmpty()) "" else "$it/" }
-        val declaredOther = (listOf(NotImported.COMMANDS, NotImported.AGENTS, NotImported.HOOKS))
+        // Commands and agents are imported now, so the only kind left to name here is hooks.
+        val declaredOther = (listOf(NotImported.HOOKS))
             .flatMap { kind ->
                 ClaudePluginReader.declaredPaths(
                     root = rootPrefix,
@@ -448,7 +459,7 @@ class ExtensionInstaller(
         val inPlugin = (byPath.keys.filter { it.startsWith(pluginPrefix) } + byPath.keys.filter { path ->
             declaredOther.any { path.startsWith("$it/") }
         }).distinct()
-        val notImported = listOf(NotImported.COMMANDS, NotImported.AGENTS, NotImported.HOOKS)
+        val notImported = listOf(NotImported.HOOKS)
             .mapNotNull { kind ->
                 val hits = inPlugin.filter { path ->
                     path.removePrefix(pluginPrefix).startsWith("$kind/")
@@ -478,6 +489,8 @@ class ExtensionInstaller(
             keywords = plugin.keywords,
             permissions = permissions,
             skills = refined,
+            commands = refinedCommands,
+            agents = refinedAgents,
             connectors = connectors,
             notImported = notImported
         )

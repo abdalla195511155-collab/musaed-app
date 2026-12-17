@@ -77,7 +77,13 @@ internal object PdfExtractor {
 
         val text = TextUtil.tidy(orderPages(parsedPages))
         val anyText = text.isNotEmpty()
-        val blocks = parsedPages.mapIndexed { index, parsed -> Block.Page(index + 1, TextUtil.tidy(parsed.text(reordered = true))) }
+        val blocks = ArrayList<Block>()
+        parsedPages.forEachIndexed { index, parsed ->
+            blocks.add(Block.Page(index + 1, TextUtil.tidy(parsed.text(reordered = true))))
+            // A page whose runs fall into columns is also offered as a table, so the statement
+            // reader sees cells instead of a page of text with one cell per line.
+            PdfTable.of(index + 1, parsed.positioned)?.let { blocks.add(Block.Table(it)) }
+        }
         val status = when {
             !anyText -> ExtractionStatus.PARTIAL
             undecoded > 0 -> ExtractionStatus.PARTIAL
@@ -156,6 +162,7 @@ internal object PdfExtractor {
                 )
             }
             blocks.add(Block.Page(index + 1, TextUtil.tidy(parsed.text(reordered = true))))
+            PdfTable.of(index + 1, parsed.positioned)?.let { blocks.add(Block.Table(it)) }
         }
         val text = blocks.filterIsInstance<Block.Page>().joinToString("\n\n") { it.text }
         val status = when {
@@ -1009,11 +1016,25 @@ internal object PdfExtractor {
         val content: String,
         val fonts: Map<String, PdfFont>
     ) {
+        /** A run of text as the page draws it: where it starts, and what it says. */
+        data class Run(val x: Double, val y: Double, val text: String)
+
+        /** One printed line: the runs that sit on it, in the order they were drawn. */
+        data class Line(val runs: List<Run>)
+
         /** One page's text as decoded runs per line, plus what could not be decoded. */
         data class Parsed(
             val lines: List<List<String>>,
             val undecoded: Int,
-            val unmappedFonts: List<String>
+            val unmappedFonts: List<String>,
+            /**
+             * The same lines with the x each run starts at.
+             *
+             * This is what a table needs and what the reader threw away: a PDF has no columns, only
+             * text placed at positions, so the only thing that says "this figure belongs in the
+             * debit column" is where it sits across the page.
+             */
+            val positioned: List<Line> = emptyList()
         ) {
             fun text(reordered: Boolean): String = lines.joinToString("\n") { line ->
                 val joined = if (reordered) ArabicBidi.reorder(line) else line.joinToString("")
@@ -1023,6 +1044,7 @@ internal object PdfExtractor {
 
         fun extractLines(): Parsed {
             val lines = ArrayList<MutableList<String>>()
+            val runs = ArrayList<Run>()
             var currentLine = ArrayList<String>()
             var undecoded = 0
             val unmappedFonts = LinkedHashSet<String>()
@@ -1044,6 +1066,10 @@ internal object PdfExtractor {
             fun append(chunk: String) {
                 if (chunk.isEmpty()) return
                 currentLine.add(chunk)
+                // The x is the position the run starts at, which is what a column is made of. The
+                // advance within a run is not tracked: no font widths are parsed, and a column's
+                // left edge is all the table reader needs.
+                runs.add(Run(currentX, currentY, chunk))
             }
 
             fun moveTo(y: Double) {
@@ -1168,7 +1194,34 @@ internal object PdfExtractor {
                 operands.clear()
             }
             newline()
-            return Parsed(lines, undecoded, unmappedFonts.toList())
+            return Parsed(lines, undecoded, unmappedFonts.toList(), groupIntoLines(runs))
+        }
+
+        /**
+         * Runs grouped into printed lines by their y, not by where the drawing commands happened to
+         * break.
+         *
+         * A bank statement draws each cell in its own text object, so the line breaks the content
+         * stream contains say nothing about the row a cell belongs to. The baseline does: cells
+         * printed on one row share a y, and a table is read by putting them back in that row and
+         * ordering them across the page.
+         */
+        private fun groupIntoLines(runs: List<Run>): List<Line> {
+            if (runs.isEmpty()) return emptyList()
+            val sorted = runs.sortedWith(compareByDescending<Run> { it.y }.thenBy { it.x })
+            val lines = ArrayList<Line>()
+            var current = ArrayList<Run>()
+            var currentY = sorted.first().y
+            for (run in sorted) {
+                if (abs(run.y - currentY) > 2.0) {
+                    lines.add(Line(current.toList()))
+                    current = ArrayList()
+                    currentY = run.y
+                }
+                current.add(run)
+            }
+            if (current.isNotEmpty()) lines.add(Line(current.toList()))
+            return lines
         }
 
         private fun isDelimiterChar(c: Char): Boolean =

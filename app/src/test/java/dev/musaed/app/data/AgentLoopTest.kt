@@ -196,6 +196,58 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `the same failing call is said out loud and stops the tool work on the third`() = runBlocking {
+        // The measured turn wrote the same failing script twelve, seven and four times. Here the
+        // model repeats one call that cannot succeed, and the app has to notice: the second result
+        // carries the note naming what to change, the third ends the tool work in words instead of
+        // the round cap doing it silently.
+        val repeated = """{"path":"لا-يوجد.md"}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                bodies += body
+                return if (body.contains("\"tools\"")) {
+                    toolCall("c-${bodies.size}", "musaed__read_skill_file", repeated)
+                } else {
+                    answer("وقفت باللي معايا.")
+                }
+            }
+        }
+
+        val chat = repository()
+        chat.send("اقرا الملف ده")
+
+        val toolResults = chat.messages.value.filter { it.role == ChatMessage.Role.TOOL }
+        assertTrue(
+            "every result is the failure of that same call: ${toolResults.map { it.content }}",
+            toolResults.all { it.content.contains("لا-يوجد.md") }
+        )
+        assertTrue(
+            "the first failure is just a failure: ${toolResults.first().content}",
+            !toolResults.first().content.contains(RepeatGuard.NOTE)
+        )
+        assertTrue(
+            "the second identical failure tells the model what to change",
+            toolResults[1].content.contains(RepeatGuard.NOTE)
+        )
+        assertEquals("the third identical failure ends the tool work", 3, toolResults.size)
+
+        val progress = chat.progress.value
+        assertTrue(
+            "the turn says why it stopped: ${progress.summary}",
+            progress.summary.contains("نفس النداء فشل")
+        )
+        assertTrue(
+            "the panel shows the repeat as it happens",
+            progress.steps.any { it.title.contains("نفس النداء فشل") }
+        )
+        assertFalse(
+            "the closing request must not offer tools",
+            bodies.last().contains("\"tools\"")
+        )
+    }
+
+    @Test
     fun `the round ceiling asks the model to close out instead of cutting the turn`() = runBlocking {
         script({ toolCall("c1", "musaed__write_file", """{"name":"a.csv","format":"csv","content":"x"}""") },
             { answer("قفلت باللي معايا.") })
@@ -222,6 +274,36 @@ class AgentLoopTest {
             "no step is left running once the turn is over",
             progress.steps.none { it.status == StepStatus.RUNNING }
         )
+    }
+
+    @Test
+    fun `a closing call that fails still says what the turn produced`() = runBlocking {
+        // The measured failure: the round cap was reached, the closing request was made with no
+        // tools, and it failed - so the turn ended on «وقفت عند حد 40 جولة أدوات» and nothing else,
+        // while a workbook the model had already written sat in Files. The app now says it itself.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                bodies += body
+                return if (body.contains("\"tools\"")) {
+                    toolCall(
+                        "c1",
+                        "musaed__write_file",
+                        """{"name":"خلاص","format":"csv","content":"a,b"}"""
+                    )
+                } else {
+                    MockResponse().setResponseCode(500).setBody("""{"error":{"message":"boom"}}""")
+                }
+            }
+        }
+
+        val chat = repository(maxToolRounds = 1)
+        chat.send("لف كتير")
+
+        val last = chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertTrue("the file it wrote is named: ${last.content}", last.content.contains("خلاص"))
+        assertTrue("and the reason it stopped: ${last.content}", last.content.contains("جولة"))
+        assertFalse("the closing request must not offer tools", bodies.last().contains("\"tools\""))
     }
 
     @Test

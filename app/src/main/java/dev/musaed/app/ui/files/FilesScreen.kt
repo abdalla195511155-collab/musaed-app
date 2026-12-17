@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.musaed.app.data.DamagedData
@@ -81,6 +82,10 @@ fun FilesScreen(
     val selected by viewModel.selected.collectAsState()
     val picking by viewModel.picking.collectAsState()
     val projects by viewModel.projectList.collectAsState()
+    val query by viewModel.query.collectAsState()
+    val hits by viewModel.hits.collectAsState()
+    val indexStatus by viewModel.indexStatus.collectAsState()
+    val fileStates by viewModel.fileStates.collectAsState()
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -129,7 +134,11 @@ fun FilesScreen(
     }
 
     if (openFile != null) {
-        FileViewer(file = openFile!!, onBack = { openFile = null })
+        val open = openFile!!
+        // The text was read once, when the file arrived, so the viewer draws that instead of
+        // reading the whole file again every time it is opened.
+        val stored = remember(open.id) { viewModel.contentFor(open.id) }
+        FileViewer(file = open, stored = stored, onBack = { openFile = null })
         return
     }
 
@@ -226,6 +235,13 @@ fun FilesScreen(
             )
         }
 
+        FileSearchField(
+            query = query,
+            onQueryChange = viewModel::search,
+            onClear = viewModel::clearSearch
+        )
+        IndexStatusLine(status = indexStatus)
+
         pressure?.let { report ->
             Text(
                 text = dev.musaed.app.data.StoragePressure.sentence(report),
@@ -248,61 +264,82 @@ fun FilesScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                // Named so a test scrolls this list and not the drawer's, which is composed
+                // first in the tree and swallows a scroll meant for the rows.
+                .testTag(FILES_LIST_TAG),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (files.isEmpty() && outputs.isEmpty()) {
-                item {
-                    Text(
-                        "مفيش ملفات لسه. اضغط «ضيف ملفات» واختار ملف أو أكتر، وهيتحفظوا هنا " +
-                            "ويفضلوا موجودين بعد ما تقفل التطبيق وتفتحه تاني. وأي ملف المساعد " +
-                            "بيعمله هيظهر هنا كمان.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            if (query.isNotBlank()) {
+                // One answer, from both lists: the user does not remember which side a file came
+                // from, and the result opens in the same viewer its row would have opened.
+                item { SearchResultsHeader(query = query, count = hits.size) }
+                if (hits.isEmpty()) {
+                    item { SearchEmpty(query = query, status = indexStatus) }
                 }
-            }
+                items(hits, key = { "hit-" + it.fileId }) { hit ->
+                    SearchResultRow(hit = hit, onClick = {
+                        val asFile = files.firstOrNull { it.id == hit.fileId }
+                        if (asFile != null) openFile = asFile
+                        else openArtifact = outputs.firstOrNull { it.id == hit.fileId }
+                    })
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            } else {
+                if (files.isEmpty() && outputs.isEmpty()) {
+                    item {
+                        Text(
+                            "مفيش ملفات لسه. اضغط «ضيف ملفات» واختار ملف أو أكتر، وهيتحفظوا هنا " +
+                                "ويفضلوا موجودين بعد ما تقفل التطبيق وتفتحه تاني. وأي ملف المساعد " +
+                                "بيعمله هيظهر هنا كمان.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
-            if (files.isNotEmpty()) {
-                item { SectionHeader("ملفاتك · ${files.size}") }
-                items(files, key = { "file-" + it.id }) { file ->
-                    FileRow(
-                        file = file,
-                        projectName = viewModel.projectName(file.projectId),
-                        picking = picking,
-                        checked = file.id in selected,
-                        onOpen = { openFile = file },
-                        onToggle = { viewModel.toggle(file.id) },
-                        onExport = { startExport(file) }
-                    )
+                if (files.isNotEmpty()) {
+                    item { SectionHeader("ملفاتك · ${files.size}") }
+                    items(files, key = { "file-" + it.id }) { file ->
+                        FileRow(
+                            file = file,
+                            projectName = viewModel.projectName(file.projectId),
+                            picking = picking,
+                            checked = file.id in selected,
+                            state = fileStates[file.id],
+                            onOpen = { openFile = file },
+                            onToggle = { viewModel.toggle(file.id) },
+                            onExport = { startExport(file) }
+                        )
+                    }
                 }
-            }
 
-            if (outputs.isNotEmpty()) {
-                item { SectionHeader("مخرجات المساعد · ${outputs.size}") }
-                items(outputs, key = { "artifact-" + it.id }) { artifact ->
-                    ArtifactRow(
-                        artifact = artifact,
-                        onClick = { openArtifact = artifact },
-                        onDelete = { pendingArtifactDelete = artifact }
-                    )
+                if (outputs.isNotEmpty()) {
+                    item { SectionHeader("مخرجات المساعد · ${outputs.size}") }
+                    items(outputs, key = { "artifact-" + it.id }) { artifact ->
+                        ArtifactRow(
+                            artifact = artifact,
+                            onClick = { openArtifact = artifact },
+                            onDelete = { pendingArtifactDelete = artifact }
+                        )
+                    }
                 }
-            }
 
-if (keptCopies.isNotEmpty()) {
-                item {
-                    Text(
-                        "نسخ محفوظة من بيانات تالفة · ${keptCopies.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
+                if (keptCopies.isNotEmpty()) {
+                    item {
+                        Text(
+                            "نسخ محفوظة من بيانات تالفة · ${keptCopies.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                    items(keptCopies, key = { "kept-" + it.name }) { copy ->
+                        KeptCopyRow(copy = copy, onSave = { saveFile(copy) })
+                    }
                 }
-                items(keptCopies, key = { "kept-" + it.name }) { copy ->
-                    KeptCopyRow(copy = copy, onSave = { saveFile(copy) })
-                }
+                item { Spacer(Modifier.height(24.dp)) }
             }
-            item { Spacer(Modifier.height(24.dp)) }
         }
 
         // The set, and the two things it can become: a message the chat reads, or a project's
@@ -337,6 +374,9 @@ if (keptCopies.isNotEmpty()) {
     }
 
 }
+
+/** The name the list of files answers to in the UI tests. */
+const val FILES_LIST_TAG = "files-list"
 
 @Composable
 private fun SectionHeader(text: String) {
@@ -386,6 +426,8 @@ private fun FileRow(
     projectName: String?,
     picking: Boolean,
     checked: Boolean,
+    /** What the background reader has done with the file, or null when nothing is known yet. */
+    state: String?,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
     onExport: () -> Unit
@@ -439,6 +481,13 @@ private fun FileRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                fileStateLine(state)?.let { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             } else {
                 Text(
                     text = "فشل · ${file.failureReason}",

@@ -105,6 +105,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // On-device OCR for scanned pages and photos: Tesseract 5.5.1 with the Arabic and English
+    // models, both inside the APK (assets/ocr/tessdata, copied out on first use). ML Kit is not
+    // used because it has no Arabic model; docs/OCR.md carries the measurement.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
@@ -131,6 +136,10 @@ dependencies {
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // The system file picker is another app; only the device UI can drive it.
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    // The control for the OCR evaluation: ML Kit's Latin recognizer on an Arabic page. Debug-only,
+    // because it is not what the app ships, and because ML Kit registers its components through a
+    // manifest provider that has to be in the APK under test, not only in the test APK.
+    debugImplementation("com.google.mlkit:text-recognition:16.0.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i6")
@@ -158,6 +167,65 @@ tasks.withType<Test>().configureEach {
 }
 
 /**
+ * The Python a document job needs, in one place.
+ *
+ * The pip installs below and the manifest the model reads are both generated from this list, so a
+ * package cannot ship without the model being told it is there, and a package cannot be named to
+ * the model unless it is really in the APK. The one-line purpose for each name lives with the app
+ * (`PythonLibraries`), and a unit test fails if a name here has no line there.
+ */
+val pythonLibraries = listOf(
+    "openpyxl==3.1.5",
+    "et_xmlfile",
+    "pdfplumber==0.11.4",
+    "pdfminer.six==20231228",
+    "Pillow==11.0.0",
+    "pandas==2.1.3",
+    "numpy==1.26.2",
+    "python-dateutil",
+    "pytz",
+    "tzdata",
+    "charset-normalizer",
+    "cryptography==42.0.8",
+    "cffi",
+    "pycparser",
+    "six",
+    "lxml"
+)
+
+/** Chaquopy's own native support wheels: installed, never advertised as importable. */
+val pythonSupportWheels = listOf(
+    "chaquopy-libffi",
+    "chaquopy-libcxx",
+    "chaquopy-libjpeg",
+    "chaquopy-freetype",
+    "chaquopy-openblas",
+    "chaquopy-libgfortran"
+)
+
+/**
+ * The manifest as a resource: one `name==version` per line, written at build time from the list
+ * above, so what the model is told it can import is what the APK actually carries.
+ */
+val writePythonManifest = tasks.register("writePythonManifest") {
+    val output = layout.buildDirectory.file("generated/python-libs/python-libraries.txt")
+    // pypdfium2 is only in the phone build, and the manifest has to say so.
+    val names = pythonLibraries + if (project.hasProperty("arm64Only")) listOf("pypdfium2") else emptyList()
+    inputs.property("names", names)
+    outputs.file(output)
+    doLast {
+        val file = output.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(names.joinToString("\n"))
+    }
+}
+
+android.sourceSets.getByName("main").assets.srcDir(
+    layout.buildDirectory.dir("generated/python-libs")
+)
+tasks.named("preBuild").configure { dependsOn(writePythonManifest) }
+
+/**
  * The Python the run_python tool executes. CPython 3.12 with the packages a document job needs:
  * openpyxl for workbooks, pdfplumber for PDFs, pandas/numpy for tables. Everything is built into
  * the APK at build time, so the phone runs Python offline and never sends a document anywhere.
@@ -172,25 +240,9 @@ chaquopy {
             // listed explicitly and --no-deps keeps pip from asking for a package that does not
             // exist for every ABI the app ships.
             options("--no-deps")
-            install("openpyxl==3.1.5")
-            install("et_xmlfile")
-            install("pdfplumber==0.11.4")
-            install("pdfminer.six==20231228")
-            install("Pillow==11.0.0")
-            install("pandas==2.1.3")
-            install("numpy==1.26.2")
-            install("python-dateutil")
-            install("pytz")
-            install("tzdata")
-            install("charset-normalizer")
-            install("cryptography==42.0.8")
-            install("cffi")
-            install("pycparser")
-            // dateutil imports six, and --no-deps means pip never brings it: without it
-            // `import pandas` dies with ModuleNotFoundError on the device.
-            install("six")
-            // lxml has a cp312 wheel for every ABI the app ships, so it goes in both builds.
-            install("lxml")
+            // The list above, and nothing else: dateutil imports six, and --no-deps means pip
+            // never brings it, so six is in the list; lxml has a cp312 wheel for every ABI.
+            pythonLibraries.forEach { install(it) }
             // pypdfium2, which pdfplumber needs to render a page as an image, publishes Android
             // wheels for arm64 and armv7 only. It is in the phone build and out of the emulator
             // build, which is the trade he chose: the package is the product, the emulator is a
@@ -199,12 +251,7 @@ chaquopy {
             // --no-deps also skips Chaquopy's own native support libraries, and without them the
             // extension modules fail at import with "library libffi.so not found" rather than at
             // build time. These are the ones this set of packages needs.
-            install("chaquopy-libffi")
-            install("chaquopy-libcxx")
-            install("chaquopy-libjpeg")
-            install("chaquopy-freetype")
-            install("chaquopy-openblas")
-            install("chaquopy-libgfortran")
+            pythonSupportWheels.forEach { install(it) }
         }
     }
 }
