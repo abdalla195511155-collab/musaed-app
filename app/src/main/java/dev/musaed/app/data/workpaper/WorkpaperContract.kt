@@ -63,7 +63,7 @@ data class WorkpaperContract(
         val sheetNames: List<String>,
         val words: List<String>,
         val comparedRows: Int = 1
-    ) {
+    )
 
     /**
      * One sheet of the workpaper.
@@ -185,9 +185,8 @@ data class WorkpaperContract(
                 row.cells.count { it.trim().toDoubleOrNull() != null } >= 2
             }
             if (compared < rule.comparedRows) {
-                problems += "the ${rule.id} step compares no figures: it needs ${
-                    rule.comparedRows
-                } rows carrying the two figures side by side"
+                problems += "the ${rule.id} step compares no figures: it needs " +
+                    "${rule.comparedRows} rows carrying the two figures side by side"
             }
         }
         if (needsCheckRow && !hasCheckRow(sheets)) {
