@@ -221,6 +221,10 @@ object ArtifactWriter {
             )
         }
 
+        // A body that is JSON but does not parse is not a table. Comma-splitting it writes the
+        // whole document into one row of a hundred and fifty columns, which is worse than no file;
+        // the model gets the position and can send the body again inside the same turn.
+        jsonProblem(content)?.let { return McpToolResult(it, true) }
         val sheets = sheetsOf(content, style)
         if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
@@ -333,6 +337,26 @@ object ArtifactWriter {
      * delimited body can never carry. An empty string is an empty cell, and nothing invents a word
      * for it.
      */
+    /**
+     * A body that starts as workbook JSON and does not parse, in words the model can act on.
+     *
+     * The audit-support control matrix arrived with one quote missing, and the delimited reader
+     * wrote all of it into a single row: the file opened as raw JSON smeared across 155 columns.
+     * A body that begins like a workbook is never read as a table.
+     */
+    private fun jsonProblem(content: String): String? {
+        val text = content.trim()
+        val looksJson = (text.startsWith("{") && text.take(200).contains("\"sheets\"")) ||
+            text.startsWith("[[") ||
+            text.startsWith("[\"")
+        if (!looksJson) return null
+        val error = runCatching { Json.parseToJsonElement(text) }.exceptionOrNull() ?: return null
+        val detail = error.message?.take(160)?.replace(Regex("""\s+"""), " ") ?: "it is not valid JSON"
+        return "The content looks like a JSON workbook but does not parse: $detail. No workbook " +
+            "was written. Send the same rows again as valid JSON (every value in double quotes), " +
+            "or write them as tab-separated lines."
+    }
+
     private fun jsonSheets(content: String, style: WorkbookStyle): List<WorkbookWriter.Sheet>? {
         val text = content.trim()
         if (!text.startsWith("[") && !text.startsWith("{")) return null

@@ -102,6 +102,23 @@ class ArtifactWriterTest {
      * inside their cell. The audit-support control matrix came back as thirty-one rows because the
      * testing steps were written across several lines in one cell.
      */
+    /**
+     * A JSON workbook with one quote missing is refused, not split on its commas. The audit-support
+     * control matrix arrived that way and landed as one row of 155 columns of raw JSON.
+     */
+    @Test
+    fun `a json body that does not parse writes no workbook`() {
+        val store = store()
+        val body = """{"sheets":[{"name":"Control_Matrix","rows":[["Control_ID","Description"],[C-03","Manual entries above 50,000"]]}]}"""
+        val result = ArtifactWriter.write(store, "conv-1", "controls.xlsx", "xlsx", body)
+        assertTrue("a broken JSON body is refused: ${result.text}", result.isError)
+        assertTrue(
+            "the refusal says what to do: ${result.text}",
+            result.text.contains("does not parse")
+        )
+        assertTrue("nothing was written", store.artifacts.value.isEmpty())
+    }
+
     @Test
     fun `a json body keeps a comma and a line break inside the cell`() {
         val store = store()
