@@ -521,8 +521,10 @@ def polish(path, keep_original=False):
         handle, temporary = tempfile.mkstemp(suffix=".xlsx")
         os.close(handle)
         workbook.save(temporary)
-        cached = _write_cached_values(temporary, computed, path)
+        cached = _write_cached_values(temporary, computed, path, workbook)
         report["cached"] = cached
+        if cached == 0 and report["formulas"] > 0:
+            report["reason"] = "formulas were evaluated but no sheet part matched them"
         check = openpyxl.load_workbook(temporary, data_only=True)
         if check.sheetnames != workbook.sheetnames:
             raise ValueError("the polished workbook lost a sheet")
@@ -534,7 +536,7 @@ def polish(path, keep_original=False):
         return report
 
 
-def _write_cached_values(path, computed, original):
+def _write_cached_values(path, computed, original, workbook=None):
     """Rewrites the workbook's sheet parts so each formula carries its value, and asks for a recalc."""
     if not computed:
         return 0
@@ -547,6 +549,14 @@ def _write_cached_values(path, computed, original):
     with zipfile.ZipFile(path) as source:
         workbook_xml = source.read("xl/workbook.xml").decode("utf-8")
         sheet_files = _sheet_files(source, workbook_xml)
+        if not sheet_files and workbook is not None:
+            # Every writer this pass runs behind numbers its sheet parts in order, so the order of
+            # the workbook's own sheets is the mapping when the relationships cannot be read. A
+            # cached value is worth having even when the bookkeeping around it is unusual.
+            sheet_files = {
+                "xl/worksheets/sheet%d.xml" % (index + 1): sheet.title
+                for index, sheet in enumerate(workbook.worksheets)
+            }
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as target:
             for item in source.infolist():
                 data = source.read(item.filename)

@@ -16,6 +16,7 @@ import dev.musaed.app.data.extensions.SkillPolicy
 import dev.musaed.app.TurnKeepAlive
 import dev.musaed.app.data.python.CodeRunner
 import dev.musaed.app.data.python.PythonRuntime
+import dev.musaed.app.data.python.WorkbookPolish
 import dev.musaed.app.data.python.PythonTool
 import dev.musaed.app.data.reconcile.ReconcileTool
 import dev.musaed.app.data.scale.ScaleTools
@@ -1198,6 +1199,9 @@ class ChatRepository(
     /** A file a tool wrote is moved into the artifacts folder, not read into memory to get there. */
     private fun saveWritten(name: String, written: File, mime: String, callId: String = ""): String {
         val extension = if (mime == "text/csv") "csv" else "xlsx"
+        // The reconciliation workbook is written here, in Kotlin, and it is the one that carries
+        // formulas and Arabic labels: it gets the same last hand a Python-written workbook gets.
+        if (extension == "xlsx") WorkbookPolish.polish(written, appContext)
         // The store hands back the record it wrote, so the binding here is the file's own id and
         // not a name matched later.
         val artifact = artifacts.saveFile(

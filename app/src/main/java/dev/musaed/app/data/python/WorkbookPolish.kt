@@ -1,7 +1,9 @@
 package dev.musaed.app.data.python
 
+import android.content.Context
 import android.util.Log
 import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 
 /**
@@ -22,11 +24,20 @@ object WorkbookPolish {
     private const val MODULE = "musaed_workbook"
     private const val TAG = "MusaedWorkbook"
 
-    /** Polishes an xlsx in place. Returns the module's own report, or null when it did not run. */
-    fun polish(file: File): String? {
+    /**
+     * Polishes an xlsx in place. Returns the module's own report, or null when it did not run.
+     *
+     * [context] is what lets the pass run outside a Python turn: the reconciliation tool writes
+     * its workbook in Kotlin, and that workbook is the one with formulas and Arabic labels, so it
+     * needs the pass even though no script has started the interpreter yet.
+     */
+    fun polish(file: File, context: Context? = null): String? {
         if (!file.isFile || !file.name.lowercase().endsWith(".xlsx")) return null
         return try {
-            if (!Python.isStarted()) return null
+            if (!Python.isStarted()) {
+                if (context == null) return null
+                Python.start(AndroidPlatform(context.applicationContext))
+            }
             val report = Python.getInstance().getModule(MODULE).callAttr("polish", file.absolutePath).toString()
             Log.i(TAG, "polished ${file.name}: $report")
             report
