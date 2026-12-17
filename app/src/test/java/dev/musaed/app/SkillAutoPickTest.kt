@@ -32,6 +32,13 @@ class SkillAutoPickTest {
             whenToUse = "Use when posting an entry for rent, depreciation or accruals."
         ),
         SkillAutoPick.Candidate(
+            skill = SelectedSkill("plugin:finance:financial-statements", "financial-statements", "finance", auto = true),
+            name = "financial-statements",
+            description = "Build the income statement and balance sheet with comparisons, the key " +
+                "metrics, the material variances and the follow-up questions.",
+            whenToUse = "Use when a period's statements have to be presented."
+        ),
+        SkillAutoPick.Candidate(
             skill = SelectedSkill("plugin:finance:variance-analysis", "variance-analysis", "finance", auto = true),
             name = "variance-analysis",
             description = "Decompose a variance into volume, mix and price against the budget.",
@@ -64,6 +71,18 @@ class SkillAutoPickTest {
             "no skill wins, and guessing one would apply the wrong shape",
             SkillAutoPick.pick("مرحبا، إيه الأخبار النهاردة؟", candidates())
         )
+    }
+
+    @Test
+    fun `a reconciliation request does not land on the journal entry`() {
+        // The live failure: a bank reconciliation request was picked as journal-entry, because a
+        // word every skill shares counted the same as the word that named the work. The request
+        // below is the shape of the one that failed.
+        val picked = SkillAutoPick.pick(
+            "طابق كشف البنك مع دفتر الأستاذ لشهر سبتمبر وعايز ورقة عمل بالمطابقة والفروق",
+            candidates()
+        )
+        assertEquals("reconciliation", picked?.name)
     }
 
     @Test
