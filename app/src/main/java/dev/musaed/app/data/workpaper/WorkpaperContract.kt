@@ -22,6 +22,15 @@ data class WorkpaperContract(
     val skill: String,
     /** Other names the same skill is offered under, such as its Arabic name. */
     val aliases: List<String> = emptyList(),
+    /**
+     * Where this shape came from, said plainly because the two sources are not equal.
+     *
+     * A shape measured from Claude's own workbook for the skill is evidence. A shape read off the
+     * skill's own SKILL.md is the skill's instruction, which is the next best thing and the only
+     * source left for a skill with no reference file. Nothing here is invented, and the difference
+     * is written down so it can be checked.
+     */
+    val source: String = "",
     /** The sheets the workpaper must have, in the order the reference has them. */
     val sheets: List<SheetRule>,
     /** The least number of data rows the whole workpaper must carry. */
@@ -80,7 +89,24 @@ data class WorkpaperContract(
         val names: List<String>,
         val minRows: Int = 1,
         /** A sheet the workpaper cannot do without. An optional sheet is reported, not refused. */
-        val required: Boolean = true
+        val required: Boolean = true,
+        /**
+         * What the sheet holds, said to the model before it writes.
+         *
+         * A sheet list alone gets the count right and the content wrong: five sheets of the wrong
+         * five things is not the reference's workbook. This is the sentence that tells the model
+         * what the reference puts in each one.
+         */
+        val holds: String = "",
+        /**
+         * The columns the sheet carries, one group per column, each group the words that name it.
+         *
+         * Only declared where the reference's own header row was measured: a column invented from
+         * prose would refuse a correct sheet that named it differently.
+         */
+        val columns: List<List<String>> = emptyList(),
+        /** The sheet a reader checks first: the summary the whole file is read through. */
+        val summary: Boolean = false
     ) {
         fun matches(sheetName: String): Boolean {
             val name = sheetName.trim().lowercase()
@@ -95,15 +121,24 @@ data class WorkpaperContract(
      * not cost two rounds of output tokens.
      */
     fun brief(): String = buildString {
-        append("## Workpaper shape for this skill (measured from the reference file)\n")
+        append("## Workpaper shape for this skill\n")
+        if (source.isNotBlank()) append("Where this shape comes from: $source\n")
         append("The workbook you hand over with write_file has ")
         append("${sheets.size} sheets, in this order:\n")
         sheets.forEachIndexed { index, rule ->
             append("${index + 1}. ${rule.names.first()}")
+            if (rule.summary) append(" - the summary sheet, the figures a reader checks first")
             if (rule.minRows > 1) append(" (at least ${rule.minRows} rows)")
             append('\n')
+            if (rule.holds.isNotBlank()) append("   holds: ${rule.holds}\n")
+            if (rule.columns.isNotEmpty()) {
+                append("   columns: ")
+                append(rule.columns.joinToString(" | ") { group -> group.first() })
+                append('\n')
+            }
         }
-        append("In all, at least $minRows rows. Each sheet opens on its own line as ")
+        if (minRows > 0) append("In all, at least $minRows rows. ")
+        append("Each sheet opens on its own line as ")
         append("\"## name\", a title block above the header as \"@ label: value\", a total row as ")
         append("\"!!label\". ")
         if (needsPeriod) append("State the period. ")
@@ -145,6 +180,29 @@ data class WorkpaperContract(
             val rows = dataRows(matched)
             if (rows < rule.minRows) {
                 problems += "«${matched.name}» has $rows data rows and needs at least ${rule.minRows}"
+            }
+            for (group in rule.columns) {
+                val found = matched.columns.any { column ->
+                    group.any { word -> column.header.contains(word, ignoreCase = true) }
+                }
+                if (!found) {
+                    problems += "«${matched.name}» has no «${group.first()}» column: that sheet " +
+                        "holds ${rule.holds}"
+                }
+            }
+        }
+        // The reference has its sheets in an order, and the order is part of the shape: the
+        // summary first, the population it summarises after it. A workbook with the right five
+        // sheets in the wrong order is not the reference's workbook.
+        val placed = this.sheets.mapNotNull { rule ->
+            val at = sheets.indexOfFirst { rule.matches(it.name) }
+            if (at >= 0) rule to at else null
+        }
+        placed.zipWithNext().forEach { (first, second) ->
+            if (second.second < first.second) {
+                problems += "the sheets are out of order: «${sheets[second.second].name}» comes " +
+                    "after «${sheets[first.second].name}», and this skill's workpaper has them as " +
+                    this.sheets.joinToString("، ") { it.names.first() }
             }
         }
         val total = sheets.sumOf { dataRows(it) }
@@ -239,9 +297,14 @@ data class WorkpaperContract(
 /**
  * The shape of each finance skill's workbook, as measured from Claude's own file for that skill.
  *
- * Only a skill with a measured reference has a contract. A shape invented from the skill's prose
- * would refuse correct work, which is worse than no contract at all, so a skill without one is
- * written as before until its reference is in hand.
+ * Every finance skill has one, and each says where its shape came from. Three were measured from
+ * Claude's own workbook for that skill - journal-entry and journal-entry-prep share one file,
+ * reconciliation and variance-analysis have their own. The other four have no reference file in
+ * hand, so their shape is read off the skill's own SKILL.md: the instruction the skill ships, which
+ * is the next best evidence after a measurement and better than leaving the shape to the model. A
+ * shape invented from nothing would refuse correct work, so nothing here is invented, and the
+ * floors on a prose-derived shape are set low - the pieces must be there, the row counts are not
+ * the claim.
  */
 object WorkpaperContracts {
 
@@ -302,17 +365,76 @@ object WorkpaperContracts {
     )
 
     /**
-     * variance-analysis, where the analytical step is the whole of the value.
+     * variance-analysis, measured from claude-8aaedaee.xlsx and completed from the skill itself.
      *
-     * Claude split the variance into volume, mix and price. Ours merged volume and mix, the total
-     * still reconciled, and the mix drag - the line that says which products moved the margin -
-     * disappeared from the answer. No sheets are required here because this app's reference for the
-     * skill's layout has not been measured; the decomposition is, and it is what goes missing.
+     * The reference is five sheets in this order: الملخص 17x7, التحليل الشهري 15x13, أعلى 10 13x5,
+     * المصروفات 244x7, الميزانية 8x2. Every figure on the first three is a formula off the last two
+     * - COUNTIF, SUMIF, SUMIFS, LARGE - so the workbook recalculates instead of carrying a pasted
+     * summary, which is the difference between a workpaper and a tidy report.
+     *
+     * The sixth sheet, تفكيك التباين, is not in the reference: an expense workbook has no volume and
+     * mix to decompose. It comes from the skill's own text, and it is where the rule that already
+     * enforced the three-way decomposition now lands.
      */
     val VARIANCE_ANALYSIS = WorkpaperContract(
         skill = "variance-analysis",
-        aliases = listOf("تحليل التباين"),
-        sheets = emptyList(),
+        aliases = listOf("تحليل التباين", "تحليل الانحرافات"),
+        source = "measured: claude-8aaedaee.xlsx (الملخص، التحليل الشهري، أعلى 10، المصروفات، " +
+            "الميزانية) + SKILL.md (تفكيك التباين)",
+        sheets = listOf(
+            WorkpaperContract.SheetRule(
+                names = listOf("الملخص", "summary"),
+                minRows = 3,
+                holds = "one line per category: the count of movements, the total spent, the " +
+                    "average movement, the annual budget, the variance against it and the share " +
+                    "of the budget consumed",
+                columns = listOf(
+                    listOf("التصنيف", "category"),
+                    listOf("إجمالي المصروف", "المصروف", "total"),
+                    listOf("الميزانية", "budget"),
+                    listOf("الفرق", "الانحراف", "variance")
+                ),
+                summary = true
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("تفكيك التباين", "تفكيك", "decomposition"),
+                minRows = 4,
+                holds = "one line per driver - volume, mix, price - each with its contribution, " +
+                    "and the total they add up to"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("التحليل الشهري", "شهري", "monthly"),
+                minRows = 3,
+                holds = "every category by month, twelve months across and the category total at " +
+                    "the end, each cell a SUMIFS over the population"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("أعلى 10", "أعلى", "top 10", "top"),
+                minRows = 5,
+                holds = "the ten largest movements with date, vendor, category, branch and amount"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("المصروفات", "expenses"),
+                minRows = 10,
+                holds = "the whole expense population, one row per movement, nothing summarised " +
+                    "away - every other sheet is built from this one",
+                columns = listOf(
+                    listOf("التاريخ", "date"),
+                    listOf("المورد", "vendor"),
+                    listOf("التصنيف", "category"),
+                    listOf("المبلغ", "amount")
+                )
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("الميزانية", "budget"),
+                minRows = 3,
+                holds = "the budget by category, the figure every variance is measured against",
+                columns = listOf(
+                    listOf("التصنيف", "category"),
+                    listOf("الميزانية", "budget")
+                )
+            )
+        ),
         minRows = 0,
         needsPeriod = false,
         needsSource = false,
@@ -324,7 +446,7 @@ object WorkpaperContracts {
                     "lines with their contributions, and show that the three add up to the total",
                 quote = "«Three-way decomposition (separating mix)» - Volume Effect, Price Effect, " +
                     "Mix Effect - and «Verification: Volume Effect + Price Effect = Total Variance»",
-                sheetNames = listOf("تباين", "variance", "تحليل"),
+                sheetNames = listOf("تفكيك", "تباين", "decomposition", "variance"),
                 // The mix line is the one that goes missing: a two-way split reconciles and still
                 // loses it. The arithmetic is checked by check-variance.py, which reads any layout.
                 words = listOf("المزيج", "mix")
@@ -333,16 +455,42 @@ object WorkpaperContracts {
     )
 
     /**
-     * reconciliation, where an unmatched item is only useful once it is classified.
+     * reconciliation, measured from claude-reconciliation-september-2026-26a82ce5.xlsx.
      *
-     * A count of unmatched items says how many; the type says what to do about them - a cheque in
-     * flight is timing, a bank charge is a missing entry, an unrecorded deposit is a customer
-     * problem. The reference's own workbook carries that classification.
+     * Four sheets in this order: التسوية البنكية 39x3, دفتر الأستاذ 315x13, كشف البنك 641x9,
+     * المطابقة اليومية 32x10. Until now this shape existed only in code - ReconcileReport built it -
+     * so a reconciliation the model wrote itself was held to nothing. Now the same four sheets are
+     * required of either route, which is also how the classification rule gets a sheet to land in.
      */
     val RECONCILIATION = WorkpaperContract(
         skill = "reconciliation",
         aliases = listOf("التسوية البنكية", "المطابقة"),
-        sheets = emptyList(),
+        source = "measured: claude-reconciliation-september-2026-26a82ce5.xlsx",
+        sheets = listOf(
+            WorkpaperContract.SheetRule(
+                names = listOf("التسوية البنكية", "التسوية", "reconciliation"),
+                minRows = 3,
+                holds = "the balance per the bank, the balance per the ledger, the reconciling " +
+                    "items between them and the check that the two sides agree",
+                summary = true
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("دفتر الأستاذ", "ledger", "gl"),
+                minRows = 5,
+                holds = "the whole ledger population with debit, credit and running balance"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("كشف البنك", "كشف", "bank statement", "statement"),
+                minRows = 5,
+                holds = "every statement line as it was extracted, with the running balance"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("المطابقة اليومية", "المطابقة", "daily match", "matching"),
+                minRows = 3,
+                holds = "every day matched or not, and every unmatched item typed: a cheque in " +
+                    "flight, a bank charge, a deposit in transit"
+            )
+        ),
         minRows = 0,
         needsPeriod = false,
         needsSource = false,
@@ -354,13 +502,181 @@ object WorkpaperContracts {
                     "charge, a deposit in transit - rather than only counting them",
                 quote = "«Reconciling Item Categorization» - outstanding checks, deposits in " +
                     "transit, in-transit transactions - each with its expected resolution",
-                sheetNames = listOf("المطابقة", "التسوية", "reconciliation", "unmatched"),
+                sheetNames = listOf("المطابقة اليومية", "المطابقة", "daily", "unmatched"),
                 words = listOf("غير مطابق", "unmatched", "معلقة", "in transit")
             )
         )
     )
 
-    private val ALL = listOf(JOURNAL_ENTRY_PREP, JOURNAL_ENTRY, VARIANCE_ANALYSIS, RECONCILIATION)
+    /**
+     * financial-statements, from the skill's own §6 Output: the formatted statement with its
+     * comparisons, the key metrics summary, the material variances with investigation flags, and
+     * the follow-up questions for what is not explained.
+     *
+     * No reference workbook for this skill is in hand, so this shape is the skill's instruction
+     * rather than a measurement, and the floors are set low on purpose: what is enforced is that
+     * the four pieces are there, not how many rows each one takes.
+     */
+    val FINANCIAL_STATEMENTS = WorkpaperContract(
+        skill = "financial-statements",
+        aliases = listOf("قائمة الدخل", "القوائم المالية"),
+        source = "prose: SKILL.md §6 Output (1-4)",
+        sheets = listOf(
+            WorkpaperContract.SheetRule(
+                names = listOf("قائمة الدخل", "الدخل", "income statement", "p&l"),
+                minRows = 4,
+                holds = "the statement itself, period by period, with the comparison column and " +
+                    "the variance beside each line",
+                summary = true
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("ملخص المؤشرات", "المؤشرات", "metrics"),
+                minRows = 3,
+                holds = "the key metrics: gross, operating and net margin, and the ratios the " +
+                    "statement implies"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("الانحرافات", "الانحراف", "variances"),
+                minRows = 3,
+                holds = "the material variances only, each flagged for investigation or not, " +
+                    "with the reason where one is known"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("أسئلة المتابعة", "المتابعة", "follow-up", "questions"),
+                minRows = 2,
+                holds = "the questions a reviewer would ask about the variances that are not " +
+                    "explained"
+            )
+        ),
+        minRows = 0
+    )
+
+    /**
+     * sox-testing, from the skill's own §7 Output: control matrix, sample selections with the
+     * method, the testing workpaper, the results, and the deficiency evaluation with remediation.
+     *
+     * Prose-derived, like the two below it: no reference workbook for this skill is in hand.
+     */
+    val SOX_TESTING = WorkpaperContract(
+        skill = "sox-testing",
+        aliases = listOf("اختبار الضوابط", "ضوابط sox"),
+        source = "prose: SKILL.md §7 Output (1-6)",
+        sheets = listOf(
+            WorkpaperContract.SheetRule(
+                names = listOf("مصفوفة الضوابط", "الضوابط", "control matrix", "controls"),
+                minRows = 4,
+                holds = "one line per control: its id, the area it covers, the assertion, its " +
+                    "type and frequency, the owner and the design conclusion",
+                summary = true
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("اختيار العينة", "العينة", "sample"),
+                minRows = 3,
+                holds = "the population, the selection method, the sample size and the items " +
+                    "picked, so the selection can be repeated"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("ورقة الاختبار", "الاختبار", "testing workpaper", "test"),
+                minRows = 4,
+                holds = "the control, the test steps, the evidence inspected and the result for " +
+                    "each sampled item"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("نتائج الاختبار", "النتائج", "results"),
+                minRows = 3,
+                holds = "the exceptions found, the error rate and the conclusion on operating " +
+                    "effectiveness"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("القصور", "الإجراءات التصحيحية", "deficien", "remediation"),
+                minRows = 2,
+                holds = "each exception classified as a deficiency, significant deficiency or " +
+                    "material weakness, with the remediation proposed"
+            )
+        ),
+        minRows = 0
+    )
+
+    /**
+     * close-management, from the skill's own sections: the close status dashboard, the task
+     * sequencing with its dependency map and critical path, and the metrics the close is tracked by.
+     *
+     * Prose-derived: no reference workbook for this skill is in hand.
+     */
+    val CLOSE_MANAGEMENT = WorkpaperContract(
+        skill = "close-management",
+        aliases = listOf("إغلاق الفترة", "الإغلاق الشهري", "month-end close"),
+        source = "prose: SKILL.md (Close Status Dashboard, Task Sequencing and Dependencies, " +
+            "Close Metrics to Track Over Time)",
+        sheets = listOf(
+            WorkpaperContract.SheetRule(
+                names = listOf("لوحة حالة الإغلاق", "لوحة الحالة", "dashboard", "status"),
+                minRows = 4,
+                holds = "every close task with its close day, owner, status and due date, so the " +
+                    "state of the close is one sheet",
+                summary = true
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("خريطة التبعيات", "التبعيات", "dependenc", "critical path"),
+                minRows = 3,
+                holds = "which task depends on which, what each one blocks, and the critical path " +
+                    "through them"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("مؤشرات الإغلاق", "المؤشرات", "metrics"),
+                minRows = 2,
+                holds = "the close metrics over time: days to close, tasks open, aging of the " +
+                    "oldest item"
+            )
+        ),
+        minRows = 0
+    )
+
+    /**
+     * audit-support, from the skill's own sections: the scoping of significant accounts and their
+     * assertions, the sample selection, the testing documentation, and the deficiency classification.
+     *
+     * Prose-derived: no reference workbook for this skill is in hand.
+     */
+    val AUDIT_SUPPORT = WorkpaperContract(
+        skill = "audit-support",
+        aliases = listOf("دعم المراجعة", "المراجعة الداخلية"),
+        source = "prose: SKILL.md (SOX 404 Control Testing Methodology, Sample Selection " +
+            "Approaches, Testing Documentation Standards, Control Deficiency Classification)",
+        sheets = listOf(
+            WorkpaperContract.SheetRule(
+                names = listOf("نطاق الاختبار", "النطاق", "scope", "scoping"),
+                minRows = 3,
+                holds = "the significant accounts in scope, each one's relevant assertions, and " +
+                    "whether design or operating effectiveness is being tested",
+                summary = true
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("اختيار العينة", "العينة", "sample"),
+                minRows = 3,
+                holds = "the population, the method used to pick from it and the sample size with " +
+                    "its basis"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("ورقة العمل", "الاختبار", "workpaper", "testing"),
+                minRows = 4,
+                holds = "the control tested, the steps, the evidence kept and the result for each " +
+                    "sampled item"
+            ),
+            WorkpaperContract.SheetRule(
+                names = listOf("تصنيف القصور", "القصور", "deficien", "classification"),
+                minRows = 2,
+                holds = "every exception classified, the aggregation of them, and the conclusion " +
+                    "each classification leads to"
+            )
+        ),
+        minRows = 0
+    )
+
+    private val ALL = listOf(
+        JOURNAL_ENTRY_PREP, JOURNAL_ENTRY, VARIANCE_ANALYSIS, RECONCILIATION,
+        FINANCIAL_STATEMENTS, SOX_TESTING, CLOSE_MANAGEMENT, AUDIT_SUPPORT
+    )
 
     /** The contract for a skill, by the name the model sees, or null when it has no measured shape. */
     fun of(skill: String?): WorkpaperContract? {

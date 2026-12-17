@@ -121,13 +121,54 @@ class WorkpaperContractTest {
     }
 
     @Test
-    fun `a skill with no measured shape writes as before`() {
-        val store = store()
-        val result = ArtifactWriter.write(
-            store, "conv-1", "close.xlsx", "xlsx", thinBody(),
-            contract = WorkpaperContracts.of("close-management")
+    fun `every finance skill refuses a single flat sheet`() {
+        // The defect the owner found: with the same request, a skill produced one flat sheet while
+        // Claude's reference for it has four or five. Every one of the eight now has a shape, and a
+        // one-sheet body must not reach the user under any of them.
+        val skills = listOf(
+            "journal-entry", "journal-entry-prep", "variance-analysis", "reconciliation",
+            "financial-statements", "sox-testing", "close-management", "audit-support"
         )
-        assertFalse("no contract, no refusal: ${result.text}", result.isError)
+        for (skill in skills) {
+            val store = store()
+            val result = ArtifactWriter.write(
+                store, "conv-1", "$skill.xlsx", "xlsx", thinBody(),
+                contract = WorkpaperContracts.of(skill)
+            )
+            assertTrue("$skill accepted a flat sheet: ${result.text}", result.isError)
+            assertTrue("$skill: nothing reached the files list", store.artifacts.value.isEmpty())
+            assertTrue(
+                "$skill does not say which sheet is missing: ${result.text}",
+                result.text.contains("sheets")
+            )
+        }
+    }
+
+    @Test
+    fun `every finance skill has a shape and says where it came from`() {
+        val skills = listOf(
+            "journal-entry", "journal-entry-prep", "variance-analysis", "reconciliation",
+            "financial-statements", "sox-testing", "close-management", "audit-support"
+        )
+        for (skill in skills) {
+            val contract = WorkpaperContracts.of(skill)
+            assertNotNull("$skill has no shape", contract)
+            assertTrue("$skill does not say its source", contract!!.source.isNotBlank())
+            assertTrue("$skill has no sheets", contract.sheets.size >= 3)
+            assertTrue(
+                "$skill does not name the sheet a reader checks first",
+                contract.sheets.first().summary
+            )
+            val brief = contract.brief()
+            for (rule in contract.sheets) {
+                assertTrue(
+                    "$skill's brief omits «${rule.names.first()}»",
+                    brief.contains(rule.names.first())
+                )
+            }
+            assertTrue("$skill's brief does not name the summary sheet",
+                brief.contains("the summary sheet"))
+        }
     }
 
     @Test
@@ -139,11 +180,39 @@ class WorkpaperContractTest {
         assertTrue(brief, brief.contains("check row"))
     }
 
+    /** The variance workpaper as the reference has it: six sheets, the population, the budget. */
+    private fun varianceBody(decomposition: String): String = buildString {
+        appendLine("## الملخص")
+        appendLine("التصنيف,عدد الحركات,إجمالي المصروف,الميزانية,الفرق")
+        appendLine("إيجار,12,600000,52000,548000")
+        appendLine("رواتب,12,250000,21000,229000")
+        appendLine("صيانة,8,120000,56000,64000")
+        appendLine("## تفكيك التباين")
+        appendLine("البند,الأثر")
+        append(decomposition)
+        appendLine("## التحليل الشهري")
+        appendLine("التصنيف,يناير,فبراير,الإجمالي")
+        appendLine("إيجار,50000,50000,600000")
+        appendLine("رواتب,20000,20000,250000")
+        appendLine("صيانة,10000,10000,120000")
+        appendLine("## أعلى 10")
+        appendLine("التاريخ,المورد,التصنيف,الفرع,المبلغ")
+        repeat(5) { appendLine("2026-04-2${it + 1},ورشة النخبة,صيانة,الرياض,20000") }
+        appendLine("## المصروفات")
+        appendLine("التاريخ,المورد,التصنيف,الفرع,طريقة الدفع,المبلغ,ملاحظات")
+        repeat(10) { appendLine("2026-01-0${(it % 9) + 1},شركة درب,مواصلات,الرياض,نقدي,13825.20,") }
+        appendLine("## الميزانية")
+        appendLine("التصنيف,الميزانية")
+        appendLine("إيجار,52000")
+        appendLine("رواتب,21000")
+        appendLine("صيانة,56000")
+    }
+
     @Test
     fun `a variance analysis with no mix line at all is refused, quoting the skill`() {
-        val noMix = "## تحليل التباين\nالبند,الأثر\nأثر الحجم,12000\nأثر السعر,3000\nالإجمالي,15000\n"
+        val noMix = "أثر الحجم,12000\nأثر السعر,3000\nالإجمالي,15000\n"
         val result = ArtifactWriter.write(
-            store(), "conv-1", "variance.xlsx", "xlsx", noMix,
+            store(), "conv-1", "variance.xlsx", "xlsx", varianceBody(noMix),
             contract = WorkpaperContracts.of("variance-analysis")
         )
         assertTrue("the mix line is the one that goes missing: ${result.text}", result.isError)
@@ -156,9 +225,9 @@ class WorkpaperContractTest {
         // Honest about what a word-based rule can do: «أثر الحجم والمزيج» names the mix, so the
         // contract cannot tell it from a separate line. The arithmetic is what refuses it -
         // check-variance.py's selftest builds exactly this line and fails on it.
-        val merged = "## تحليل التباين\nالبند,الأثر\nأثر الحجم والمزيج,-4000\nالإجمالي,-4000\n"
+        val merged = "أثر الحجم والمزيج,-4000\nالإجمالي,-4000\n"
         val result = ArtifactWriter.write(
-            store(), "conv-1", "variance.xlsx", "xlsx", merged,
+            store(), "conv-1", "variance.xlsx", "xlsx", varianceBody(merged),
             contract = WorkpaperContracts.of("variance-analysis")
         )
         assertFalse("a word rule cannot tell a merged line apart: ${result.text}", result.isError)
@@ -166,10 +235,9 @@ class WorkpaperContractTest {
 
     @Test
     fun `a variance analysis with the three drivers is written`() {
-        val threeWay = "## تحليل التباين\nالبند,الأثر\nأثر الحجم,12000\nأثر المزيج,-9000\n" +
-            "أثر السعر,3000\nالإجمالي,6000\n"
+        val threeWay = "أثر الحجم,12000\nأثر المزيج,-9000\nأثر السعر,3000\nالإجمالي,6000\n"
         val result = ArtifactWriter.write(
-            store(), "conv-1", "variance.xlsx", "xlsx", threeWay,
+            store(), "conv-1", "variance.xlsx", "xlsx", varianceBody(threeWay),
             contract = WorkpaperContracts.of("variance-analysis")
         )
         assertFalse("the decomposition is there: ${result.text}", result.isError)
@@ -182,7 +250,10 @@ class WorkpaperContractTest {
         assertNotNull(WorkpaperContracts.of("قيد اليومية"))
         assertNotNull("reconciliation has its classification rule", WorkpaperContracts.of("reconciliation"))
         assertNotNull("and variance-analysis its three drivers", WorkpaperContracts.of("variance-analysis"))
-        assertNull("a skill with nothing measured has no contract", WorkpaperContracts.of("sox-testing"))
+        assertNotNull("sox-testing's shape is its SKILL.md", WorkpaperContracts.of("sox-testing"))
+        assertNotNull("and audit-support's", WorkpaperContracts.of("audit-support"))
+        assertNotNull("and close-management's", WorkpaperContracts.of("close-management"))
+        assertNotNull("and financial-statements'", WorkpaperContracts.of("financial-statements"))
         assertNull(WorkpaperContracts.of(null))
     }
 }
