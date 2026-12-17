@@ -584,8 +584,10 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         Graph.chat.currentId.value?.let { id -> compose.runOnIdle { Graph.chat.openChat(id) } }
         if (expected.isNullOrBlank()) {
             awaitTrue(timeoutMs) { hasDesc("إرسال") }
+            true
         } else {
             awaitTrue(timeoutMs) { hasText(expected) }
+            true
         }
     }.getOrDefault(false)
 
