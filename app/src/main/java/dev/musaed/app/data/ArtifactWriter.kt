@@ -254,6 +254,27 @@ object ArtifactWriter {
             // A CSV has no sheet title to fall back on, so the name is cleaned on its own.
             val fileName = safeName(name, cleanFormat)
             val body = if (content.endsWith("\n")) content else content + "\n"
+            // A permitted CSV is measured as the table it is, not waved through because the
+            // request allowed the format: the population and the totals are checked here the way
+            // write_query and run_python already check them, and a refusal names the figures.
+            if (contract != null) {
+                val problems = dev.musaed.app.data.workpaper.WorkpaperFileGate.problemsCsvText(
+                    contract = contract,
+                    text = body,
+                    fileName = fileName,
+                    sources = sources,
+                    declared = declared,
+                    allowCsv = true
+                )
+                if (problems.isNotEmpty()) {
+                    return McpToolResult(
+                        "No file was written: the table is not the workpaper yet.\n" +
+                            problems.joinToString("\n") { "- $it" } +
+                            "\n" + contract.deliverable(declared),
+                        true
+                    )
+                }
+            }
             ensureWriteNotInterrupted()
             val artifact = store.save(
                 name = fileName,

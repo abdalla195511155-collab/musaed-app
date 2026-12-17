@@ -6,6 +6,7 @@ import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.ArtifactWriter
 import dev.musaed.app.data.scale.ScaleTools
 import dev.musaed.app.data.scale.SourceFile
+import dev.musaed.app.data.workpaper.SourcePopulation
 import dev.musaed.app.data.workpaper.WorkpaperContracts
 import dev.musaed.app.data.workpaper.WorkpaperFileGate
 import java.io.File
@@ -53,7 +54,9 @@ class FormatPermissionRoutesTest {
     }
 
     @Test
-    fun `the write_file route measures a CSV the request did ask for, and does not refuse it for being one`() {
+    fun `a permitted CSV is measured as a table, not waved through for its format`() {
+        // The permission says the request asked for a table, not that the figures stop being
+        // checked. One row is not a workpaper, and the refusal is about the rows, not the format.
         val allowed = ArtifactWriter.write(
             store(), "conv-1", "reconciliation.csv", "csv",
             "رقم الحركة,الحالة\n1,متطابقة\n",
@@ -61,9 +64,54 @@ class FormatPermissionRoutesTest {
             allowCsv = true
         )
         assertFalse(
-            "with the request's permission the format rule is not what stands in the way: ${allowed.text}",
+            "the refusal is not about the format: ${allowed.text}",
             allowed.text.contains("Excel workbook")
         )
+        assertTrue("it is measured as a table: ${allowed.text}", allowed.isError)
+    }
+
+    @Test
+    fun `a permitted CSV carrying a tenth of the population is refused on its population`() {
+        val body = buildString {
+            appendLine("رقم الحركة,المبلغ,الحالة")
+            repeat(12) { appendLine("${it + 1},100.00,متطابقة") }
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.csv", "csv", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = listOf(
+                SourcePopulation("statement.pdf", SourcePopulation.Kind.STATEMENT, 1500)
+            ),
+            allowCsv = true
+        )
+        assertTrue(
+            "a short population is refused even when the format is allowed: ${result.text}",
+            result.isError
+        )
+        assertTrue("it quotes the source's own count: ${result.text}", result.text.contains("1500"))
+    }
+
+    @Test
+    fun `a permitted CSV with a short total is refused on its totals`() {
+        val body = buildString {
+            appendLine("م,التاريخ,مدين,دائن,الرصيد")
+            repeat(30) { appendLine("${it + 1},2026-09-01,100.00,0.00,${(it + 1) * 100}.00") }
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.csv", "csv", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = listOf(
+                SourcePopulation(
+                    name = "statement.pdf",
+                    kind = SourcePopulation.Kind.STATEMENT,
+                    rows = 30,
+                    debitTotal = 5000.0
+                )
+            ),
+            allowCsv = true
+        )
+        assertTrue("a short total is refused: ${result.text}", result.isError)
+        assertTrue("the refusal names the total: ${result.text}", result.text.contains("debit total"))
     }
 
     @Test

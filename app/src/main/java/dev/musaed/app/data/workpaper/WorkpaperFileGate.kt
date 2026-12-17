@@ -1,6 +1,7 @@
 package dev.musaed.app.data.workpaper
 
 import dev.musaed.app.data.extract.TextExtraction
+import dev.musaed.app.data.reconcile.Money
 import dev.musaed.app.data.extract.WorkbookWriter
 import java.io.File
 
@@ -20,6 +21,10 @@ object WorkpaperFileGate {
 
     /** The same ceiling the extractors work to. */
     private const val MAX_BYTES = 25L * 1024 * 1024
+
+    /** The columns a table's totals are read from, the same words the workbook rules use. */
+    private val DEBIT_WORDS = listOf("مدين", "debit")
+    private val CREDIT_WORDS = listOf("دائن", "credit")
 
     /**
      * What is wrong with a produced workbook, in words the model can act on. Empty when it passes.
@@ -83,18 +88,61 @@ object WorkpaperFileGate {
             )
         }
         if (!file.isFile || file.length() > MAX_BYTES) return emptyList()
-        val lines = runCatching { file.readLines() }.getOrNull() ?: return emptyList()
-        if (lines.isEmpty()) return listOf("the file «${file.name}» is empty, so it holds no table")
+        val text = runCatching { file.readText() }.getOrNull() ?: return emptyList()
+        return problemsCsvText(contract, text, file.name, sources, declared, allowCsv = true)
+    }
+
+    /**
+     * The same rules applied to a table that has not been written yet.
+     *
+     * A permitted CSV used to be saved the moment the format was allowed, so the permission was a
+     * door with no room behind it: the rows, the population and the totals went unmeasured on the
+     * route the model uses most. A CSV the request asked for is measured as the table it is - its
+     * population against the source, its totals against the source, and the integrity rules that
+     * mean anything for a flat table. What it cannot be held to is formulas and number formats,
+     * because it has none.
+     */
+    fun problemsCsvText(
+        contract: WorkpaperContract?,
+        text: String,
+        fileName: String,
+        sources: List<SourcePopulation> = emptyList(),
+        declared: DeclaredShape? = null,
+        allowCsv: Boolean = false
+    ): List<String> {
+        if (contract == null) return emptyList()
+        if (!allowCsv) {
+            return listOf(
+                "the workbook was written as a CSV and the request did not ask for one: a " +
+                    "skill's workpaper is an Excel file, and a flat file is not the same " +
+                    "deliverable. Write it as xlsx, or ask the user whether a CSV is what he wants"
+            )
+        }
+        val lines = text.lines().filter { it.isNotBlank() }
+        if (lines.isEmpty()) return listOf("the file «$fileName» is empty, so it holds no table")
         val header = lines.first().split(',').map { it.trim().trim('"') }
-        val rows = lines.drop(1).filter { it.isNotBlank() }
+        val rows = lines.drop(1)
+        val debitAt = header.indexOfFirst { column ->
+            DEBIT_WORDS.any { column.contains(it, ignoreCase = true) }
+        }
+        val creditAt = header.indexOfFirst { column ->
+            CREDIT_WORDS.any { column.contains(it, ignoreCase = true) }
+        }
+        fun cell(line: String, at: Int): String? =
+            if (at < 0) null else line.split(',').getOrNull(at)?.trim()?.trim('"')
+        fun amount(line: String, at: Int): Double =
+            cell(line, at)?.replace(",", "")?.trim()?.toDoubleOrNull() ?: 0.0
         val facts = SheetFacts(
-            name = file.nameWithoutExtension,
+            name = fileName.substringBeforeLast('.'),
             rows = rows.size,
             headers = header,
             text = lines.joinToString(" "),
             hasCheckRow = lines.any { line ->
                 listOf("فحص", "الفرق", "check", "difference").any { line.contains(it, ignoreCase = true) }
-            }
+            },
+            // The totals are the figures a short table is caught on, so a CSV carries them too.
+            debitSum = if (debitAt < 0) null else Money.round2(rows.sumOf { amount(it, debitAt) }),
+            creditSum = if (creditAt < 0) null else Money.round2(rows.sumOf { amount(it, creditAt) })
         )
         return WorkpaperGate.problems(contract, listOf(facts), sources, declared)
     }
