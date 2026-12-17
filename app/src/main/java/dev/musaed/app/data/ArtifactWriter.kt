@@ -92,7 +92,12 @@ object ArtifactWriter {
             "anything derived to cents. A numeric cell holds a number, never a word: when a figure " +
             "is unknown write 0 and say so in a note column. In an Arabic label a sign or a " +
             "parenthesis goes at the end, \u00abإيداعات في الطريق (+)\u00bb, never at the start: a " +
-            "leading (+) joins the words of the label when the sheet is exported.",
+            "leading (+) joins the words of the label when the sheet is exported. When a cell's " +
+            "text itself contains a comma, separate the fields with a tab instead of a comma: a " +
+            "tab cannot appear inside a cell, so nothing splits. Leave an empty cell empty - two " +
+            "delimiters in a row - and never write the word EMPTY or a dash in its place. Write " +
+            "the number a cell should show, not the expression that produces it: 495000, never " +
+            "540000-45000.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +
@@ -137,9 +142,19 @@ object ArtifactWriter {
     private val YEAR_IN_NAME = Regex("""\b(19|20)\d{2}\b""")
     private val WHITESPACE_RUN = Regex("""\s+""")
 
-    /** The rows of a CSV body, as the sheet will hold them. */
+    /**
+     * The rows of a CSV body, as the sheet will hold them.
+     *
+     * A tab is the delimiter when the body has one. Arabic prose is full of commas - a cell that
+     * reads «اعتماد القيود فوق 50,000 ريال» is one cell, not two - and a model that writes that
+     * without quoting splits the row into fragments that land in the wrong columns. A tab cannot
+     * appear inside a cell, so a body written with tabs can never split where it should not.
+     */
     private fun rows(content: String): List<List<String>> =
-        Csv.parse(content.trim('\n'), ',').rows.filterNot { row -> row.size == 1 && row[0].isBlank() }
+        Csv.parse(content.trim('\n'), delimiterOf(content))
+            .rows.filterNot { row -> row.size == 1 && row[0].isBlank() }
+
+    private fun delimiterOf(content: String): Char = if (content.contains('\t')) '\t' else ','
 
     /**
      * Writes one file and answers the model in words it can repeat to the user: the name, the
@@ -275,7 +290,8 @@ object ArtifactWriter {
                 line.startsWith("|") && line.count { it == '|' } >= 2
             } ?: false
             val parsed = (if (pipeTable) markdownRows(table) else {
-                Csv.parse(table.joinToString("\n").trim('\n'), ',').rows
+                val body = table.joinToString("\n").trim('\n')
+                Csv.parse(body, delimiterOf(body)).rows
             })
                 // Ids and file names are not data: a cell carrying a UUID is noise the model
                 // copied from a file list, and it is stripped before it lands in a sheet. The
