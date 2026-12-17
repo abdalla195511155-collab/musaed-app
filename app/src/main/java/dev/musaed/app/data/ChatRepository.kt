@@ -691,6 +691,7 @@ class ChatRepository(
                 var continuations = 0
                 var continuationNudge = ""
                 var ceiling = key.outputCeiling
+                var nudged = false
 
                 try {
                     var round = 0
@@ -700,6 +701,16 @@ class ChatRepository(
                     while (true) {
                         if (!closing) {
                             val overBudget = clock() > turnDeadline
+                            if (round == TOOL_ROUND_NUDGE_AT && !nudged) {
+                                nudged = true
+                                setMessages(
+                                    _messages.value + ChatMessage(
+                                        role = ChatMessage.Role.SYSTEM,
+                                        content = "فات $round جولة من $maxToolRounds. ابدأ تكتب الملف " +
+                                            "اللي المستخدم طالبه باللي عندك دلوقتي، وكمّل التفاصيل بعده."
+                                    )
+                                )
+                            }
                             if (round >= maxToolRounds || overBudget) {
                                 closing = true
                                 noteStop(
@@ -1812,8 +1823,22 @@ class ChatRepository(
          * against took twelve command executions. The number is a guard against a model that loops
          * forever, not a guess at how much work a job needs, so it is high enough for the work and
          * the honest end of it is visible: reaching the ceiling asks the model to close out.
+         *
+         * It was forty, and the measured reconciliation used all forty and was still working when
+         * it ran out: the workbook was complete and the answer was cut to a line. A tool-heavy job
+         * legitimately needs more than that, so the ceiling is eighty, and at
+         * [TOOL_ROUND_NUDGE_AT] the model is told to start writing its output with what it has
+         * instead of discovering the ceiling at the end.
          */
-        const val MAX_TOOL_ROUNDS = 40
+        const val MAX_TOOL_ROUNDS = 80
+
+        /**
+         * The round at which the model is asked to begin its output.
+         *
+         * Three quarters of the way through: early enough that the file gets written, late enough
+         * that it is not cutting its own research short.
+         */
+        const val TOOL_ROUND_NUDGE_AT = 60
 
         /**
          * How many times a reply cut by the output ceiling is carried on before the person is told.

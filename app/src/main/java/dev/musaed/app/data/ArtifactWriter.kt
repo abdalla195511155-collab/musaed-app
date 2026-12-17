@@ -86,7 +86,12 @@ object ArtifactWriter {
             "is quoted, because a comma inside a cell splits it in two. A dash, \"-\", is read as " +
             "nothing and shown as a dash in an amount column; leave a cell empty rather than " +
             "writing a word for zero. A figure that is derived can be written as a formula, such " +
-            "as =SUM(C2:C40), and the workbook stores its value as well.",
+            "as =SUM(C2:C40), and the workbook stores its value as well. Amounts are money: write " +
+            "each with two decimals (1234.50) so the column is formatted as money, and round " +
+            "anything derived to cents. A numeric cell holds a number, never a word: when a figure " +
+            "is unknown write 0 and say so in a note column. In an Arabic label a sign or a " +
+            "parenthesis goes at the end, \u00abإيداعات في الطريق (+)\u00bb, never at the start: a " +
+            "leading (+) joins the words of the label when the sheet is exported.",
         inputSchema = """{"type":"object","properties":{""" +
             """"name":{"type":"string","description":"file name, for example reconciliation-nov.xlsx"},""" +
             """"format":{"type":"string","enum":["csv","xlsx"],"description":"csv or xlsx"},""" +

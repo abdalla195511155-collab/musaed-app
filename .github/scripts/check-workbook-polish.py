@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Checks the workbook polish pass on a workbook built to fail every one of its rules.
+
+The pass lives in app/src/main/python/musaed_workbook.py and runs on the phone. This script runs
+the same module on a laptop, on a workbook that carries exactly the three defects it exists to
+fix, so a change that quietly stops fixing them fails the build instead of reaching a user:
+
+* an amount with binary residue, 3063.37000000011, which is what a float sum looks like;
+* a money column in General format, so 812500 prints without its thousands separator;
+* a formula cell with no stored result, so a preview that does not recalculate shows a blank;
+* an Arabic label with a leading (+), which joins the words of the label when a sheet is exported.
+
+Run: python3 .github/scripts/check-workbook-polish.py
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+import openpyxl
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MODULE = os.path.join(ROOT, "app", "src", "main", "python", "musaed_workbook.py")
+
+
+def build(path):
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "التسوية البنكية"
+    sheet["A1"] = "البند"
+    sheet["B1"] = "المبلغ"
+    sheet["A2"] = "(+) إيداعات في الطريق"
+    sheet["B2"] = 1172502.45
+    sheet["A3"] = "مدفوعات معلقة"
+    sheet["B3"] = 100.10
+    sheet["A4"] = "الرصيد"
+    sheet["B4"] = "=SUM(B2:B3)"
+    sheet["A5"] = "الفرق"
+    # 3063.37000000011 is what 3063.37 + 1e-11 looks like once binary floats have had it.
+    sheet["B5"] = "=B4-B3+0.00000000001"
+    sheet["B6"] = 3063.37000000011
+    workbook.save(path)
+
+
+def main():
+    if not os.path.isfile(MODULE):
+        print("missing %s" % MODULE)
+        return 1
+    with tempfile.TemporaryDirectory() as folder:
+        book = os.path.join(folder, "check.xlsx")
+        build(book)
+        result = subprocess.run(
+            [sys.executable, MODULE, book], capture_output=True, text=True, check=False
+        )
+        if result.returncode != 0:
+            print("the polish pass failed: %s%s" % (result.stdout, result.stderr))
+            return 1
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        failures = []
+        if not report.get("ok"):
+            failures.append("polish did not report success: %s" % report)
+        if report.get("cached", 0) < 2:
+            failures.append("formula cells kept no stored value: %s" % report)
+        if report.get("formatted", 0) < 2:
+            failures.append("money cells were not formatted: %s" % report)
+        if report.get("rounded", 0) < 1:
+            failures.append("residue was not rounded: %s" % report)
+        if report.get("labels", 0) < 1:
+            failures.append("the leading sign was left in the Arabic label: %s" % report)
+
+        values = openpyxl.load_workbook(book, data_only=True)["التسوية البنكية"]
+        formulas = openpyxl.load_workbook(book)["التسوية البنكية"]
+        if values["B4"].value != 1172602.55:
+            failures.append("the stored sum is wrong: %r" % (values["B4"].value,))
+        if values["B5"].value != 1172502.45:
+            failures.append("the stored difference is wrong: %r" % (values["B5"].value,))
+        if values["B6"].value != 3063.37:
+            failures.append("residue survived in a written cell: %r" % (values["B6"].value,))
+        if formulas["B4"].value != "=SUM(B2:B3)":
+            failures.append("the formula itself was lost: %r" % (formulas["B4"].value,))
+        label = formulas["A2"].value
+        if not label.endswith("(+)"):
+            failures.append("the sign was not moved to the end of the label: %r" % (label,))
+        if formulas["B4"].number_format in ("General", ""):
+            failures.append("the money cell kept the General format")
+        book_again = openpyxl.load_workbook(book)
+        if book_again.calculation is None or not book_again.calculation.fullCalcOnLoad:
+            failures.append("the workbook does not ask for a recalculation on load")
+
+        if failures:
+            for failure in failures:
+                print("FAIL %s" % failure)
+            return 1
+        print("workbook polish: %s" % json.dumps(report, ensure_ascii=False))
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

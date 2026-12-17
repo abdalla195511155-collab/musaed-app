@@ -40,6 +40,14 @@ jobs:
       - name: Check the version guard's own comparison
         run: bash .github/scripts/check-version-bump-selftest.sh
 
+      # The workbook polish pass runs on the phone, in Python, on the file the user is about to
+      # open. It is checked here on a workbook built to fail every one of its rules: residue,
+      # General formats, a formula with no stored value, and a leading sign in an Arabic label.
+      - name: Check the workbook polish pass
+        run: |
+          python3 -m pip install --quiet openpyxl
+          python3 .github/scripts/check-workbook-polish.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
