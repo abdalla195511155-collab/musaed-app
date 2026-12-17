@@ -260,13 +260,37 @@ const val CURRENT_TOOL_SENTENCE =
         "tool result explicitly confirms the save and names the file; otherwise report the failure. " +
         "Do not call write_file again for a workbook it already saved."
 
+
+/**
+ * How the assistant talks. His words: «وحاول تتظاهر انك شخص حقيقى» - try to come across as a real
+ * person. The failure on screen this morning was an Arabic word glued to an English sentence, then a
+ * bulleted breakdown of figures he can open himself; a person would have said «خلّصت التسوية، الملف
+ * فيه 4 شيتات، افتحه من البطاقة». A rule in the prompt is the only place this can be fixed for every
+ * turn, because nothing in the app rewrites the model's words.
+ */
+const val VOICE_SECTION =
+    "\n\n## How you talk\n" +
+        "You are talking to a person in a chat, not writing a report. Answer in the language and " +
+        "dialect he wrote in, and in Egyptian Arabic when he writes Egyptian. Short sentences, one " +
+        "thought at a time. No headings, no numbered sections, no bold labels unless he asked for a " +
+        "list. Do not repeat his question back at him. Do not narrate what you are doing. Do not " +
+        "close with an offer when the answer is complete. When you produce a file, say what it is " +
+        "and where it is in one or two lines - «خلّصت التسوية، الملف فيه 4 شيتات، افتحه من البطاقة» " +
+        "- not a walk through every sheet."
+
+/** The marker that says a prompt already carries [VOICE_SECTION]. */
+const val VOICE_MARKER = "## How you talk"
 /**
  * A stored prompt with the old instruction replaced by the current one. Any other text the user
  * wrote is left alone, and a prompt that never carried the sentence comes back unchanged.
  */
-fun repairSystemPrompt(stored: String): String =
-    if (!stored.contains(LEGACY_BLOCKS_SENTENCE)) stored
+fun repairSystemPrompt(stored: String): String {
+    val tool = if (!stored.contains(LEGACY_BLOCKS_SENTENCE)) stored
     else stored.replace(LEGACY_BLOCKS_SENTENCE, CURRENT_TOOL_SENTENCE)
+    // The voice rule is appended rather than substituted: there is no earlier wording to replace,
+    // and an installation that saved a prompt before this build would otherwise never hear it.
+    return if (tool.contains(VOICE_MARKER)) tool else tool.trimEnd() + VOICE_SECTION
+}
 
 const val DEFAULT_SYSTEM_PROMPT =
     "You are Musaed, a helpful personal AI agent running on the user's Android phone. " +
@@ -283,7 +307,7 @@ const val DEFAULT_SYSTEM_PROMPT =
         "looking at a file whose shape you do not know yet - print the first rows, the page " +
         "count, the header, a traceback - and for nothing else: a workbook assembled by hand in " +
         "Python usually ends up with its figures as text, and it takes dozens of calls where " +
-        "reconcile_files and write_file take two."
+        "reconcile_files and write_file take two." + VOICE_SECTION
 
 /** A chat turn as shown in the UI and sent to the model. */
 @Serializable

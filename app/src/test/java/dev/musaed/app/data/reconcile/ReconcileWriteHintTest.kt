@@ -4,6 +4,7 @@ import dev.musaed.app.data.AppSettings
 import dev.musaed.app.data.CURRENT_TOOL_SENTENCE
 import dev.musaed.app.data.DEFAULT_SYSTEM_PROMPT
 import dev.musaed.app.data.LEGACY_BLOCKS_SENTENCE
+import dev.musaed.app.data.VOICE_MARKER
 import dev.musaed.app.data.repairSystemPrompt
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,14 +69,44 @@ class ReconcileWriteHintTest {
         assertFalse(repaired.contains("write_file with format xlsx turns those blocks"))
         assertTrue(repaired.contains(CURRENT_TOOL_SENTENCE))
         assertTrue("the user's own words stay", repaired.startsWith("You are Musaed. Be concise."))
-        assertTrue(repaired.endsWith("Be brief."))
+        assertTrue("and so does the rest of them", repaired.contains("Be brief."))
+        assertTrue("the voice rule is added, since no earlier wording of it exists",
+            repaired.contains(VOICE_MARKER))
     }
 
     @Test
-    fun `a prompt that never carried the sentence is left alone`() {
+    fun `a prompt that never carried the sentence keeps its own words and gains the voice rule`() {
         val stored = "You are Musaed. Answer in Arabic."
 
-        assertTrue(repairSystemPrompt(stored) == stored)
+        val repaired = repairSystemPrompt(stored)
+
+        assertTrue("nothing the user wrote is lost", repaired.startsWith(stored))
+        assertTrue(repaired.contains(VOICE_MARKER))
+    }
+
+    @Test
+    fun `the voice rule is added once, however many times the prompt is read`() {
+        val once = repairSystemPrompt("You are Musaed.")
+        val twice = repairSystemPrompt(once)
+
+        assertTrue("a second pass changes nothing", once == twice)
+        assertTrue("and the section appears once",
+            once.split(VOICE_MARKER).size == 2)
+    }
+
+    @Test
+    fun `the shipped prompt tells the model how to talk like a person`() {
+        assertTrue(DEFAULT_SYSTEM_PROMPT.contains(VOICE_MARKER))
+        listOf(
+            "Egyptian Arabic",
+            "No headings",
+            "Do not repeat his question back",
+            "Do not narrate what you are doing",
+            "Do not close with an offer",
+            "one or two lines"
+        ).forEach { rule ->
+            assertTrue("the prompt carries the rule: $rule", DEFAULT_SYSTEM_PROMPT.contains(rule))
+        }
     }
 
     @Test
