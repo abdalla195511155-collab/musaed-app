@@ -479,10 +479,19 @@ class BenchPerfTest : AppUiTest() {
         return result
     }
 
+    /**
+     * One report per variant.
+     *
+     * Both variants run in the same suite, and a single file name meant the second one overwrote
+     * the first before the runner could read either: the PDF turn's steps were lost that way, and
+     * with them the reason it wrote nothing. The variant is in the name now, so neither run can
+     * erase the other's evidence.
+     */
     private fun writeReport(report: JSONObject) {
         runCatching {
             val dir = File(app.filesDir, "exports").apply { mkdirs() }
-            File(dir, "bench-report.json").writeText(report.toString(1))
+            val variant = report.optString("variant").ifBlank { "turn" }
+            File(dir, "bench-report-$variant.json").writeText(report.toString(1))
         }
     }
 
