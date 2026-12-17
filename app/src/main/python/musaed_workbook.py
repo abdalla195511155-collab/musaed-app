@@ -34,7 +34,16 @@ try:
 except Exception:  # pragma: no cover - the runtime always ships openpyxl
     openpyxl = None
 
-MONEY_FORMAT = '#,##0.00'
+# Claude's own workbooks write money as #,##0.00;(#,##0.00);- : a negative in parentheses and a
+# zero as a dash, which is what a workpaper a client reads looks like. Ours carried [Red] instead,
+# which is a warning colour where the reference uses a bracket.
+MONEY_FORMAT = '#,##0.00;(#,##0.00);-'
+# The two fills the reference uses and we never set: a totals row, and the review notes.
+TOTAL_FILL = 'D9E1F2'
+NOTE_FILL = 'FCE4D6'
+TOTAL_WORDS = ("إجمالي", "الإجمالي", "اجمالي", "الاجمالي", "total", "totals", "grand total")
+NOTE_WORDS = ("ملاحظة", "ملاحظات", "note", "notes", "review note")
+CODE_WORDS = ("code", "رمز", "كود", "account no", "account number", "رقم الحساب", "رقم القيد")
 # A cell whose value is within this of a two-decimal number was rounded by binary arithmetic,
 # not authored with more precision: 0.0731 is a real four-decimal number and stays as it is.
 RESIDUE = 1e-6
@@ -635,6 +644,75 @@ def _headers(workbook):
     return changed
 
 
+def _texts(row):
+    """The short texts in a row, which is how a totals row or a note names itself."""
+    out = []
+    for cell in row:
+        if isinstance(cell.value, str):
+            text = cell.value.strip()
+            if text and len(text) <= 40:
+                out.append(text.lower())
+    return out
+
+
+def _is_total(texts):
+    # Exactly the word, not a sentence containing it: «إجمالي الإيداعات» is a line of the
+    # reconciliation, and painting every line that starts with إجمالي would colour the sheet.
+    return any(text.strip(" :.\u061f") in TOTAL_WORDS for text in texts)
+
+
+def _is_note(texts):
+    return any(text.startswith(word) for text in texts for word in NOTE_WORDS)
+
+
+def _has_number(row):
+    return any(isinstance(cell.value, (int, float)) for cell in row)
+
+
+def _workpaper_style(workbook):
+    """The look the reference workbooks have, applied to whatever the model wrote.
+
+    Every sheet reads right to left, the header row is the reference's navy with white bold text,
+    a totals row and a review note are filled the way the reference fills them, an account code is
+    text so a leading zero survives, and a sheet with a header is frozen under it. A file that is
+    not shaped like a workpaper yet still looks like one, and the contract decides whether it is
+    written at all.
+    """
+    from openpyxl.styles import Font, PatternFill
+    changed = 0
+    for sheet in workbook.worksheets:
+        sheet.sheet_view.rightToLeft = True
+        if sheet.max_row > 2 and not sheet.freeze_panes:
+            sheet.freeze_panes = "A2"
+            changed += 1
+        header = [str(cell.value or "").strip().lower() for cell in next(sheet.iter_rows(min_row=1, max_row=1), [])]
+        code_columns = {
+            index + 1 for index, text in enumerate(header)
+            if text and any(word in text for word in CODE_WORDS)
+        }
+        for row in sheet.iter_rows():
+            texts = _texts(row)
+            if not texts:
+                continue
+            if _is_total(texts) and _has_number(row):
+                for cell in row:
+                    cell.fill = PatternFill("solid", fgColor=TOTAL_FILL)
+                    cell.font = Font(bold=True)
+                changed += 1
+            elif _is_note(texts):
+                for cell in row:
+                    cell.fill = PatternFill("solid", fgColor=NOTE_FILL)
+                changed += 1
+        for row in sheet.iter_rows(min_row=2):
+            for cell in row:
+                if cell.column in code_columns and cell.value is not None:
+                    cell.number_format = "@"
+                    if not isinstance(cell.value, str):
+                        cell.value = str(cell.value)
+                    changed += 1
+    return changed
+
+
 # A workpaper reads as a workpaper when every cell sits at the top of its row and a column of
 # sentences is wide enough to be read as sentences. The audit-support control matrix rendered its
 # sample sizes at the bottom of tall rows and its Arabic test steps as a dense block eight
@@ -730,7 +808,7 @@ def polish(path, keep_original=False):
     Returns a small report; never raises, and never leaves a damaged file behind: the polished
     workbook is written to a temporary file and only replaces the original when it reopens.
     """
-    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "headers": 0, "aligned": 0, "reason": ""}
+    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "headers": 0, "styled": 0, "aligned": 0, "reason": ""}
     if openpyxl is None:
         report["reason"] = "openpyxl is not available"
         return report
@@ -751,6 +829,7 @@ def polish(path, keep_original=False):
         report["rounded"] = rounded
         report["formatted"] = formatted
         report["headers"] = _headers(workbook)
+        report["styled"] = _workpaper_style(workbook)
         report["aligned"] = _layout(workbook)
         workbook.calculation.fullCalcOnLoad = True
         handle, temporary = tempfile.mkstemp(suffix=".xlsx")

@@ -54,6 +54,13 @@ def build(path):
     sheet["C3"] = 4
     # A column of sentences in a narrow column: the audit-support test steps rendered as a dense
     # block because the column was ten characters wide, and the cells sat at the bottom of the row.
+    sheet["E1"] = "إجمالي المبلغ"
+    sheet["E2"] = "الإجمالي"
+    sheet["E3"] = 1172602.55
+    sheet["F1"] = "ملاحظة المراجعة"
+    sheet["F3"] = "Review note: checked by finance"
+    sheet["G1"] = "Account Code"
+    sheet["G2"] = 1001
     sheet["D1"] = "خطوات الاختبار"
     sheet["D2"] = (
         "1. جولة عمل لتتبع المعاملة من الإيداع إلى التسوية. 2. التحقق من إجراء المطابقة الشهري. "
@@ -142,6 +149,20 @@ def main():
                     continue
                 if (cell.alignment.vertical or "") != "top":
                     failures.append("a cell is not top-aligned: %s %r" % (cell.coordinate, cell.alignment.vertical))
+        if not report.get("styled"):
+            failures.append("the workpaper style was not applied: %s" % report)
+        totals_fill = formulas["E2"].fill.fgColor.rgb or ""
+        if "D9E1F2" not in totals_fill.upper():
+            failures.append("a totals row is not filled the reference's way: %r" % (totals_fill,))
+        note_fill = formulas["F3"].fill.fgColor.rgb or ""
+        if "FCE4D6" not in note_fill.upper():
+            failures.append("a review note is not filled the reference's way: %r" % (note_fill,))
+        code = formulas["G2"]
+        if code.number_format != "@" or not isinstance(code.value, str):
+            failures.append("an account code is not text: %r %r" % (code.value, code.number_format))
+        money = formulas["B4"].number_format or ""
+        if money != "#,##0.00;(#,##0.00);-":
+            failures.append("money is not the reference format: %r" % (money,))
         width = formulas.column_dimensions["D"].width or 0
         if width <= 10:
             failures.append("the column of sentences was not widened: %r" % (width,))
