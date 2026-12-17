@@ -175,25 +175,6 @@ jobs:
           disable-animations: false
           script: echo "AVD created for the cache"
 
-      # The commit on a branch is not the tree that ships: the release build applies a chain of
-      # patches before it compiles, and without them Artifacts.kt:163 does not compile at all
-      # (`target.delete()` in the commit, `file.delete()` only after 5-final9.patch). This
-      # workflow built the commit as-is, so it went red on a tree nobody releases.
-      # The chain exists so a branch without the release patches is built the way it will ship. A
-      # branch that already carries that code cannot take the patches again: they conflict hunk by
-      # hunk, and the failure is about the patches, not about the branch. Try, and build the tree as
-      # it stands when the chain cannot apply - a tree that is genuinely missing the code fails at
-      # the build, which is the signal that matters.
-      - name: Apply the release patch chain
-        run: |
-          if bash .github/scripts/apply-patch-chain.sh; then
-            echo "the patch chain applied"
-          else
-            echo "::warning::the patch chain did not apply to this tree; building it as it stands"
-            git checkout -- . 2>/dev/null || true
-            git clean -fd app/src 2>/dev/null || true
-          fi
-
       # Warm the cache once, with nothing else running, so the test run itself downloads nothing.
       - name: Warm the Gradle cache
         run: bash .github/scripts/gradle-retry.sh ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
