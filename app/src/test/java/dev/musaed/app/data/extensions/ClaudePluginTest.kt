@@ -116,15 +116,21 @@ class ClaudePluginTest {
     }
 
     @Test
-    fun `a plugin that ships scripts is refused, and the reason names one`() {
+    fun `a plugin that ships scripts keeps them, and names them`() {
         val withScript = tree() + TreeFile("finance/skills/audit-support/scripts/run.py", 120, "abc")
         val scan = ClaudePluginReader.scan(withScript, "finance", plugin(), connectors())
         assertEquals(1, scan.codeFiles.size)
         assertTrue(scan.codeFiles.first().endsWith("run.py"))
+        assertTrue(
+            "the script is part of the skill it sits in, not dropped",
+            scan.skills.first { it.folder.endsWith("audit-support") }
+                .resources.any { it.endsWith("scripts/run.py") }
+        )
 
         val detection = ComponentClassifier.classify(withScript, "finance")
         assertNotNull(detection)
         assertEquals(ComponentKind.PLUGIN, detection.kind)
+        assertTrue("a plugin with scripts is supported", detection.supported)
     }
 
     @Test

@@ -167,7 +167,7 @@ data class PluginChoice(
         get() = if (elsewhereUrl.isBlank()) "" else
             listOf(elsewhereUrl, elsewherePath, elsewhereSha).filter { it.isNotBlank() }.joinToString(" ")
 
-    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0 && !hasScripts
+    val installable: Boolean get() = elsewhereUrl.isBlank() && skills > 0
     val shownName: String get() = displayName.ifBlank { name }
 }
 
@@ -200,6 +200,17 @@ object ClaudePluginReader {
     const val PLUGIN_MANIFEST = ".claude-plugin/plugin.json"
     const val MCP_DESCRIPTOR = ".mcp.json"
     const val CONNECTORS_DOC = "CONNECTORS.md"
+
+    /**
+     * How much of a plugin's tree one install may carry.
+     *
+     * These were 60 files and 256 KB, and a real Claude skill is bigger than that: the pdf skill
+     * ships eight scripts, docx and xlsx ship templates, and `small-business` in Anthropic's own
+     * marketplace is 214 files across 44 skills. The cap is here so one import cannot fill the
+     * phone, not so a real skill arrives half of itself.
+     */
+    const val MAX_FILES = 400
+    const val MAX_FILE_BYTES = 512L * 1024
 
     /** The manifest keys that can name where a component lives. */
     val COMPONENT_KEYS = listOf("skills", "commands", "agents", "hooks", "mcpServers")
@@ -332,8 +343,8 @@ object ClaudePluginReader {
         root: String,
         plugin: ClaudePlugin,
         connectors: List<DeclaredConnector>,
-        maxFiles: Int = 60,
-        maxFileBytes: Long = 256L * 1024
+        maxFiles: Int = MAX_FILES,
+        maxFileBytes: Long = MAX_FILE_BYTES
     ): PluginScan {
         val prefix = if (root.isBlank()) "" else "$root/"
         val scoped = files.filter { it.path.startsWith(prefix) && it.path != root }
@@ -359,9 +370,9 @@ object ClaudePluginReader {
             val folder = entry.path.substringBeforeLast('/')
             val resources = considered.filter { file ->
                 file.path != entry.path &&
-                    file.path.startsWith("$folder/") &&
+                    file.path.startsWith(if (folder.isEmpty()) "" else "$folder/") &&
                     folders.none { other -> other != folder && file.path.startsWith("$other/") } &&
-                    !isCode(file.path) &&
+                    !ComponentClassifier.isIgnored(file.path) &&
                     file.bytes <= maxFileBytes
             }.map { it.path }
             PluginSkill(
@@ -382,11 +393,27 @@ object ClaudePluginReader {
             .firstOrNull { it.endsWith(".json", ignoreCase = true) }
         val mcpPath = declaredMcp ?: scoped.firstOrNull { it.path == prefix + MCP_DESCRIPTOR }?.path
 
+        // Files that belong to the plugin rather than to one skill. Anthropic's small-business
+        // bundle keeps `shared/` at the plugin root and most of its 44 skills point into it; those
+        // files are installed once, at the path the skill's own instructions name.
+        val shared = scoped
+            .filter { file ->
+                folders.none { folder -> folder.isNotEmpty() && file.path.startsWith("$folder/") } &&
+                    file.path.substringAfterLast('/') !in setOf("README.md", CONNECTORS_DOC, "LICENSE") &&
+                    file.path != manifestPath &&
+                    file.path != mcpPath &&
+                    file.path.split('/').none { it.startsWith(".") } &&
+                    !ComponentClassifier.isIgnored(file.path) &&
+                    file.bytes <= maxFileBytes
+            }
+            .map { it.path }
+
         val ordered = buildList {
             skills.forEach { skill ->
                 add(skill.entryPath)
                 addAll(skill.resources)
             }
+            addAll(shared)
             addAll(documentation)
             if (mcpPath != null) add(mcpPath)
             if (manifestPath != null) add(manifestPath)

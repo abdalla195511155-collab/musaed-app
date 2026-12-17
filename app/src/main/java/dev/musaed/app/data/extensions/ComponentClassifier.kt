@@ -183,23 +183,19 @@ object ComponentClassifier {
         }
 
         if (skill != null) {
-            if (code.isNotEmpty()) {
-                return Detection(
-                    kind = ComponentKind.SKILL,
-                    runtime = ComponentRuntime.PROMPT,
-                    root = root,
-                    entryPath = skill.path,
-                    reason = "فيه SKILL.md، بس الريبو كمان فيه ملفات شيفرة.",
-                    refusal = codeInSkillRefusal(code.first()),
-                    codeFiles = code
-                )
-            }
+            // A skill that ships scripts is a skill, not a refusal. The app carries CPython, so a
+            // skill's `scripts/*.py` can run; what cannot run is said per file at install time
+            // (see ExtensionInstaller.scriptsLine) rather than the whole skill being turned away.
             return Detection(
                 kind = ComponentKind.SKILL,
                 runtime = ComponentRuntime.PROMPT,
                 root = root,
                 entryPath = skill.path,
-                reason = "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}.",
+                reason = if (code.isEmpty()) {
+                    "فيه SKILL.md في ${if (root.isEmpty()) "جذر الريبو" else root}."
+                } else {
+                    "فيه SKILL.md، ومعه ${code.size} ملف شيفرة بيتثبتوا معاه."
+                },
                 codeFiles = code
             )
         }
@@ -255,14 +251,6 @@ object ComponentClassifier {
         }
         return roots.take(20).map { classify(files, it) }
     }
-
-    private fun codeInSkillRefusal(file: String) = Refusal(
-        title = "الريبو ده فيه شيفرة، ومش هشغّلها",
-        reason = "لقيت ملف شيفرة زي $file. أندرويد مش بيشغّل كود من ريبو GitHub، والتطبيق " +
-            "مش هينزّل الكود ده ولا هينفّذه، ومش هيثبّت نص المهارة وأنا عارف إنها محتاجة سكربت.",
-        alternative = "أقرب طريق: المؤلف ينشر المهارة بمانيفست runtime=prompt من غير سكربتات، " +
-            "أو الشيفرة تتحوّل لسيرفر MCP بعيد وتستورد عنوانه ككونكتور."
-    )
 
     private fun codeRefusal(file: String) = Refusal(
         title = "ده كود برنامج، مش مكوّن قابل للاستيراد",
