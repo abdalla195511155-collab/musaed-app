@@ -111,9 +111,16 @@ object SearchFilesTool {
             val text = content(hit.fileId)?.searchableText().orEmpty()
             val passages = ArabicSearchText.passages(text, tokens, PASSAGES_PER_FILE)
             if (passages.isEmpty()) {
+                // Where the words are is decided from the name itself, not from the snippet the
+                // index happened to carry: a name match with no snippet is still a name match, and
+                // saying "no text" would tell the model the file is empty when its name answers.
+                val inName = tokens.any { token -> hit.name.contains(token, ignoreCase = true) }
                 builder.append(
-                    if (hit.snippet.isNotBlank()) "   the words are in its name, not in its text\n"
-                    else "   no text to search in this file\n"
+                    if (hit.snippet.isNotBlank() || inName) {
+                        "   the words are in its name, not in its text\n"
+                    } else {
+                        "   no text to search in this file\n"
+                    }
                 )
             } else {
                 passages.forEach { passage ->

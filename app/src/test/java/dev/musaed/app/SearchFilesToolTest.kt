@@ -95,6 +95,19 @@ class SearchFilesToolTest {
     }
 
     @Test
+    fun `a file that holds neither the name nor the text is not called a name match`() {
+        val result = SearchFilesTool.answer(
+            ask = SearchFilesTool.Ask("كشف البنك", "", 6),
+            hits = listOf(hit("sep.pdf", snippet = "")),
+            content = { content("نص مختلف تماماً") }
+        )
+        assertTrue(
+            "it says the file has nothing to search: ${result.text}",
+            result.text.contains("no text to search")
+        )
+    }
+
+    @Test
     fun `nothing found says so, and says whether a file was still being read`() {
         val waiting = SearchFilesTool.answer(
             ask = SearchFilesTool.Ask("كشف البنك", "", 6),
