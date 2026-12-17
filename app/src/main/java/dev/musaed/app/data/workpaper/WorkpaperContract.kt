@@ -331,7 +331,13 @@ object WorkpaperContracts {
         aliases = listOf("journal-entry-prep", "قيد اليومية"),
         source = "measured: claude-journal-entry-ea41236d.xlsx",
         sheets = listOf(
-            WorkpaperContract.SheetRule(names = listOf("قيد اليومية", "journal entry"), minRows = 23),
+            WorkpaperContract.SheetRule(
+                names = listOf("قيد اليومية", "journal entry"),
+                minRows = 23,
+                holds = "the entry itself: every line a formula into the analysis sheet, the " +
+                    "totals as SUM over those lines, and the check row under them",
+                summary = true
+            ),
             WorkpaperContract.SheetRule(names = listOf("تحليل الكشف", "تحليل", "analysis"), minRows = 21),
             WorkpaperContract.SheetRule(names = listOf("الحسابات المستخدمة", "الحسابات", "accounts"), minRows = 13),
             WorkpaperContract.SheetRule(names = listOf("ملاحظات ومراجعة", "ملاحظ", "notes", "review"), minRows = 14)
