@@ -79,6 +79,13 @@ jobs:
       - name: Check the unmatched classification check
         run: python3 .github/scripts/check-classification.py --selftest
 
+      # The owner's standard is zero difference from Claude on everything deterministic, so the
+      # comparison has to be a count and a list rather than an adjective. This is the instrument:
+      # sheet names and order, header rows, column widths, number formats, which cells carry
+      # formulas, and the values cell by cell with a tolerance of zero on the figures that matter.
+      - name: The parity comparison against Claude's workbook is honest
+        run: python3 .github/scripts/check-parity.py --selftest
+
       # A fixed sleep in a device test is a guess at how long something takes, and that class of
       # guess has already cost four runs. Only the poll interval inside UiTest.pollPause may sleep.
       - name: No device test guesses with a sleep
