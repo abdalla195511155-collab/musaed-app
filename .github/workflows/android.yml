@@ -43,9 +43,12 @@ jobs:
       # The workbook polish pass runs on the phone, in Python, on the file the user is about to
       # open. It is checked here on a workbook built to fail every one of its rules: residue,
       # General formats, a formula with no stored value, and a leading sign in an Arabic label.
+      # The version the APK ships (app/build.gradle.kts), not whatever pip resolves today: the
+      # pass reads and rewrites the file with this openpyxl, so a newer one here would test a
+      # writer the phone does not have.
       - name: Check the workbook polish pass
         run: |
-          python3 -m pip install --quiet openpyxl
+          python3 -m pip install --quiet "openpyxl==3.1.5"
           python3 .github/scripts/check-workbook-polish.py
 
       - name: Set up JDK 17

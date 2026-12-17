@@ -85,9 +85,13 @@ for idx, (gd, sd, amount, side, desc) in enumerate(pairs, start=1):
         gd.isoformat(), f"JE-{entry_no}", GL_ACCOUNT, f"{desc} - {idx}",
         amount if side == "debit" else None, amount if side == "credit" else None,
     ])
+    # The same movement, seen from the other book. A payment leaves the bank on the statement's
+    # debit side and leaves the bank account on the ledger's credit side; writing the same side in
+    # both files is how the fixture pair came to share no signed amount at all, so the reconciliation
+    # skill was asked to match two books that could never agree.
     stmt_rows.append([
         sd.isoformat(), f"BNK-{90000 + idx}", f"{desc} - {idx}",
-        amount if side == "debit" else None, amount if side == "credit" else None,
+        amount if side == "credit" else None, amount if side == "debit" else None,
     ])
 
 # 100 movements the books have and the bank has not: unpresented cheques, charges booked twice.
@@ -134,9 +138,12 @@ stmt_rows.sort(key=lambda r: (r[0], r[1]))
 opening = 428350.75
 balance = opening
 for r in stmt_rows:
+    # On a bank statement a debit is money out, so the running balance falls by it. The column
+    # order in this file is the order a statement prints, and the balance is computed from that
+    # order: reading it the other way is what made the statement's chain disagree with itself.
     debit = r[3] or 0
     credit = r[4] or 0
-    balance = round(balance + debit - credit, 2)
+    balance = round(balance - debit + credit, 2)
     r.append(balance)
 
 gl_rows.sort(key=lambda r: (r[0], r[1]))
@@ -196,19 +203,21 @@ def match(gl, st):
     }
 
 
-gt_recon = match(gl_only and [(r[0] and dt.date.fromisoformat(r[0]), (r[4] or r[5]), "debit" if r[4] else "credit") for r in gl_rows] or [], [])
-
-# rebuild the lists in the shape the matcher wants
+# The lists in the shape the matcher wants, signed the way the two books print them: money in is a
+# debit on the bank account and a credit on the statement, money out is the other way round. The
+# matcher compares signed amounts, so a pair only counts when both books agree on the direction.
 gl_all = []
 for r in gl_rows:
     d = dt.date.fromisoformat(r[0])
-    amount = r[4] if r[4] is not None else r[5]
-    gl_all.append((d, float(amount), "debit" if r[4] is not None else "credit"))
+    amount = float(r[4]) if r[4] is not None else -float(r[5])
+    gl_all.append((d, amount, "debit" if r[4] is not None else "credit"))
 st_all = []
 for r in stmt_rows:
+    if not r[0]:
+        continue
     d = dt.date.fromisoformat(r[0])
-    amount = r[3] if r[3] is not None else r[4]
-    st_all.append((d, float(amount), "debit" if r[3] is not None else "credit"))
+    amount = -float(r[3]) if r[3] is not None else float(r[4])
+    st_all.append((d, amount, "debit" if r[3] is not None else "credit"))
 gt_recon = match(gl_all, st_all)
 gt_recon["opening_balance"] = opening
 gt_recon["closing_balance"] = stmt_rows[-1][5] if stmt_rows else None
