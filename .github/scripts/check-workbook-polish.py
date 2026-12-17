@@ -52,6 +52,14 @@ def build(path):
     sheet["C1"] = "حجم العينة"
     sheet["C2"] = 60
     sheet["C3"] = 4
+    # A column of sentences in a narrow column: the audit-support test steps rendered as a dense
+    # block because the column was ten characters wide, and the cells sat at the bottom of the row.
+    sheet["D1"] = "خطوات الاختبار"
+    sheet["D2"] = (
+        "1. جولة عمل لتتبع المعاملة من الإيداع إلى التسوية. 2. التحقق من إجراء المطابقة الشهري. "
+        "3. مراجعة توقيع المدير المالي. 4. اختيار عينة من أربع عمليات شهرية ومراجعتها."
+    )
+    sheet.column_dimensions["D"].width = 10
     workbook.save(path)
 
 
@@ -117,6 +125,17 @@ def main():
         count_format = formulas["C2"].number_format or ""
         if "." in count_format or "," in count_format:
             failures.append("a count was formatted as money: %r" % (count_format,))
+        if not report.get("aligned"):
+            failures.append("no cell was aligned: %s" % report)
+        for row in formulas.iter_rows():
+            for cell in row:
+                if cell.value in (None, ""):
+                    continue
+                if (cell.alignment.vertical or "") != "top":
+                    failures.append("a cell is not top-aligned: %s %r" % (cell.coordinate, cell.alignment.vertical))
+        width = formulas.column_dimensions["D"].width or 0
+        if width <= 10:
+            failures.append("the column of sentences was not widened: %r" % (width,))
         book_again = openpyxl.load_workbook(book)
         if book_again.calculation is None or not book_again.calculation.fullCalcOnLoad:
             failures.append("the workbook does not ask for a recalculation on load")

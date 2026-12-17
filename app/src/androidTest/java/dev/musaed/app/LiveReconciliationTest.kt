@@ -616,7 +616,23 @@ class LiveReconciliationTest : AppUiTest() {
             device.findObject(By.text("Downloads"))?.click()
             device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
         }
-        val file = device.findObject(By.textStartsWith(probe))
+        var file = device.findObject(By.textStartsWith(probe))
+        // Downloads also holds every finance fixture now, and the picker lists the newest rows
+        // first: the statements were pushed before them and sat below the fold.
+        var swipes = 0
+        while (file == null && swipes < 8) {
+            device.swipe(
+                device.displayWidth / 2,
+                (device.displayHeight * 0.8f).toInt(),
+                device.displayWidth / 2,
+                (device.displayHeight * 0.3f).toInt(),
+                24
+            )
+            Thread.sleep(250)
+            file = device.findObject(By.textStartsWith(probe))
+            swipes++
+        }
+        step("picker: $probe found after $swipes swipes = ${file != null}")
         assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
         file.click()
         // The picker is another app: wait until the app is in front again before touching

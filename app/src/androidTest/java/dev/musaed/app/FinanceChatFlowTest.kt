@@ -79,6 +79,34 @@ class FinanceChatFlowTest : AppUiTest() {
         assertTrue("Could not capture $name", device.takeScreenshot(target))
     }
 
+    /**
+     * Clicks a file row in the picker, scrolling the list until the row is on screen.
+     *
+     * Downloads holds every finance fixture as well as the two statements, and the picker lists the
+     * newest rows first: gl.xlsx and sep.pdf were pushed before them and sat below the fold, where
+     * a plain findObject cannot see them. The window hierarchy captured at that failure shows the
+     * picker open on Downloads with aug.pdf and the f1-f5 books, and neither gl.xlsx nor sep.pdf.
+     */
+    private fun pickerScrollTo(name: String, timeoutMs: Long) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val row = runCatching { device.findObject(By.text(name)) }.getOrNull()
+            if (row != null) {
+                row.click()
+                return
+            }
+            device.swipe(
+                device.displayWidth / 2,
+                (device.displayHeight * 0.8f).toInt(),
+                device.displayWidth / 2,
+                (device.displayHeight * 0.3f).toInt(),
+                24
+            )
+            Thread.sleep(250)
+        }
+        throw AssertionError("The picker never listed $name, even after scrolling")
+    }
+
     private fun pickerClick(selector: BySelector, label: String, timeoutMs: Long) {
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         var staleCount = 0
@@ -147,7 +175,7 @@ class FinanceChatFlowTest : AppUiTest() {
                 }
                 pickerClick(By.text("Downloads"), "Downloads", 15_000)
             }
-            pickerClick(By.text(name), name, 20_000)
+            pickerScrollTo(name, 20_000)
             awaitTrue(45_000) {
                 hasExactText(name) && compose.onAllNodesWithContentDescription("شيل المرفق", substring = true)
                     .fetchSemanticsNodes().size == expected

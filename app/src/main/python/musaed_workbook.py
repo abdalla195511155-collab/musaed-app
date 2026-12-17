@@ -10,10 +10,14 @@ things a person sees first when they open the file:
 * a formula cell arrives with no cached result, so a preview that does not recalculate shows a
   blank where the number should be.
 
+and, on the page, every cell sits at the bottom of its row and a column of sentences is eight
+characters wide, so the workpaper reads as a wall rather than as a table.
+
 This module fixes those on the saved file, without touching anything it does not understand: a
 value is only rounded when it is float residue (within a millionth of a two-decimal number), a
-format is only set on a cell that holds a number, and a formula's cached value is only written
-when the formula could be evaluated exactly. Anything else is left as the author wrote it.
+format is only set on a cell that holds a number, a formula's cached value is only written when
+the formula could be evaluated exactly, and a column is only widened when it holds a sentence.
+Anything else is left as the author wrote it.
 """
 
 import json
@@ -25,6 +29,7 @@ import zipfile
 
 try:
     import openpyxl
+    from openpyxl.styles import Alignment
     from openpyxl.utils import column_index_from_string, get_column_letter
 except Exception:  # pragma: no cover - the runtime always ships openpyxl
     openpyxl = None
@@ -531,13 +536,87 @@ def _cached_values(sheet_xml, values_by_coord, sheet_title):
     return out, written
 
 
+# A workpaper reads as a workpaper when every cell sits at the top of its row and a column of
+# sentences is wide enough to be read as sentences. The audit-support control matrix rendered its
+# sample sizes at the bottom of tall rows and its Arabic test steps as a dense block eight
+# characters wide per line, which is the difference between a file a person nods at and one they
+# send back.
+TOP_ALIGNED = Alignment(vertical="top", wrap_text=True)
+LINE_HEIGHT = 15.0
+MAX_WIDTH = 60.0
+WIDE_TEXT = 45
+
+
+def _text_lines(text, width):
+    """How many lines a wrapped cell needs at a column width, counted the way a reader sees it."""
+    if not isinstance(text, str) or not text.strip():
+        return 1
+    per_line = max(8, int(width * 1.05))
+    lines = 0
+    for paragraph in text.split("\n"):
+        lines += max(1, -(-len(paragraph) // per_line))
+    return lines
+
+
+def _layout(workbook):
+    """Top-aligns every cell, widens a column of long text, and makes the row tall enough."""
+    changed = 0
+    for sheet in workbook.worksheets:
+        merged = set()
+        for span in sheet.merged_cells.ranges:
+            for row in sheet.iter_rows(min_row=span.min_row, max_row=span.max_row,
+                                       min_col=span.min_col, max_col=span.max_col):
+                for cell in row:
+                    merged.add(cell.coordinate)
+        widest = {}
+        for row in sheet.iter_rows():
+            for cell in row:
+                if cell.value is None:
+                    continue
+                if cell.coordinate in merged:
+                    continue
+                current = cell.alignment
+                cell.alignment = Alignment(
+                    horizontal=current.horizontal,
+                    vertical="top",
+                    wrap_text=True if isinstance(cell.value, str) and len(cell.value) > WIDE_TEXT
+                    else current.wrap_text,
+                    indent=current.indent,
+                )
+                changed += 1
+                if isinstance(cell.value, str):
+                    longest = max((len(line) for line in str(cell.value).split("\n")), default=0)
+                    if longest > widest.get(cell.column, 0):
+                        widest[cell.column] = longest
+        for column, longest in widest.items():
+            letter = get_column_letter(column)
+            dimension = sheet.column_dimensions.get(letter)
+            current = (dimension.width if dimension is not None else None) or 10
+            if longest > WIDE_TEXT and current < min(MAX_WIDTH, longest * 0.55):
+                sheet.column_dimensions[letter].width = min(MAX_WIDTH, max(current, longest * 0.55))
+        for row in sheet.iter_rows():
+            needed = 1
+            for cell in row:
+                if cell.coordinate in merged or not isinstance(cell.value, str):
+                    continue
+                letter = get_column_letter(cell.column)
+                dimension = sheet.column_dimensions.get(letter)
+                width = (dimension.width if dimension is not None else None) or 10
+                needed = max(needed, _text_lines(cell.value, width))
+            if needed > 1:
+                current = sheet.row_dimensions[row[0].row].height or LINE_HEIGHT
+                if needed * LINE_HEIGHT > current:
+                    sheet.row_dimensions[row[0].row].height = min(240.0, needed * LINE_HEIGHT)
+    return changed
+
+
 def polish(path, keep_original=False):
     """Fixes residue, formats and cached formula values on an xlsx in place.
 
     Returns a small report; never raises, and never leaves a damaged file behind: the polished
     workbook is written to a temporary file and only replaces the original when it reopens.
     """
-    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "reason": ""}
+    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "aligned": 0, "reason": ""}
     if openpyxl is None:
         report["reason"] = "openpyxl is not available"
         return report
@@ -557,6 +636,7 @@ def polish(path, keep_original=False):
         rounded, formatted = _round_and_format(workbook)
         report["rounded"] = rounded
         report["formatted"] = formatted
+        report["aligned"] = _layout(workbook)
         workbook.calculation.fullCalcOnLoad = True
         handle, temporary = tempfile.mkstemp(suffix=".xlsx")
         os.close(handle)
