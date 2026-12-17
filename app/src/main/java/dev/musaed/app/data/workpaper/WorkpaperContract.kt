@@ -232,21 +232,27 @@ data class WorkpaperContract(
             }
         }
         for (rule in analyses) {
-            val sheet = sheets.firstOrNull { candidate ->
+            // Every sheet the step could be shown on, not only the first one whose name matches:
+            // a reconciliation types its unmatched items on the ledger sheet and its daily gaps on
+            // the matching sheet, and a step that is shown on either one has been done.
+            val candidates = sheets.filter { candidate ->
                 rule.sheetNames.any { candidate.name.contains(it) }
             }
-            if (sheet == null) {
+            if (candidates.isEmpty()) {
                 problems += "the ${rule.id} step is missing. The skill says: ${rule.quote}"
                 continue
             }
             // The column headers count as what the sheet shows: the words that say a figure is
             // the book one, the recalculated one or the difference live in the header row, which is
             // not among the rows.
-            val body = sheet.columns.joinToString(" ") { it.header } + " " +
-                sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
+            val body = candidates.joinToString(" ") { sheet ->
+                sheet.columns.joinToString(" ") { it.header } + " " +
+                    sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
+            }
             if (rule.words.isNotEmpty() && rule.words.none { body.contains(it) }) {
-                problems += "the ${rule.id} step is not shown anywhere in «${sheet.name}». " +
-                    "The skill says: ${rule.quote}"
+                problems += "the ${rule.id} step is not shown on " +
+                    candidates.joinToString("، ") { "«${it.name}»" } +
+                    ". The skill says: ${rule.quote}"
             }
         }
         if (needsCheckRow && !hasCheckRow(sheets)) {
