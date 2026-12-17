@@ -37,8 +37,7 @@ class ReportExportTest : AppUiTest() {
         val arguments = JsonPrimitive(
             """{"name":${JsonPrimitive(name)},"format":${JsonPrimitive(format)},"content":${JsonPrimitive(body)}}"""
         )
-        val call = """{"tool_calls":[{"index":0,"id":${JsonPrimitive(id)},"function":"""" +
-            """{"name":"musaed__write_file","arguments":$arguments}}]}"""
+        val call = """{"tool_calls":[{"index":0,"id":${JsonPrimitive(id)},"function":{"name":"musaed__write_file","arguments":$arguments}}]}"""
         return sse("""{"choices":[{"delta":$call}]}""")
     }
 
@@ -95,10 +94,15 @@ class ReportExportTest : AppUiTest() {
     @Test
     fun aReportIsWrittenAsWordAndPdfAndOpensInsideTheApp() {
         provider.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when (this@ReportExportTest.request.incrementAndGet()) {
-                1 -> toolCall("report-docx", "تقرير-التسوية.docx", "docx", report)
-                2 -> toolCall("report-pdf", "تقرير-التسوية.pdf", "pdf", report)
-                else -> sse("""{"choices":[{"delta":{"content":"جاهز، الملفين تحت"}}]}""")
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!request.path.orEmpty().endsWith("/chat/completions")) {
+                    return MockResponse().setResponseCode(404)
+                }
+                return when (this@ReportExportTest.request.incrementAndGet()) {
+                    1 -> toolCall("report-docx", "تقرير-التسوية.docx", "docx", report)
+                    2 -> toolCall("report-pdf", "تقرير-التسوية.pdf", "pdf", report)
+                    else -> sse("""{"choices":[{"delta":{"content":"جاهز، الملفين تحت"}}]}""")
+                }
             }
         }
         provider.start()
