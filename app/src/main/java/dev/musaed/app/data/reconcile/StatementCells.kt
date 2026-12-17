@@ -40,7 +40,7 @@ internal object StatementCells {
         val header = table.rowText(headerIndex).map { it.trim().lowercase() }
 
         fun column(words: List<String>): Int =
-            header.indexOfFirst { cell -> cell.isNotBlank() && words.any { cell == it || cell.contains(it) } }
+            header.indexOfFirst { cell -> cell.isNotBlank() && says(cell, words) }
 
         val dateCol = column(dateWords)
         if (dateCol < 0) return null
@@ -140,11 +140,22 @@ internal object StatementCells {
     }
 
     /** The first row whose cells name a date and an amount: the header of the table. */
+    /**
+     * Whether a cell says one of these words, in either direction.
+     *
+     * A PDF draws Arabic in visual order, so a header cell arrives as «خيراتلا» where the word is
+     * «التاريخ». Reordering the page fixes most of it and clearly did not fix this one - the reader
+     * still found no header on 34 of 34 pages - so the comparison accepts the word and its reverse
+     * rather than betting the whole reading on one direction being right.
+     */
+    private fun says(cell: String, words: List<String>): Boolean =
+        words.any { word -> cell.contains(word) || cell.contains(word.reversed()) }
+
     fun headerRow(table: ExtractionTable): Int? {
         val limit = minOf(table.rowCount, 40)
         for (row in 0 until limit) {
             val cells = table.rowText(row).map { it.trim().lowercase() }
-            fun has(words: List<String>) = cells.any { cell -> cell.isNotBlank() && words.any { cell.contains(it) } }
+            fun has(words: List<String>) = cells.any { cell -> cell.isNotBlank() && says(cell, words) }
             if (has(dateWords) && (has(amountWords) || has(debitWords) || has(creditWords))) return row
         }
         return null
