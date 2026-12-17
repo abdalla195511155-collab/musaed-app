@@ -34,6 +34,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Chaquopy looks for python3.12 on PATH and fails before Kotlin starts without it. The
+      # gates do the same thing for the same reason.
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Compile the Kotlin sources
         run: |
           set -euo pipefail
