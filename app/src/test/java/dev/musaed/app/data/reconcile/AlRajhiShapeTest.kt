@@ -42,7 +42,7 @@ class AlRajhiShapeTest {
         assertNotNull("the statement reader reads this workbook instead of refusing it", table)
         assertEquals("every dated row is a transaction", 220, table!!.rows.size)
         assertEquals("2026-09-01", table.rows.first().date)
-        assertEquals("the debit column is money out", -22118.96, table.rows.first().amount, 0.001)
+        assertEquals("a credit column is money in", 22118.96, table.rows.first().amount, 0.001)
         assertEquals("2026-09-29", table.rows.last().date)
         assertEquals("the opening balance row starts the chain", 428_350.75, table.openingBalance!!, 0.001)
         assertEquals("and the printed balances chain", 0, table.chainBreaks)
@@ -67,8 +67,8 @@ class AlRajhiShapeTest {
         // ledger carries eighty of its own. A reconciliation that matched nothing would be a
         // workbook-shaped answer to a fixture that never asked a question.
         assertTrue(
-            "the statement's movements match: ${outcome.text.take(600)}",
-            outcome.text.contains("220")
+            "200 of the statement's movements match and 20 are the bank's alone: ${outcome.text.take(900)}",
+            outcome.text.contains("200")
         )
     }
 
