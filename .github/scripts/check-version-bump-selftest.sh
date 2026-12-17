@@ -24,6 +24,40 @@ expect() {
   fi
 }
 
+# A guard that cannot read the published version must refuse, not assume there is none: the 1.56
+# release job printed "no published release found" over a published 1.55.1 and passed.
+fake=$(mktemp -d)
+trap 'rm -rf "$fake"' EXIT
+cat > "$fake/gh" <<'FAKE'
+#!/usr/bin/env bash
+echo "HTTP 403: Resource not accessible by integration" >&2
+exit 1
+FAKE
+chmod +x "$fake/gh"
+code=0
+PATH="$fake:$PATH" "$guard" "1.56" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 3 ]; then
+  echo "ok: an unreadable published version is refused (fail closed)"
+else
+  echo "SELFTEST FAILED: an unreadable published version exited $code, not 3" >&2
+  failures=$((failures + 1))
+fi
+
+# And a repository that two calls agree is empty is still a first release.
+cat > "$fake/gh" <<'FAKE'
+#!/usr/bin/env bash
+exit 0
+FAKE
+chmod +x "$fake/gh"
+code=0
+PATH="$fake:$PATH" "$guard" "1.56" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then
+  echo "ok: two empty answers are a first release"
+else
+  echo "SELFTEST FAILED: a repository with no releases exited $code, not 0" >&2
+  failures=$((failures + 1))
+fi
+
 # The case that produced this guard: the same version built twice.
 expect fail "1.54" "release-1.54-3143b8f" "the version already published"
 # An older version, which is worse than the same one.

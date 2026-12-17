@@ -233,6 +233,10 @@ jobs:
           KTS
 
       - name: Refuse a version that is not newer than the published one
+        env:
+          # Without this gh answers 403, the guard cannot read the published version, and it now
+          # refuses rather than assuming the repository has no releases.
+          GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/check-version-bump.sh "$VERSION_NAME"
 
       - name: Build the arm64-only release APK
