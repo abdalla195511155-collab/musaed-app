@@ -246,8 +246,21 @@ object StatementTableBuilder {
                 }
             }
         }
-        val (balanceColumn, movementColumn) = best ?: return null
-        if (bestHits < 2) return null
+        // A table whose chain does not close anywhere still has to be read: refusing it here would
+        // report "no rows" for a statement whose rows are simply wrong, and the wrongness is what
+        // the caller needs to hear. With no chain to learn from, the balance is the money column
+        // with the wider spread - it moves every row and by the larger amount - and the other one
+        // is the movement.
+        val chosen = best?.takeIf { bestHits >= 2 } ?: run {
+            val spread = money.associateWith { index ->
+                val values = column(index).mapNotNull { Money.parseCell(it) }
+                if (values.isEmpty()) 0.0 else values.max() - values.min()
+            }.toList().sortedByDescending { it.second }
+            if (spread.size < 2) return null
+            spread[0].first to spread[1].first
+        }
+        val balanceColumn = chosen.first
+        val movementColumn = chosen.second
 
         val rows = ArrayList<StatementRow>()
         val problems = ArrayList<StatementProblem>()
