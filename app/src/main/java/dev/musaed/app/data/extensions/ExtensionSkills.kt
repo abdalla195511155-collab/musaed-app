@@ -214,14 +214,6 @@ class ExtensionSkills(
     }
 
     /**
-     * A file that belongs to an installed component, addressed as `<component>/<path>`.
-     *
-     * The skill body of an imported plugin points at files next to it, and those files are in the
-     * installed copy, not in the app's own skills folder. Without this the model was told the file
-     * did not exist while it sat on disk. The installed copy's own layout is not the model's
-     * business, so each plausible base is tried and the first hit wins.
-     */
-    /**
      * Every file an installed component ships under [path], for the listing read_skill_file gives
      * before the model guesses a name.
      */
@@ -233,7 +225,10 @@ class ExtensionSkills(
         val rest = if (cut <= 0) "" else clean.substring(cut + 1).trim().trimEnd('/')
         val record = enabled().firstOrNull { it.name.lowercase() == component } ?: return emptyList()
         val wanted = listOf(rest, record.sourcePath.trim('/') + "/" + rest)
-        return record.files.map { it.path to it.bytes.toLong() }
+        // The files of the active version: an InstallRecord keeps its versions for rollback, and
+        // only the active one is what the model is looking at.
+        val files = record.active?.files ?: emptyList()
+        return files.map { it.path to it.bytes }
             .filter { (file, _) ->
                 wanted.any { prefix ->
                     prefix.isEmpty() || file == prefix || file.startsWith(prefix.trimEnd('/') + "/")
@@ -242,6 +237,14 @@ class ExtensionSkills(
             .sortedBy { it.first }
     }
 
+    /**
+     * A file that belongs to an installed component, addressed as `<component>/<path>`.
+     *
+     * The skill body of an imported plugin points at files next to it, and those files are in the
+     * installed copy, not in the app's own skills folder. Without this the model was told the file
+     * did not exist while it sat on disk. The installed copy's own layout is not the model's
+     * business, so each plausible base is tried and the first hit wins.
+     */
     fun readNamedFile(path: String): String? {
         val clean = path.trim().removePrefix("/")
         if (clean.isEmpty()) return null
