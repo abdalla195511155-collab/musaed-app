@@ -38,6 +38,7 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import dev.musaed.app.data.search.FileWorkspace
 import dev.musaed.app.data.search.SearchFilesTool
+import dev.musaed.app.data.workpaper.WorkpaperContracts
 
 /** What the chat screen shows above the composer. */
 sealed interface ChatStatus {
@@ -1434,7 +1435,15 @@ class ChatRepository(
                 val conversationId = _currentId.value
                 return runLocalWorkbook {
                     if (call.tool == ArtifactWriter.TOOL) {
-                        ArtifactWriter.run(artifacts, conversationId, call.arguments.toString(), callId)
+                        ArtifactWriter.run(
+                            artifacts,
+                            conversationId,
+                            call.arguments.toString(),
+                            callId,
+                            // The skill in play decides what the workbook has to contain: a
+                            // measured shape, refused rather than tidied when the body falls short.
+                            contract = WorkpaperContracts.of(_selected.value?.name)
+                        )
                     } else {
                         ReconcileTool.run(
                             files = fileRecords,
@@ -1709,6 +1718,9 @@ class ChatRepository(
             val body = skillBody(selectedSkill)?.let { SkillArguments.substitute(it, "") }
             parts += if (SkillInPlay.available(body)) SkillInPlay.block(selectedSkill, body!!)
             else SkillInPlay.missing(selectedSkill)
+            // The shape its workbook has to have, said before the model writes rather than after
+            // it is refused: a workpaper costs a lot of output tokens to send twice.
+            WorkpaperContracts.of(selectedSkill.name)?.let { parts += it.brief() }
         }
         return parts.joinToString("\n\n")
     }

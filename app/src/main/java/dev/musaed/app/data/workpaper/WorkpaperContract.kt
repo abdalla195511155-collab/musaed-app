@@ -1,0 +1,194 @@
+package dev.musaed.app.data.workpaper
+
+import dev.musaed.app.data.extract.WorkbookWriter
+
+/**
+ * What a finance skill's workbook has to contain before the app hands it over.
+ *
+ * The model writes the body of a workbook, and until now nothing in the app asked for a workpaper:
+ * a terse model produced a terse file and the polish pass made it tidy. Measured against Claude's
+ * own workbooks for the same skills, ours came out a single sheet of seven to thirty-three rows
+ * where the reference is four sheets and ninety-nine, or four sheets and a thousand and
+ * twenty-seven. The difference is not tidiness, it is the work: the whole population written out,
+ * the exceptions separated, the notes that say what was done.
+ *
+ * So each skill gets a shape, taken from the reference file rather than invented, and a body that
+ * does not meet it is refused: nothing is written, and the model is told exactly what is missing so
+ * it can send the same file again inside the same turn. Same principle as the error guard - the app
+ * does not hand over a file that is not a workpaper.
+ */
+data class WorkpaperContract(
+    /** The skill this contract belongs to, as the model sees it. */
+    val skill: String,
+    /** Other names the same skill is offered under, such as its Arabic name. */
+    val aliases: List<String> = emptyList(),
+    /** The sheets the workpaper must have, in the order the reference has them. */
+    val sheets: List<SheetRule>,
+    /** The least number of data rows the whole workpaper must carry. */
+    val minRows: Int,
+    /** The workpaper must state its period, in a cell that says so. */
+    val needsPeriod: Boolean = true,
+    /** The workpaper must name the source it was built from. */
+    val needsSource: Boolean = true,
+    /** The workpaper must carry a check row: a total that proves the parts add up. */
+    val needsCheckRow: Boolean = true
+) {
+
+    /**
+     * One sheet of the workpaper.
+     *
+     * [names] are the names the reference uses, in Arabic and in English, because the model may
+     * answer in either language. A sheet matches when its name contains one of them.
+     */
+    data class SheetRule(
+        val names: List<String>,
+        val minRows: Int = 1,
+        /** A sheet the workpaper cannot do without. An optional sheet is reported, not refused. */
+        val required: Boolean = true
+    ) {
+        fun matches(sheetName: String): Boolean {
+            val name = sheetName.trim().lowercase()
+            return names.any { name.contains(it.trim().lowercase()) }
+        }
+    }
+
+    /**
+     * The shape, in the words the model reads before it writes.
+     *
+     * The refusal is the backstop; this is what keeps the first attempt right, so a workpaper does
+     * not cost two rounds of output tokens.
+     */
+    fun brief(): String = buildString {
+        append("## Workpaper shape for this skill (measured from the reference file)\n")
+        append("The workbook you hand over with write_file has ")
+        append("${sheets.size} sheets, in this order:\n")
+        sheets.forEachIndexed { index, rule ->
+            append("${index + 1}. ${rule.names.first()}")
+            if (rule.minRows > 1) append(" (at least ${rule.minRows} rows)")
+            append('\n')
+        }
+        append("In all, at least $minRows rows. Each sheet opens on its own line as ")
+        append("\"## name\", a title block above the header as \"@ label: value\", a total row as ")
+        append("\"!!label\". ")
+        if (needsPeriod) append("State the period. ")
+        if (needsSource) append("Name the source file. ")
+        if (needsCheckRow) {
+            append("Include a check row that proves the parts add up. ")
+        }
+        append("Write the whole population out, row by row, not a summary of it.")
+    }
+
+    /** What a body got wrong, in words the model can act on. Empty when the body meets the shape. */
+    fun problems(sheets: List<WorkbookWriter.Sheet>): List<String> {
+        val problems = ArrayList<String>()
+        if (sheets.isEmpty()) return listOf("the workbook has no sheets")
+        for (rule in this.sheets) {
+            val matched = sheets.firstOrNull { rule.matches(it.name) }
+            if (matched == null) {
+                if (rule.required) {
+                    problems += "the sheet «${rule.names.first()}» is missing: this skill's " +
+                        "workpaper has ${this.sheets.size} sheets, and this one has " +
+                        sheets.joinToString("، ") { it.name }
+                }
+                continue
+            }
+            val rows = dataRows(matched)
+            if (rows < rule.minRows) {
+                problems += "«${matched.name}» has $rows data rows and needs at least ${rule.minRows}"
+            }
+        }
+        val total = sheets.sumOf { dataRows(it) }
+        if (total < minRows) {
+            problems += "the workpaper has $total data rows in all and needs at least $minRows: " +
+                "write the whole population out, not a summary of it"
+        }
+        if (needsPeriod && !mentions(sheets, PERIOD_WORDS)) {
+            problems += "the period is not stated: a workpaper says which month or range it covers"
+        }
+        if (needsSource && !mentions(sheets, SOURCE_WORDS)) {
+            problems += "the source is not named: a workpaper says which file it was built from"
+        }
+        if (needsCheckRow && !hasCheckRow(sheets)) {
+            problems += "there is no check row: a total row that proves the parts add up to the " +
+                "summary figure"
+        }
+        return problems
+    }
+
+    /**
+     * The rows that carry work. A band, a blank row and the header are not data; a note is.
+     */
+    private fun dataRows(sheet: WorkbookWriter.Sheet): Int =
+        sheet.rows.count { row -> row.cells.any { it.isNotBlank() } }
+
+    private fun mentions(sheets: List<WorkbookWriter.Sheet>, words: List<String>): Boolean =
+        sheets.any { sheet ->
+            sheet.rows.any { row ->
+                row.cells.any { cell ->
+                    val text = cell.lowercase()
+                    words.any { text.contains(it) }
+                }
+            }
+        }
+
+    private fun hasCheckRow(sheets: List<WorkbookWriter.Sheet>): Boolean =
+        sheets.any { sheet ->
+            sheet.rows.any { row ->
+                row.kind == WorkbookWriter.RowKind.TOTAL ||
+                    row.cells.any { cell ->
+                        val text = cell.lowercase()
+                        CHECK_WORDS.any { text.contains(it) }
+                    }
+            }
+        }
+
+    companion object {
+        private val PERIOD_WORDS = listOf("الفترة", "فترة", "period", "month", "شهر", "لعام", "yyyy", "2026")
+        private val SOURCE_WORDS =
+            listOf("المصدر", "مصدر", "source", "من ملف", "من كشف", "based on")
+        private val CHECK_WORDS = listOf("فحص", "الفرق", "check", "difference", "balance check", "مطابق")
+    }
+}
+
+/**
+ * The shape of each finance skill's workbook, as measured from Claude's own file for that skill.
+ *
+ * Only a skill with a measured reference has a contract. A shape invented from the skill's prose
+ * would refuse correct work, which is worse than no contract at all, so a skill without one is
+ * written as before until its reference is in hand.
+ */
+object WorkpaperContracts {
+
+    /**
+     * journal-entry, from claude-journal-entry-ea41236d.xlsx: four sheets in this order, ninety-
+     * nine rows in all. The first sheet is the entry itself and is matched by its own name; the
+     * other three are matched by what they are, because the model may title them slightly
+     * differently and a near-miss name is not a missing sheet.
+     */
+    val JOURNAL_ENTRY = WorkpaperContract(
+        skill = "journal-entry",
+        aliases = listOf("قيد اليومية"),
+        sheets = listOf(
+            WorkpaperContract.SheetRule(names = listOf("قيد اليومية", "journal entry"), minRows = 8),
+            WorkpaperContract.SheetRule(names = listOf("تحليل", "analysis"), minRows = 3),
+            WorkpaperContract.SheetRule(names = listOf("الحسابات", "accounts"), minRows = 3),
+            WorkpaperContract.SheetRule(names = listOf("ملاحظ", "notes", "مراجعة", "review"), minRows = 2)
+        ),
+        minRows = 99
+    )
+
+    private val ALL = listOf(JOURNAL_ENTRY)
+
+    /** The contract for a skill, by the name the model sees, or null when it has no measured shape. */
+    fun of(skill: String?): WorkpaperContract? {
+        val name = skill?.trim()?.lowercase() ?: return null
+        if (name.isEmpty()) return null
+        return ALL.firstOrNull { contract ->
+            (listOf(contract.skill) + contract.aliases).any { alias ->
+                val key = alias.trim().lowercase()
+                name == key || name.contains(key) ||
+                    (key.contains('-') && key.split('-').all { name.contains(it) })
+            }
+        }
+    }
+}

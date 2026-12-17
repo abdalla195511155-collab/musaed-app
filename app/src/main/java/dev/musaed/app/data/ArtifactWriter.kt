@@ -179,7 +179,12 @@ object ArtifactWriter {
          */
         callId: String = "",
         /** The shape the workbook is written in; the content measures itself by default. */
-        style: WorkbookStyle = WorkbookStyle.CONTENT
+        style: WorkbookStyle = WorkbookStyle.CONTENT,
+        /**
+         * What this skill's workpaper has to contain. Null for a file that is not a skill's
+         * workpaper, and for a skill whose reference has not been measured.
+         */
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX) {
@@ -228,6 +233,24 @@ object ArtifactWriter {
         val sheets = sheetsOf(content, style)
         if (sheets.isEmpty()) {
             return McpToolResult("The content has no rows, so no workbook was written.", true)
+        }
+        // A skill's workbook has a shape, measured from the reference file for that skill. A body
+        // that falls short is refused rather than tidied: nothing is written, and the model is told
+        // what is missing so it can send the same workbook again in this turn. A terse model used
+        // to hand over one sheet of thirteen rows where the reference has four sheets and
+        // ninety-nine, and the polish pass made the thirteen rows look finished.
+        if (contract != null) {
+            val problems = contract.problems(sheets)
+            if (problems.isNotEmpty()) {
+                return McpToolResult(
+                    "No file was written: this is not the ${contract.skill} workpaper yet.\n" +
+                        problems.joinToString("\n") { "- $it" } +
+                        "\nSend the whole workpaper again in this turn, with every sheet named " +
+                        "on its own \"## \" line, the whole population written out row by row, " +
+                        "and the notes that say what was done.",
+                    true
+                )
+            }
         }
         // The sheet's own title is a name a person can read, and it is what stands in when the
         // model's name is a row of ids.
@@ -550,7 +573,8 @@ object ArtifactWriter {
         store: ArtifactStore,
         conversationId: String?,
         argumentsJson: String,
-        callId: String = ""
+        callId: String = "",
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null
     ): McpToolResult {
         val name = argument(argumentsJson, "name")
         val format = argument(argumentsJson, "format")
@@ -558,7 +582,7 @@ object ArtifactWriter {
         if (name.isNullOrBlank() || format.isNullOrBlank() || content == null) {
             return McpToolResult("write_file needs name, format and content.", true)
         }
-        return write(store, conversationId, name, format, content, callId)
+        return write(store, conversationId, name, format, content, callId, contract = contract)
     }
 
     // A cancelled generation may finish computing, but should not start saving a new file.

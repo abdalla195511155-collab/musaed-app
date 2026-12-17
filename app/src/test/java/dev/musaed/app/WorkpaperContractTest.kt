@@ -1,0 +1,116 @@
+package dev.musaed.app
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import dev.musaed.app.data.ArtifactStore
+import dev.musaed.app.data.ArtifactWriter
+import dev.musaed.app.data.workpaper.WorkpaperContracts
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The shape a skill's workbook has to have before the app hands it over.
+ *
+ * Measured against Claude's own file for the same skill: four sheets in order, ninety-nine rows,
+ * where ours was one sheet of thirteen. The refusal is the point of the test - a body that falls
+ * short must write nothing and say what is missing, because a tidied thirteen-row file is exactly
+ * what the user could not tell apart from real work.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class WorkpaperContractTest {
+
+    private fun store(): ArtifactStore =
+        ArtifactStore(ApplicationProvider.getApplicationContext<Application>())
+
+    /** One sheet of a journal entry, the way a terse model sends it. */
+    private fun thinBody(): String = buildString {
+        appendLine("التاريخ,الحساب,مدين,دائن")
+        repeat(12) { i ->
+            appendLine("2026-09-${(i + 1).toString().padStart(2, '0')},مصروف إيجار,1000.00,0.00")
+        }
+    }
+
+    /** The workpaper as the reference has it: four sheets, the whole population, a check row. */
+    private fun fullBody(): String = buildString {
+        appendLine("## قيد اليومية")
+        appendLine("@ المصدر: كشف الإيجار سبتمبر 2026")
+        appendLine("التاريخ,الحساب,مدين,دائن")
+        repeat(60) { i ->
+            appendLine("2026-09-${(i % 28 + 1).toString().padStart(2, '0')},إيجار مكتب,1000.00,0.00")
+        }
+        appendLine("!!الإجمالي,,60000.00,60000.00")
+        appendLine("## تحليل القيد")
+        appendLine("البند,المبلغ,الملاحظة")
+        repeat(20) { appendLine("بند $it,1000.00,مطابق") }
+        appendLine("## الحسابات المستخدمة")
+        appendLine("الكود,الاسم,النوع")
+        repeat(12) { appendLine("6${(100 + it)},إيجار,مصروف") }
+        appendLine("## ملاحظات ومراجعة")
+        appendLine("الملاحظة,من قام بها")
+        repeat(8) { appendLine("ملاحظة $it,المحاسب") }
+        appendLine("فحص: الفرق 0.00")
+    }
+
+    @Test
+    fun `a one sheet journal entry is refused and nothing is written`() {
+        val store = store()
+        val result = ArtifactWriter.write(
+            store, "conv-1", "je-september.xlsx", "xlsx", thinBody(),
+            contract = WorkpaperContracts.of("journal-entry")
+        )
+        assertTrue("the thin body is refused", result.isError)
+        assertTrue("nothing reached the files list", store.artifacts.value.isEmpty())
+        val said = result.text
+        assertTrue("says no file was written: $said", said.contains("No file was written"))
+        assertTrue("names the missing sheet: $said", said.contains("تحليل"))
+        assertTrue("names the row floor: $said", said.contains("99"))
+        assertTrue("asks for the whole workpaper: $said", said.contains("again in this turn"))
+    }
+
+    @Test
+    fun `the reference shape is written`() {
+        val store = store()
+        val result = ArtifactWriter.write(
+            store, "conv-1", "je-september.xlsx", "xlsx", fullBody(),
+            contract = WorkpaperContracts.of("journal-entry")
+        )
+        assertFalse("the workpaper shape passes: ${result.text}", result.isError)
+        assertEquals(1, store.artifacts.value.size)
+    }
+
+    @Test
+    fun `a skill with no measured shape writes as before`() {
+        val store = store()
+        val result = ArtifactWriter.write(
+            store, "conv-1", "variance.xlsx", "xlsx", thinBody(),
+            contract = WorkpaperContracts.of("variance-analysis")
+        )
+        assertFalse("no contract, no refusal: ${result.text}", result.isError)
+    }
+
+    @Test
+    fun `the shape is said before the model writes, not only after it is refused`() {
+        val brief = WorkpaperContracts.of("journal-entry")!!.brief()
+        assertTrue(brief, brief.contains("4 sheets"))
+        assertTrue(brief, brief.contains("قيد اليومية"))
+        assertTrue(brief, brief.contains("99 rows"))
+        assertTrue(brief, brief.contains("check row"))
+    }
+
+    @Test
+    fun `the contract is found by the name the skill is offered under`() {
+        assertNotNull(WorkpaperContracts.of("journal-entry"))
+        assertNotNull(WorkpaperContracts.of("journal entry"))
+        assertNotNull(WorkpaperContracts.of("قيد اليومية"))
+        assertNull(WorkpaperContracts.of("reconciliation"))
+        assertNull(WorkpaperContracts.of(null))
+    }
+}
