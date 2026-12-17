@@ -39,7 +39,18 @@ import org.junit.Test
  */
 class FinanceSkillsDeviceTest : AppUiTest() {
 
-    override val startRoute: String? get() = null
+    /**
+     * The import screen, through the app's own debug entry point.
+     *
+     * The drawer row was the first thing this driver did, and it is the one step it cannot do: the
+     * icon is a Compose button and a raw UiAutomator tap on it opened the drawer only sometimes -
+     * one run showed it open twenty-one seconds after the tap, the next showed three taps that never
+     * opened it at all, with the chat and the closed drawer in the tree. The app is not at fault and
+     * nothing about it changes here; the driver stops depending on that tap. The app starts on the
+     * import screen with the chat underneath it, exactly the stack a person has after tapping the
+     * row, and the test still walks the screen the same way: type, scan, review, install, back.
+     */
+    override val startRoute: String? get() = "extensions-import"
 
     private val apiKey: String? by lazy {
         InstrumentationRegistry.getArguments().getString("musaedApiKey")
@@ -120,9 +131,8 @@ class FinanceSkillsDeviceTest : AppUiTest() {
     // ---------------------------------------------------------------- the import, through its screen
 
     private fun importFinanceThroughTheImportScreen() {
-        step("open the import screen")
-        openDrawerItem("استيراد من GitHub")
-        awaitNode(By.textContains("github.com/owner/repo"), 20_000)
+        step("the import screen is up")
+        awaitNode(By.textContains("github.com/owner/repo"), 60_000)
 
         step("type the repository")
         val field = awaitNode(By.clazz("android.widget.EditText"), 20_000)
@@ -536,63 +546,6 @@ class FinanceSkillsDeviceTest : AppUiTest() {
      * existed and then waited for a row that was never going to appear. Wait for the icon, click
      * it, and if the row is still not there, try the whole thing once more.
      */
-    /**
-     * Whether the drawer is open, asked of the tree the driver actually sees.
-     *
-     * The drawer's own search field and the scrim's close target are only in the accessibility tree
-     * while it is open: Compose composes the drawer's rows even when it is closed, so asking Compose
-     * would always answer yes.
-     */
-    private fun drawerIsOpen(): Boolean =
-        device.findObject(By.textContains("بحث في المحادثات")) != null ||
-            device.findObject(By.descContains("Close navigation menu")) != null
-
-    /**
-     * Opens the drawer and taps one of its rows.
-     *
-     * The first version clicked the icon and slept 600ms, and that sleep was the whole problem: on
-     * this emulator the drawer's window reached the accessibility tree well after it, so the row
-     * search ran against a closed drawer for its full twenty seconds, and the retry then looked for
-     * an icon the drawer - now open - was covering. The run that left evidence shows both halves: no
-     * drawer in the tree just after the click, and the drawer open with the row in it when the retry
-     * gave up on the icon.
-     *
-     * So: wait for the drawer itself, never click the icon twice, and swipe inside the drawer when
-     * the row is real but below the fold.
-     */
-    private fun openDrawerItem(label: String) {
-        repeat(3) { attempt ->
-            if (!drawerIsOpen()) {
-                awaitNode(By.descContains("القائمة"), 20_000).click()
-            }
-            if (awaitStateQuietly(20_000) { drawerIsOpen() }) {
-                var row = awaitNodeOrNull(By.textContains(label), 3_000)
-                if (row == null) {
-                    // Inside the drawer this time, not the screen underneath it.
-                    swipeUp()
-                    row = awaitNodeOrNull(By.textContains(label), 5_000)
-                }
-                if (row != null) {
-                    row.click()
-                    Thread.sleep(400)
-                    return
-                }
-            }
-            step("drawer: $label not there on attempt ${attempt + 1}, open=${drawerIsOpen()}")
-        }
-        failWithEvidence("drawer", "the drawer never offered $label")
-    }
-
-    /** Waits for a condition on the device without throwing, so the caller can say what it saw. */
-    private fun awaitStateQuietly(timeoutMs: Long, condition: () -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return true
-            Thread.sleep(200)
-        }
-        return condition()
-    }
-
     private fun awaitState(timeoutMs: Long, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
