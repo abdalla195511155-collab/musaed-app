@@ -1,0 +1,40 @@
+name: Compile only
+
+# The smallest thing that can catch a signature error before a push costs a full gate.
+#
+# This exists because a local compile does not finish inside one command here, and five pushes
+# tonight each spent a whole gate on a missing type. It runs the Kotlin compiler and nothing else:
+# no tests, no APK, no artifact. It is not a gate and must never become one - the gates stay the
+# unit suite and the emulator suite.
+#
+# What was measured, so the next session does not rediscover it:
+# - JDK 17 is required: the Android Gradle plugin refuses Java 11, which is what a shell here gets
+#   by default. On this machine JDK 17 sits at /tmp/tc/jdk-17.0.21.1+2.
+# - The Android SDK is at /tmp/tc/sdk and local.properties already names it.
+# - Python 3.12 must be on PATH (/tmp/tc/python/bin) or Chaquopy fails before Kotlin starts.
+# - Three Python tasks cannot run in this environment: installDebugPythonRequirements fails in pip
+#   on the Android wheels for this ABI, and extractDebugPythonBuildPackages and
+#   findDebugPythonCommand fail with it. `-x` all three and the Kotlin compile still runs.
+# - The wall is the 120-second limit on a single command. That invocation configures in about 50s
+#   and reaches `> Task :app:compileDebugKotlin` with the compile still running at 112s. Tried and
+#   rejected: --no-daemon alone, --offline, -Dkotlin.compiler.execution.strategy=in-process, and a
+#   detached build polled from a log. The Kotlin daemon cannot survive here (the sandbox kills
+#   child processes when a command returns, and Gradle reports "Connection to the Kotlin daemon has
+#   been unexpectedly lost"), and detached children are terminated too.
+on:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile the Kotlin sources
+        run: |
+          set -euo pipefail
+          ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --console=plain
