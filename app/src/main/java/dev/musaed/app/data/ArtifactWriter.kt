@@ -272,6 +272,7 @@ object ArtifactWriter {
                 return McpToolResult(
                     "No file was written: this is not the ${contract.skill} workpaper yet.\n" +
                         problems.joinToString("\n") { "- $it" } +
+                        "\n" + contract.deliverable(declared) +
                         "\nSend the whole workpaper again in this turn, with every sheet named " +
                         "on its own \"## \" line, the whole population written out row by row, " +
                         "and the notes that say what was done. Keep the written answer you have " +

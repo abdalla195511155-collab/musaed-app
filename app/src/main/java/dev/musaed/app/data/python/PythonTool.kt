@@ -170,6 +170,7 @@ object PythonTool {
                 return McpToolResult(
                     "No workbook was handed over: this is not the ${contract?.skill} workpaper yet.\n" +
                         refused.joinToString("\n") { "- $it" } +
+                        "\n" + (contract?.deliverable(declared) ?: "") +
                         "\nWrite the workbook again in this turn, with every sheet named on its " +
                         "own line and the whole population written out row by row.",
                     true

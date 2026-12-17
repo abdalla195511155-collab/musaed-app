@@ -213,6 +213,23 @@ data class WorkpaperContract(
     }
 
     /**
+     * What the deliverable is, in one sentence a refusal can say.
+     *
+     * A refusal that only names the missing sheet invites the same working files again: on the run
+     * of fcceda0 the model offered one intermediate sheet per input file, «gl_sep» and then
+     * «statement_sep», three times, and nothing said that the workbook owed is the deliverable
+     * built from those files rather than the files themselves.
+     */
+    fun deliverable(declared: DeclaredShape? = null): String {
+        val names = if (declared != null && !declared.isEmpty) declared.sheets.map { it.name }
+        else sheets.map { it.names.first() }
+        return "The sheets you sent are your working files, not the deliverable. The workbook owed " +
+            "here is one workbook holding these sheets, in this order: " +
+            names.joinToString("، ") { "«$it»" } +
+            ". Build it from the working files - a sheet per input file is not that workbook."
+    }
+
+    /**
      * What a body got wrong, in words the model can act on. Empty when the body meets the shape.
      *
      * Internal because the sheet type it reads is: a caller outside this module has no business
