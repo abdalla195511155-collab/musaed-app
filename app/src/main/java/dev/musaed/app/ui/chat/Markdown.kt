@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.musaed.app.ui.MixedBidi
 
 /** One rendered piece of a markdown answer. */
 sealed interface MdBlock {
@@ -261,14 +262,19 @@ fun MarkdownText(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
+                // An Arabic paragraph with an English clause inside it is laid out as one
+                // directional context, and a neutral character at the end of the clause takes the
+                // paragraph's direction: the colon of «...generated with 4 sheets:» started a line
+                // of its own. Each Latin run is isolated for drawing, which keeps its punctuation
+                // at its own end. The stored message is untouched.
                 is MdBlock.Paragraph -> Text(
-                    text = Markdown.inline(block.text, color),
+                    text = Markdown.inline(MixedBidi.isolate(block.text), color),
                     style = MaterialTheme.typography.bodyLarge,
                     color = color
                 )
 
                 is MdBlock.Heading -> Text(
-                    text = Markdown.inline(block.text, color),
+                    text = Markdown.inline(MixedBidi.isolate(block.text), color),
                     style = when (block.level) {
                         1 -> MaterialTheme.typography.titleLarge
                         2 -> MaterialTheme.typography.titleMedium
