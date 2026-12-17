@@ -80,6 +80,8 @@ object ReconcileFiles {
         }
 
         val tables = ArrayList<StatementTable>(banks.size)
+        // Why the column reader made nothing of the PDF, when it did, so the refusal can say it.
+        var columnRefusal: String? = null
         for (bank in banks) {
             val extraction = TextExtraction.extract(bank.bytes, bank.type, bank.name)
             if (!extraction.isUsable) {
@@ -105,12 +107,16 @@ object ReconcileFiles {
             // A spreadsheet export is already a table: read its cells before falling back to the
             // page-text reader, which cannot rebuild rows out of a sheet. The PDF path is
             // untouched and still runs whenever the file is not a table.
+            val byColumns = if (extraction.type == DocumentType.PDF) {
+                PdfStatement.read(extraction)
+            } else null
+            byColumns?.refusal?.let { columnRefusal = it }
             tables += when (extraction.type) {
                 // A PDF is read by its columns first: an ordinary tabular statement has them, and
                 // the page-text reader only ever understood one bank's print. When the columns do
                 // not add up the chain check refuses that reading and the page-text reader still
                 // gets its turn, which is what read his own bank's shape correctly.
-                DocumentType.PDF -> PdfStatement.build(extraction) ?: StatementTableBuilder.build(extraction)
+                DocumentType.PDF -> byColumns?.table ?: StatementTableBuilder.build(extraction)
                 // Everything else that carries tables: a spreadsheet export, or a csv.
                 else -> SpreadsheetStatement.build(extraction) ?: StatementTableBuilder.build(extraction)
             }
@@ -136,6 +142,7 @@ object ReconcileFiles {
                     "match. " + (statement.problems.firstOrNull()?.let {
                         "The first thing the reader hit was on page ${it.page}: ${it.reason}."
                     } ?: "Its text does not look like a statement table.") +
+                    (columnRefusal?.let { " The column reader: $it." } ?: "") +
                     " If the two files are the wrong way round, call again with them swapped.",
                 true
             )
