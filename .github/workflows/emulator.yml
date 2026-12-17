@@ -28,6 +28,10 @@ on:
         description: 'Run the live reconciliation test (needs the MUSAED_API_KEY secret and a real network). Leave false for ordinary runs.'
         required: false
         default: 'false'
+      skills:
+        description: 'Optional: only these finance skills, comma separated (financial-statements,sox-testing,reconciliation). Leave empty for all eight.'
+        required: false
+        default: ''
 
 concurrency:
   group: emulator-${{ github.ref }}
@@ -91,6 +95,7 @@ jobs:
       TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '4800000' || '600000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
+      MUSAED_FINANCE_SKILLS: ${{ github.event.inputs.skills }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -392,6 +397,18 @@ jobs:
           path: app/build/outputs/androidTest-results/connected/**/TEST-*.xml
           if-no-files-found: warn
           retention-days: 3
+
+      # The workbooks and the run's own JSON. Until now only the pictures were uploaded and the
+      # files were printed into the log, so a run that produced five workbooks left nothing anyone
+      # could open.
+      - name: Upload the files the test wrote
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exports-${{ github.sha }}-shard${{ matrix.shard }}
+          path: exports
+          if-no-files-found: warn
+          retention-days: 7
 
       # What the test itself saw, in its own words. awaitTrue prints the screen it gave up on and
       # AddOnInstallShotsTest prints what each scan attempt settled on; until now those lines lived

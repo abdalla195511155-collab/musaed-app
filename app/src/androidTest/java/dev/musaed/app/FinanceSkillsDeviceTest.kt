@@ -113,7 +113,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         writeLog()
         exportArtifacts()
 
-        assertTrue("the run has to leave a record of every skill", skillResults.length() == 8)
+        assertTrue("the run has to leave a record of every skill it ran", skillResults.length() == skills().size)
     }
 
     // ---------------------------------------------------------------- the key
@@ -212,7 +212,23 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         val prompt: String
     )
 
-    private fun skills(): List<SkillRun> = listOf(
+    /**
+     * The skills this run asks for, when it asks for some.
+     *
+     * Eight turns of a live model is half an hour; re-checking two of them after a fix should not
+     * cost the other six. `musaedFinanceSkills` is a comma-separated list of tokens
+     * (`financial-statements,sox-testing`), and absent it every skill runs, which is what a full
+     * pass is.
+     */
+    private val onlySkills: List<String> by lazy {
+        InstrumentationRegistry.getArguments().getString("musaedFinanceSkills")
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+    }
+
+    private fun allSkills(): List<SkillRun> = listOf(
         SkillRun(
             token = "reconciliation",
             title = "المطابقة البنكية",
@@ -282,6 +298,18 @@ class FinanceSkillsDeviceTest : AppUiTest() {
                 "عايز ورقة عمل فيها العينة وأرقام القيود ومجاميعها."
         ),
     )
+
+    private fun skills(): List<SkillRun> {
+        val all = allSkills()
+        if (onlySkills.isEmpty()) return all
+        val wanted = onlySkills
+        val chosen = all.filter { it.token in wanted }
+        val missing = wanted.filter { token -> all.none { it.token == token } }
+        if (missing.isNotEmpty()) {
+            throw AssertionError("no such skill(s): ${missing.joinToString(", ")}; the run has ${all.joinToString(",") { it.token }}")
+        }
+        return chosen
+    }
 
     private fun runOneSkill(skill: SkillRun) {
         val result = JSONObject()
@@ -378,6 +406,10 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         skillResults.put(result)
         log.put("skills", skillResults)
         writeLog()
+        // Each skill wipes the previous one's artifacts before it starts, so a workbook that is not
+        // copied out of the app now is gone by the end of the run: the eight-skill run exported an
+        // empty folder and the five workbooks it had written existed only in its own log.
+        exportArtifacts("${skill.token}-")
         step("=== done: ${skill.token} ok=${result.optBoolean("ok")}")
     }
 
@@ -548,11 +580,11 @@ class FinanceSkillsDeviceTest : AppUiTest() {
         runCatching { File(exportsDir(), "finance-skills-log.json").writeText(log.toString(2)) }
     }
 
-    private fun exportArtifacts() {
+    private fun exportArtifacts(prefix: String = "") {
         val source = File(app.filesDir, "artifacts")
         val target = exportsDir()
         source.listFiles()?.filter { it.isFile }?.forEach { file ->
-            runCatching { file.copyTo(File(target, file.name), overwrite = true) }
+            runCatching { file.copyTo(File(target, "$prefix${file.name}"), overwrite = true) }
         }
     }
 

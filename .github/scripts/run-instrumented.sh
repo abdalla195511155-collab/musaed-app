@@ -155,6 +155,11 @@ if [ -n "${MUSAED_API_KEY:-}" ]; then
   if [ -n "${MUSAED_MODEL:-}" ]; then
     LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedModel="${MUSAED_MODEL}")
   fi
+  # A finance run can be narrowed to the skills a fix touched. Absent, every skill runs.
+  if [ -n "${MUSAED_FINANCE_SKILLS:-}" ]; then
+    echo "only these finance skills: ${MUSAED_FINANCE_SKILLS}"
+    LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedFinanceSkills="${MUSAED_FINANCE_SKILLS}")
+  fi
 else
   echo "no live key supplied: the reconciliation test will skip"
 fi
