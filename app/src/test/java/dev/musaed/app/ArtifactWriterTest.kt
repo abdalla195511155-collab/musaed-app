@@ -85,7 +85,7 @@ class ArtifactWriterTest {
             "the line break is inside the cell: ${table.cells.first { it.address == "B2" }.text}",
             table.cells.first { it.address == "B2" }.text.contains("1. Confirm approval")
         )
-        assertEquals("50000.00", table.cells.first { it.address == "C2" }.text)
+        assertEquals("the amount is a number, not text", 50000.0, table.cells.first { it.address == "C2" }.number!!, 0.001)
     }
 
     @Test
