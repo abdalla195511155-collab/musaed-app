@@ -480,7 +480,7 @@ object ArtifactWriter {
      * followed the number in the original cell: «فوق 50,000 ريال» arrives as `50` and `000 ريال`,
      * and joining those two back is the only reading in which the sentence makes sense.
      */
-    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?(\s+\S{1,12})?$""")
+    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?(\s+[^\d]{1,40})?$""")
 
     /** "matched pairs (12)" is the sheet "matched pairs": the count belongs in the sheet, not its name. */
     private fun sheetTitle(raw: String): String =
