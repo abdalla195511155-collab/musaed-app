@@ -47,6 +47,20 @@ internal object PdfTable {
      */
     private const val EDGE_BAND = 14.0
 
+    /**
+     * The cell without its bidi control characters.
+     *
+     * This file draws each Arabic word in visual order wrapped in the marks that say so, and the
+     * marks sit inside the cell text: a header cell then reads «\u202bخيراتلا\u202c», which matches
+     * neither «التاريخ» nor its reverse. The marks say how to lay the word out, not what it says,
+     * so they are dropped before anything compares it.
+     */
+    private fun stripMarks(text: String): String = text.filter { char ->
+        char != '\u200e' && char != '\u200f' && char != '\u202a' && char != '\u202b' &&
+            char != '\u202c' && char != '\u202d' && char != '\u202e' && char != '\u2066' &&
+            char != '\u2067' && char != '\u2068' && char != '\u2069'
+    }
+
     fun of(page: Int, lines: List<PdfExtractor.Page.Line>): ExtractionTable? {
         val usable = lines.filter { line -> line.runs.any { it.text.isNotBlank() } }
         if (usable.size < MIN_LINES) return null
@@ -78,8 +92,10 @@ internal object PdfTable {
                 // path has always put that back (Parsed.text), and the table path did not, so a
                 // table built from an Arabic statement had a header the reader could not recognise
                 // even though every cell was in the right column.
-                val text = TextUtil.normaliseArabicForms(
-                    ArabicBidi.reorder(listOf(run.text.trim()))
+                val text = stripMarks(
+                    TextUtil.normaliseArabicForms(
+                        ArabicBidi.reorder(listOf(run.text.trim()))
+                    )
                 )
                 if (text.isEmpty()) continue
                 // The nearest band, not the last one that starts before this run: a right-aligned
