@@ -628,7 +628,7 @@ class LiveReconciliationTest : AppUiTest() {
                 (device.displayHeight * 0.3f).toInt(),
                 24
             )
-            Thread.sleep(250)
+            pollPause(250)
             file = device.findObject(By.textStartsWith(probe))
             swipes++
         }

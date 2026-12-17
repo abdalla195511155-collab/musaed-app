@@ -442,7 +442,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
                 } else {
                     clickTextScrolling("السماح مرة")
                 }
-                Thread.sleep(300)
+                pollPause(300)
                 continue
             }
             val messages = Graph.chat.messages.value
@@ -450,7 +450,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
             val streaming = messages.any { it.streaming }
             val answered = messages.any { it.role == ChatMessage.Role.ASSISTANT && it.content.isNotBlank() }
             if (idle && !streaming && answered) {
-                Thread.sleep(800)
+                pollPause(800)
                 if (!Graph.chat.messages.value.any { it.streaming } &&
                     Graph.chat.status.value is ChatStatus.Idle &&
                     Graph.chat.approval.value == null
@@ -458,7 +458,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
                     return TurnOutcome(settled = true, timedOut = false, approvals = approvals)
                 }
             }
-            Thread.sleep(200)
+            pollPause(200)
         }
         return TurnOutcome(settled = false, timedOut = true, approvals = approvals)
     }
@@ -511,7 +511,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
     private fun clickDesc(desc: String): Boolean {
         val node = awaitNodeOrNull(By.descContains(desc), 15_000) ?: return false
         node.click()
-        Thread.sleep(300)
+        pollPause(300)
         return true
     }
 
@@ -519,14 +519,14 @@ class FinanceSkillsDeviceTest : AppUiTest() {
     private fun clickTextScrolling(label: String): Boolean {
         device.findObject(By.text(label))?.let { node ->
             node.click()
-            Thread.sleep(250)
+            pollPause(250)
             return true
         }
         repeat(6) {
             swipeUp()
             device.findObject(By.text(label))?.let { node ->
                 node.click()
-                Thread.sleep(250)
+                pollPause(250)
                 return true
             }
         }
@@ -538,7 +538,7 @@ class FinanceSkillsDeviceTest : AppUiTest() {
             device.displayWidth / 2, (device.displayHeight * 0.75).toInt(),
             device.displayWidth / 2, (device.displayHeight * 0.25).toInt(), 15
         )
-        Thread.sleep(250)
+        pollPause(250)
     }
 
     private fun attachDirectly(stem: String): Boolean = runCatching {

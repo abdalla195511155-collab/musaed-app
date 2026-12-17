@@ -51,6 +51,11 @@ jobs:
           python3 -m pip install --quiet "openpyxl==3.1.5"
           python3 .github/scripts/check-workbook-polish.py
 
+      # A fixed sleep in a device test is a guess at how long something takes, and that class of
+      # guess has already cost four runs. Only the poll interval inside UiTest.pollPause may sleep.
+      - name: No device test guesses with a sleep
+        run: python3 .github/scripts/check-sleeps.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

@@ -406,6 +406,16 @@ class FinanceSkillsLiveTest : AppUiTest() {
             result.put("artifacts", artifactsJson(produced))
             result.put("audit_rows_before", auditBefore)
 
+            // A picture is evidence only if it shows the thing it is named after. On 03e2524 all
+            // three shots of this run were the same frame - the app's "add an API key" empty
+            // state - because the run drives Graph directly and never puts the conversation on
+            // screen. The chat is opened and the answer is looked for before the shutter.
+            val chatVisible = runCatching {
+                Graph.chat.currentId.value?.let { id -> compose.runOnIdle { Graph.chat.openChat(id) } }
+                answer?.content?.take(30)?.let { awaitTrue(20_000) { hasText(it) } }
+                true
+            }.getOrDefault(false)
+            result.put("shot_shows_answer", chatVisible)
             shoot("skill-${skill.token}-answer")
             result.put("ok", true)
         } catch (e: Throwable) {
@@ -452,7 +462,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
                 } else {
                     clickOnDevice("السماح مرة")
                 }
-                Thread.sleep(300)
+                pollPause(300)
                 continue
             }
             val messages = Graph.chat.messages.value
@@ -461,7 +471,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
             val answered = messages.any { it.role == ChatMessage.Role.ASSISTANT && it.content.isNotBlank() }
             if (idle && !streaming && answered) {
                 // One more beat: a second round can start right after the first answer lands.
-                Thread.sleep(600)
+                pollPause(600)
                 val still = Graph.chat.messages.value
                 if (!still.any { it.streaming } && Graph.chat.status.value is ChatStatus.Idle &&
                     Graph.chat.approval.value == null
@@ -469,7 +479,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
                     return TurnOutcome(settled = true, timedOut = false, approvals = approvals)
                 }
             }
-            Thread.sleep(150)
+            pollPause(150)
         }
         return TurnOutcome(settled = false, timedOut = true, approvals = approvals)
     }
@@ -592,7 +602,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
                 device.displayWidth / 2, (device.displayHeight * 0.75).toInt(),
                 device.displayWidth / 2, (device.displayHeight * 0.25).toInt(), 15
             )
-            Thread.sleep(250)
+            pollPause(250)
             device.findObject(By.text(label))?.let { node ->
                 node.click()
                 settle()

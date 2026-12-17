@@ -136,7 +136,7 @@ class ScanIngestTest {
             ) {
                 return
             }
-            Thread.sleep(500)
+            pollPause(500)
         }
         throw AssertionError(
             "the file was still not read after ${timeoutMs}ms: state=" +

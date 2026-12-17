@@ -102,7 +102,7 @@ class FinanceChatFlowTest : AppUiTest() {
                 (device.displayHeight * 0.3f).toInt(),
                 24
             )
-            Thread.sleep(250)
+            pollPause(250)
         }
         throw AssertionError("The picker never listed $name, even after scrolling")
     }
@@ -122,7 +122,7 @@ class FinanceChatFlowTest : AppUiTest() {
                 staleCount++
                 lastStale = stale
             }
-            Thread.sleep(150)
+            pollPause(150)
         }
         throw AssertionError("Android file picker could not click $label (stale nodes: $staleCount)", lastStale)
     }
@@ -284,11 +284,12 @@ class FinanceChatFlowTest : AppUiTest() {
         assertNotNull("the workbook row was not on the outputs screen", row)
         row!!.click()
         // Photograph whatever the tap produced before judging it: a failed assertion with no
-        // picture says only that something is wrong, not what the screen showed.
-        Thread.sleep(4_000)
+        // picture says only that something is wrong, not what the screen showed. The preview is
+        // awaited first, because a fixed four seconds photographed the outputs list whenever the
+        // viewer took longer, and the run then failed with a picture of the wrong screen.
+        val previewed = runCatching { awaitTrue(30_000) { hasText("التسوية البنكية") } }.isSuccess
         capture("07-workbook-preview-in-app")
-        awaitTrue(30_000) { hasText("التسوية البنكية") }
-        assertTrue("the workbook did not open in the app's own viewer", hasText("التسوية البنكية"))
+        assertTrue("the workbook did not open in the app's own viewer", previewed)
         capture("07b-workbook-sheets")
         device.pressBack()
         awaitTrue(20_000) { hasText(file.name) }
@@ -307,7 +308,7 @@ class FinanceChatFlowTest : AppUiTest() {
             val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
             while (!device.hasObject(receiver) && !device.hasObject(reader) &&
                 android.os.SystemClock.elapsedRealtime() < deadline) {
-                Thread.sleep(150)
+                pollPause(150)
             }
             captureEvidence("05-android-workbook-chooser-or-auto-launch")
             if (!device.hasObject(receiver)) {

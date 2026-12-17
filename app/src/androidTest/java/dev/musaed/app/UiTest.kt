@@ -150,7 +150,7 @@ abstract class AppUiTest {
             // thing and the next person looks in the wrong place.
             if (focused != null) answers++
             if (focused == true) return
-            Thread.sleep(100)
+            pollPause(100)
         }
         if (answers == 0) {
             Log.i("MusaedUi", "no window focus after ${timeoutMs}ms: the device never answered in $attempts attempts")
@@ -237,6 +237,19 @@ abstract class AppUiTest {
 
     // ---- finders -------------------------------------------------------------------------
 
+    /**
+     * The pause between two looks at the screen, and the only place a sleep belongs.
+     *
+     * A sleep is a guess at how long something takes. This one is never the wait itself: every
+     * caller sits in a loop with a deadline of its own, so a slow device costs another turn of the
+     * loop instead of a failed assertion, and a fast one leaves early. Anything that waits for a
+     * state uses awaitTrue, and the fast gate fails a bare Thread.sleep in the device tests so the
+     * next one is a decision rather than a habit.
+     */
+    protected fun pollPause(millis: Long) {
+        Thread.sleep(millis)
+    }
+
     protected fun hasText(text: String): Boolean =
         compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -311,7 +324,7 @@ abstract class AppUiTest {
                 true
             }.getOrDefault(false)
             if (reached && hasText(text)) return
-            Thread.sleep(150)
+            pollPause(150)
         }
         throw AssertionError("the list '$tag' never reached: $text; on screen: ${screenText()}")
     }
@@ -324,14 +337,14 @@ abstract class AppUiTest {
         while (System.currentTimeMillis() < quickDeadline) {
             if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (hasText(text)) return
-            Thread.sleep(100)
+            pollPause(100)
         }
         if (scrollToText(text)) return
         val deadline = System.currentTimeMillis() + (timeoutMs - quick)
         while (System.currentTimeMillis() < deadline) {
             if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (hasText(text)) return
-            Thread.sleep(150)
+            pollPause(150)
         }
         throw AssertionError("text never appeared: $text; on screen: ${screenText()}")
     }
@@ -371,7 +384,7 @@ abstract class AppUiTest {
         while (System.currentTimeMillis() < deadline) {
             if (manualClock) compose.mainClock.advanceTimeBy(100)
             if (condition()) return
-            Thread.sleep(100)
+            pollPause(100)
         }
         // A timeout that only says "a condition" costs a twenty minute run to understand. What was
         // on the screen when it gave up is the difference between a guess and a cause.

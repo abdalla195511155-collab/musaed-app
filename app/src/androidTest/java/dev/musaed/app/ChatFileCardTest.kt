@@ -128,10 +128,14 @@ class ChatFileCardTest : AppUiTest() {
                 .wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("فتح باستخدام")), 10_000)
             assertTrue("the open-with button was not on screen", button != null)
             button!!.click()
-            Thread.sleep(2_000)
+            // A fixed two seconds was a guess at how long another app takes to open, and a guess
+            // is what turns a slow device into a red run that says nothing. The monitor knows the
+            // moment the file is handed over, so the test waits for that and says what never
+            // happened if it does not.
+            val handedOver = runCatching { awaitTrue(15_000) { monitor.hits > 0 } }.isSuccess
             assertTrue(
                 "the open-with button did not hand the file to another app",
-                monitor.hits > 0
+                handedOver
             )
         } finally {
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
