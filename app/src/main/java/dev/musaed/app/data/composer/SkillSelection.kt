@@ -16,7 +16,16 @@ import kotlinx.serialization.Serializable
 data class SelectedSkill(
     val id: String,
     val name: String,
-    val componentName: String = ""
+    val componentName: String = "",
+    /**
+     * True when the app chose this skill from the request rather than the user picking it.
+     *
+     * The distinction is what keeps the two from fighting: a skill the user picked is his and is
+     * never replaced by one the model read, and a skill the app chose is replaced the moment he
+     * picks another - or the moment the model reads a different one, which is the truth of what it
+     * used.
+     */
+    val auto: Boolean = false
 )
 
 object SkillSelection {
@@ -155,4 +164,19 @@ object SkillResolution {
 
         else -> null
     }
+}
+
+/**
+ * Who wins when the app and the user disagree about the skill in play.
+ *
+ * The app chooses from the request by default - the model reads a skill's SKILL.md and follows it,
+ * the way Claude does - but a skill the user picked is his instruction and outranks it. So a pick
+ * the user made is never replaced, and a pick the app made is replaced by the next one it makes or
+ * by anything he chooses.
+ */
+object SkillPick {
+
+    /** The skill in play after the model chose [chosen], or null when the user's pick stands. */
+    fun fromModel(current: SelectedSkill?, chosen: SelectedSkill): SelectedSkill? =
+        if (current != null && !current.auto) null else chosen.copy(auto = true)
 }

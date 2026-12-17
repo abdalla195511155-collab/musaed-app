@@ -6,6 +6,7 @@ import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillInPlay
 import dev.musaed.app.data.composer.SkillArguments
 import dev.musaed.app.data.composer.SkillResolution
+import dev.musaed.app.data.composer.SkillPick
 import dev.musaed.app.data.composer.SkillSelection
 import dev.musaed.app.data.extensions.ExtensionGateway
 import dev.musaed.app.data.extensions.ExtensionAgents
@@ -278,10 +279,33 @@ class ChatRepository(
         settings.upsertKey(active.copy(reasoningEffort = effort))
     }
 
-    fun selectSkill(skill: SelectedSkill?) {
+    /**
+     * The skill the model just read, as the skill in play.
+     *
+     * The model choosing a skill from the request is the default path - the prompt tells it to read
+     * the skill's file and follow it - but until now the choice left no trace in the app, so it
+     * looked as though the app never chose and the user had to pick by hand. Reading the file is the
+     * choice; this records it.
+     */
+    private fun noteSkillRead(argumentsJson: String) {
+        val path = runCatching {
+            Json.parseToJsonElement(argumentsJson).jsonObject["path"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull() ?: return
+        val chosen = pluginSkills.chosenBy(path) ?: return
+        val taken = SkillPick.fromModel(_selected.value, chosen) ?: return
+        if (_selected.value == taken) return
         val id = _currentId.value
-        _conversations.value = ConversationSkill.with(_conversations.value, id, skill)
-        _selected.value = skill
+        _conversations.value = ConversationSkill.with(_conversations.value, id, taken)
+        _selected.value = taken
+        persist()
+    }
+
+    fun selectSkill(skill: SelectedSkill?) {
+        // A skill the user picks is his, whatever the app chose before it.
+        val picked = skill?.copy(auto = false)
+        val id = _currentId.value
+        _conversations.value = ConversationSkill.with(_conversations.value, id, picked)
+        _selected.value = picked
         persist()
     }
 
@@ -1546,6 +1570,16 @@ class ChatRepository(
                     runner = codeRunner,
                     root = File(appContext.filesDir, "python")
                 )
+            }
+            if (call.tool == SkillFiles.TOOL) {
+                val result = skills.readSkillFileTool(call.tool, call.arguments.toString())
+                // Reading a skill's SKILL.md is the model choosing that skill. The app shows it in
+                // the chip, the way the user's own pick is shown, and a skill the user picked
+                // himself is never replaced by it.
+                if (!result.isError) {
+                    runCatching { noteSkillRead(call.arguments.toString()) }
+                }
+                return result
             }
             return skills.readSkillFileTool(call.tool, call.arguments.toString())
         }

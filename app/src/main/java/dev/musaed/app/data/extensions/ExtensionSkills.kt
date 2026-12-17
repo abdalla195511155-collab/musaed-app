@@ -163,6 +163,30 @@ class ExtensionSkills(
         return out
     }
 
+    /**
+     * The skill an installed component's file belongs to, when the file is its SKILL.md.
+     *
+     * The model reads a skill's SKILL.md to follow it, and that read is the choice: this is how the
+     * app knows which skill it picked, to show it and to let the user correct it.
+     */
+    fun chosenBy(path: String): dev.musaed.app.data.composer.SelectedSkill? {
+        val clean = path.trim().removePrefix("/").trimEnd('/')
+        if (!clean.endsWith("SKILL.md", ignoreCase = true)) return null
+        for (record in enabled()) {
+            val skill = record.skills.firstOrNull { candidate ->
+                candidate.entryPath.trimEnd('/').equals(clean, ignoreCase = true) ||
+                    clean.endsWith("/" + candidate.entryPath.trimEnd('/'), ignoreCase = true) ||
+                    clean.endsWith("/" + candidate.folder.trimEnd('/') + "/SKILL.md", ignoreCase = true)
+            } ?: continue
+            return dev.musaed.app.data.composer.SelectedSkill(
+                id = dev.musaed.app.data.composer.SkillSelection.pluginSkillId(record.id, skill.entryPath),
+                name = skill.name,
+                componentName = record.name
+            )
+        }
+        return null
+    }
+
     /** The body for an explicit `/skill-name`, or null when no installed plugin has it. */
     fun resolve(token: String?): String? {
         if (token == null) return null
