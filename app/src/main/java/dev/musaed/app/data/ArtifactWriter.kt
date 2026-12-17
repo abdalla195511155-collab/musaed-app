@@ -201,7 +201,12 @@ object ArtifactWriter {
          * population to cover, or when the source is not in hand - in which case the population
          * check cannot run and the shape check stands alone.
          */
-        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList()
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList(),
+        /**
+         * The shape the request itself asked for, when it named one. The request wins over the
+         * skill's default; the figures are checked either way.
+         */
+        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX &&
@@ -262,14 +267,15 @@ object ArtifactWriter {
         // to hand over one sheet of thirteen rows where the reference has four sheets and
         // ninety-nine, and the polish pass made the thirteen rows look finished.
         if (contract != null) {
-            val problems = contract.problems(sheets, sources)
+            val problems = contract.problems(sheets, sources, declared)
             if (problems.isNotEmpty()) {
                 return McpToolResult(
                     "No file was written: this is not the ${contract.skill} workpaper yet.\n" +
                         problems.joinToString("\n") { "- $it" } +
                         "\nSend the whole workpaper again in this turn, with every sheet named " +
                         "on its own \"## \" line, the whole population written out row by row, " +
-                        "and the notes that say what was done.",
+                        "and the notes that say what was done. Keep the written answer you have " +
+                    "already given - only the workbook is being sent again.",
                     true
                 )
             }
@@ -669,7 +675,12 @@ object ArtifactWriter {
          * population to cover, or when the source is not in hand - in which case the population
          * check cannot run and the shape check stands alone.
          */
-        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList()
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList(),
+        /**
+         * The shape the request itself asked for, when it named one. The request wins over the
+         * skill's default; the figures are checked either way.
+         */
+        declared: dev.musaed.app.data.workpaper.DeclaredShape? = null
     ): McpToolResult {
         val name = argument(argumentsJson, "name")
         val format = argument(argumentsJson, "format")
@@ -679,7 +690,7 @@ object ArtifactWriter {
         }
         return write(
             store, conversationId, name, format, content, callId,
-            contract = contract, sources = sources
+            contract = contract, sources = sources, declared = declared
         )
     }
 

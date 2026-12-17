@@ -39,6 +39,7 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import dev.musaed.app.data.search.FileWorkspace
 import dev.musaed.app.data.search.SearchFilesTool
+import dev.musaed.app.data.workpaper.DeclaredShape
 import dev.musaed.app.data.workpaper.SourceCounts
 import dev.musaed.app.data.workpaper.WorkpaperFileGate
 import dev.musaed.app.data.workpaper.WorkpaperContracts
@@ -635,6 +636,9 @@ class ChatRepository(
         // nothing in play while looking exactly like a turn that had - which is what three measured
         // runs showed. The pick happens before the system prompt, the tool policy, the model
         // override and the contract are read, so all four come from one decision.
+        // What the request asked the workbook to look like, if it asked. Read once, here, so every
+        // write path in the turn is measured against the same shape.
+        val declaredShape = DeclaredShape.from(prompt)
         var nearMisses: List<String> = emptyList()
         if (_selected.value == null && skillToken == null && commandBody == null) {
             val decided = autoPickSkill(prompt)
@@ -1283,9 +1287,9 @@ class ChatRepository(
                 val contract = WorkpaperContracts.of(_selected.value?.name)
                 val sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all())
                 if (format == "csv") {
-                    WorkpaperFileGate.problemsCsv(contract, written, sources)
+                    WorkpaperFileGate.problemsCsv(contract, written, sources, declaredShape)
                 } else {
-                    WorkpaperFileGate.problems(contract, written, sources)
+                    WorkpaperFileGate.problems(contract, written, sources, declaredShape)
                 }
             }
         )
@@ -1544,6 +1548,7 @@ class ChatRepository(
                             // The skill in play decides what the workbook has to contain: a
                             // measured shape, refused rather than tidied when the body falls short.
                             contract = WorkpaperContracts.of(_selected.value?.name),
+                            declared = declaredShape,
                             // Where the source is in hand the population is counted here rather
                             // than trusted from the body: a workbook that covers a tenth of the
                             // rows and still adds up is the failure that costs the user most,
@@ -1657,7 +1662,8 @@ class ChatRepository(
                     // A script writing the workbook is still a workbook: the same gate inspects
                     // the file it produced, so the shape cannot be walked around by using Python.
                     contract = WorkpaperContracts.of(_selected.value?.name),
-                    sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all())
+                    sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all()),
+                    declared = declaredShape
                 )
             }
             if (call.tool == SkillFiles.TOOL) {

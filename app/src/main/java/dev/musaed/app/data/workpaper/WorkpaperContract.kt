@@ -228,8 +228,9 @@ data class WorkpaperContract(
      */
     internal fun problems(
         sheets: List<WorkbookWriter.Sheet>,
-        sources: List<SourcePopulation> = emptyList()
-    ): List<String> = WorkpaperGate.problems(this, sheets.map { factsOf(it) }, sources)
+        sources: List<SourcePopulation> = emptyList(),
+        declared: DeclaredShape? = null
+    ): List<String> = WorkpaperGate.problems(this, sheets.map { factsOf(it) }, sources, declared)
 
     /** One sheet, measured: what the rules need to know about it. */
     internal fun factsOf(sheet: WorkbookWriter.Sheet): SheetFacts {

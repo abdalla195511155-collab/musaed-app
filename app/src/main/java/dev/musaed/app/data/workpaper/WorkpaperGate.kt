@@ -67,10 +67,50 @@ object WorkpaperGate {
     fun problems(
         contract: WorkpaperContract,
         sheets: List<SheetFacts>,
-        sources: List<SourcePopulation> = emptyList()
+        sources: List<SourcePopulation> = emptyList(),
+        /**
+         * The shape the request itself asked for, when it asked for one.
+         *
+         * When this is present the arrangement rules come from it rather than from the skill: the
+         * sheets the request named are the sheets required, the columns it named are the columns
+         * required, and the skill's default list is not applied at all. The facts-only rules below
+         * - population, totals, statement integrity - run either way, because a request that omits
+         * a sheet must not be a way to escape the arithmetic.
+         */
+        declared: DeclaredShape? = null
     ): List<String> {
         val problems = ArrayList<String>()
         if (sheets.isEmpty()) return listOf("the workbook has no sheets")
+        if (declared != null && !declared.isEmpty) {
+            for (sheet in declared.sheets) {
+                val wanted = DeclaredShape.normalise(sheet.name)
+                val matched = sheets.firstOrNull { candidate ->
+                    DeclaredShape.normalise(candidate.name).contains(wanted) ||
+                        wanted.contains(DeclaredShape.normalise(candidate.name))
+                }
+                if (matched == null) {
+                    problems += "the sheet «${sheet.name}» that the request asked for is missing: " +
+                        "this workbook has " + sheets.joinToString("، ") { it.name }
+                    continue
+                }
+                for (column in sheet.columns) {
+                    val wantedColumn = DeclaredShape.normalise(column)
+                    val found = matched.headers.any { header ->
+                        val normal = DeclaredShape.normalise(header)
+                        normal.contains(wantedColumn) || wantedColumn.contains(normal)
+                    }
+                    if (!found) {
+                        problems += "«${matched.name}» has no «$column» column, and the request " +
+                            "asked for one: its columns are " +
+                            matched.headers.filter { it.isNotBlank() }.joinToString("، ")
+                    }
+                }
+            }
+        }
+        if (declared != null && !declared.isEmpty) {
+            // The request's own arrangement replaces the skill's; the facts are checked below.
+            return factsProblems(contract, sheets, sources, problems, includeAnalyses = false)
+        }
         for (rule in contract.sheets) {
             val matched = sheets.firstOrNull { sheet ->
                 rule.names.any { sheet.name.trim().lowercase().contains(it.trim().lowercase()) }
@@ -111,6 +151,25 @@ object WorkpaperGate {
                     contract.sheets.joinToString("، ") { it.names.first() }
             }
         }
+        return factsProblems(contract, sheets, sources, problems, includeAnalyses = true)
+    }
+
+    /**
+     * The rules about the figures rather than the arrangement: population, totals, statement
+     * integrity. They apply whether the shape came from the request or from the skill.
+     */
+    private fun factsProblems(
+        contract: WorkpaperContract,
+        sheets: List<SheetFacts>,
+        sources: List<SourcePopulation>,
+        problems: MutableList<String>,
+        /**
+         * The skill's analytical steps are skipped when the request stated its own shape: they name
+         * the skill's sheets, and holding a request-shaped workbook to them would refuse the file
+         * he asked for. The figures are still checked by population, totals and integrity.
+         */
+        includeAnalyses: Boolean
+    ): List<String> {
         val total = sheets.sumOf { it.rows }
         if (total < contract.minRows) {
             problems += "the workpaper has $total data rows in all and needs at least " +
@@ -193,7 +252,7 @@ object WorkpaperGate {
                 "population. Write every row out. If the user asked for a narrower population, " +
                 "say on the sheet which filter was used and how many rows it left (${sheet.rows})"
         }
-        for (rule in contract.analyses) {
+        for (rule in if (includeAnalyses) contract.analyses else emptyList()) {
             val candidates = sheets.filter { candidate ->
                 rule.sheetNames.any { candidate.name.contains(it) }
             }

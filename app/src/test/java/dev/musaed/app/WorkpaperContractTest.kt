@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.ArtifactWriter
+import dev.musaed.app.data.workpaper.DeclaredShape
 import dev.musaed.app.data.workpaper.SourcePopulation
 import dev.musaed.app.data.workpaper.WorkpaperContracts
 import java.io.File
@@ -398,6 +399,77 @@ class WorkpaperContractTest {
             result.text.contains("53,695.80")
         )
         assertTrue("it names both totals: ${result.text}", result.text.contains("59,900.00"))
+    }
+
+    /** The bench prompt's own words for the workbook it wants. */
+    private val declaredRequest = "اعمل ملف Excel فيه: ورقة اسمها «المطابقة» فيها كل حركة من " +
+        "الكشف بعمود «رقم الحركة» وعمود «الحالة» (متطابقة أو غير متطابقة)، وورقة «ملخص» فيها " +
+        "الأرقام، وورقة «شهري» فيها مدين ودائن الدفتر لكل شهر"
+
+    @Test
+    fun `the sheets and columns a request names are read out of it`() {
+        val declared = DeclaredShape.from(declaredRequest)
+        assertNotNull("the request declares its shape", declared)
+        assertEquals(listOf("المطابقة", "ملخص", "شهري"), declared!!.sheets.map { it.name })
+        assertEquals(
+            listOf("رقم الحركة", "الحالة"),
+            declared.sheets.first().columns
+        )
+        assertNull("a request that names no shape declares none",
+            DeclaredShape.from("طابق الكشف مع الدفتر وطلع الفروق"))
+    }
+
+    @Test
+    fun `a workbook shaped the way the request asked is written, not refused for the default`() {
+        // Three sheets, his names, his two columns. The skill's four-sheet default must not be
+        // required of it: refusing this would be refusing exactly what he asked for.
+        val body = buildString {
+            appendLine("## المطابقة")
+            appendLine("@ الفترة: سبتمبر 2026")
+            appendLine("@ المصدر: كشف الراجحي ودفتر الأستاذ")
+            appendLine("رقم الحركة,التاريخ,المبلغ,الحالة")
+            repeat(12) { appendLine("${it + 1},2026-09-01,100.00,متطابقة") }
+            appendLine("## ملخص")
+            appendLine("البند,القيمة")
+            appendLine("عدد حركات الكشف,12")
+            appendLine("عدد اللي اتطابقت,12")
+            appendLine("## شهري")
+            appendLine("الشهر,مدين,دائن")
+            repeat(9) { appendLine("2026-0${it + 1},100.00,0.00") }
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            declared = DeclaredShape.from(declaredRequest)
+        )
+        assertFalse("the request's own shape is accepted: ${result.text}", result.isError)
+    }
+
+    @Test
+    fun `the request's shape does not excuse a short population`() {
+        // Arrangement follows the request; the arithmetic does not. The declared sheets are there
+        // and the population is still a tenth of the source, so it is refused.
+        val body = buildString {
+            appendLine("## المطابقة")
+            appendLine("رقم الحركة,الحالة")
+            repeat(12) { appendLine("${it + 1},متطابقة") }
+            appendLine("## ملخص")
+            appendLine("البند,القيمة")
+            appendLine("عدد حركات الكشف,12")
+            appendLine("## شهري")
+            appendLine("الشهر,مدين,دائن")
+            appendLine("2026-09,100.00,0.00")
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            declared = DeclaredShape.from(declaredRequest),
+            sources = listOf(
+                SourcePopulation("statement.pdf", SourcePopulation.Kind.STATEMENT, 1500)
+            )
+        )
+        assertTrue("a short population is still refused: ${result.text}", result.isError)
+        assertTrue(result.text.contains("1500") || result.text.contains("1,500"))
     }
 
     @Test

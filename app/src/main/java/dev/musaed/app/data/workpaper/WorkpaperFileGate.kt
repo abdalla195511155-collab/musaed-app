@@ -31,7 +31,8 @@ object WorkpaperFileGate {
     fun problems(
         contract: WorkpaperContract?,
         file: File,
-        sources: List<SourcePopulation> = emptyList()
+        sources: List<SourcePopulation> = emptyList(),
+        declared: DeclaredShape? = null
     ): List<String> {
         if (contract == null) return emptyList()
         if (!file.isFile || file.length() > MAX_BYTES) return emptyList()
@@ -46,7 +47,7 @@ object WorkpaperFileGate {
             )
         }
         val sheets = extraction.tables.map { table -> sheetOf(table) }
-        return WorkpaperGate.problems(contract, sheets.map { contract.factsOf(it) }, sources)
+        return WorkpaperGate.problems(contract, sheets.map { contract.factsOf(it) }, sources, declared)
     }
 
     /**
@@ -62,7 +63,8 @@ object WorkpaperFileGate {
     fun problemsCsv(
         contract: WorkpaperContract?,
         file: File,
-        sources: List<SourcePopulation> = emptyList()
+        sources: List<SourcePopulation> = emptyList(),
+        declared: DeclaredShape? = null
     ): List<String> {
         if (contract == null) return emptyList()
         if (!file.isFile || file.length() > MAX_BYTES) return emptyList()
@@ -79,7 +81,7 @@ object WorkpaperFileGate {
                 listOf("فحص", "الفرق", "check", "difference").any { line.contains(it, ignoreCase = true) }
             }
         )
-        return WorkpaperGate.problems(contract, listOf(facts), sources)
+        return WorkpaperGate.problems(contract, listOf(facts), sources, declared)
     }
 
     /**
