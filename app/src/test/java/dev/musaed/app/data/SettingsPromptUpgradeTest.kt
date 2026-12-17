@@ -64,11 +64,14 @@ class SettingsPromptUpgradeTest {
     }
 
     @Test
-    fun `a custom prompt with no old instruction is kept exactly`() {
+    fun `a custom prompt keeps its own words and gains the voice rule`() {
         val custom = "ردود قصيرة بالعربي"
         val saved = """{"systemPrompt":${quote(custom)}}"""
 
-        assertEquals(custom, storeWith(saved).settings.value.systemPrompt)
+        val stored = storeWith(saved).settings.value.systemPrompt
+
+        assertTrue("nothing the user wrote is lost: $stored", stored.startsWith(custom))
+        assertTrue("the voice rule is added, since it has no earlier wording", stored.contains(VOICE_MARKER))
     }
 
     @Test

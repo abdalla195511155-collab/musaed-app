@@ -53,10 +53,10 @@ class WorkpaperContractTest {
         appendLine("!!الإجمالي,,=SUM(C2:C61),=SUM(D2:D61)")
         appendLine("## تحليل القيد")
         appendLine("البند,المبلغ,الملاحظة")
-        repeat(20) { appendLine("بند $it,1000.00,مطابق") }
+        repeat(21) { appendLine("بند $it,1000.00,مطابق") }
         appendLine("## الحسابات المستخدمة")
         appendLine("الكود,الاسم,النوع")
-        repeat(12) { appendLine("6${(100 + it)},إيجار,مصروف") }
+        repeat(13) { appendLine("6${(100 + it)},إيجار,مصروف") }
         appendLine("## ملاحظات ومراجعة")
         appendLine("الملاحظة,من قام بها")
         repeat(14) { appendLine("ملاحظة $it,المحاسب") }

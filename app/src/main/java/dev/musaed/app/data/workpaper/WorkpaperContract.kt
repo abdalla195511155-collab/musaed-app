@@ -154,13 +154,17 @@ data class WorkpaperContract(
 
     private fun mentions(sheets: List<WorkbookWriter.Sheet>, words: List<String>): Boolean =
         sheets.any { sheet ->
-            sheet.rows.any { row ->
-                row.cells.any { cell ->
-                    val text = cell.lowercase()
-                    words.any { text.contains(it) }
-                }
-            }
+            // The title block is where a workpaper says its period and its source - "@ المصدر: ..."
+            // above the header row - so a check that only read table rows would miss the very line
+            // it is looking for.
+            sheet.title.any { (label, value) -> holds(label, words) || holds(value, words) } ||
+                sheet.rows.any { row -> row.cells.any { holds(it, words) } }
         }
+
+    private fun holds(text: String, words: List<String>): Boolean {
+        val lower = text.lowercase()
+        return words.any { lower.contains(it) }
+    }
 
     private fun hasCheckRow(sheets: List<WorkbookWriter.Sheet>): Boolean =
         sheets.any { sheet ->
