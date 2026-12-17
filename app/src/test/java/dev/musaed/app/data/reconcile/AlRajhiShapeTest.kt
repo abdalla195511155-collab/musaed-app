@@ -44,6 +44,8 @@ class AlRajhiShapeTest {
         assertEquals("2026-09-01", table.rows.first().date)
         assertEquals("the debit column is money out", -22118.96, table.rows.first().amount, 0.001)
         assertEquals("2026-09-29", table.rows.last().date)
+        assertEquals("the opening balance row starts the chain", 428_350.75, table.openingBalance!!, 0.001)
+        assertEquals("and the printed balances chain", 0, table.chainBreaks)
     }
 
     @Test
@@ -60,6 +62,13 @@ class AlRajhiShapeTest {
         assertFalse(
             "the refusal the live run hit is gone: ${outcome.text.take(200)}",
             outcome.text.contains("No transaction rows could be rebuilt")
+        )
+        // The pair is a real month: every statement movement has a posting in the ledger and the
+        // ledger carries eighty of its own. A reconciliation that matched nothing would be a
+        // workbook-shaped answer to a fixture that never asked a question.
+        assertTrue(
+            "the statement's movements match: ${outcome.text.take(600)}",
+            outcome.text.contains("220")
         )
     }
 

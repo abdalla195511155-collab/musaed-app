@@ -66,6 +66,14 @@ object PythonTool {
             "the bank extract and the daily matching) and it comes from reconcile_files and " +
             "write_file, which store amounts and dates as values; a workbook assembled by hand in " +
             "Python usually ends up with its figures as text, which no formula can add up. " +
+            "Three things the file must not arrive with: an amount carrying a long tail of " +
+            "decimals (round at the point of calculation, ROUND(...,2), and give the cell the " +
+            "format #,##0.00), a formula with no stored result (a preview that does not " +
+            "recalculate shows a blank), and a numeric cell holding a word: when a figure is " +
+            "unknown write 0 and put \u00abغير مذكور\u00bb in a note column, never in the cell the " +
+            "arithmetic reads. In an Arabic label a sign or a parenthesis goes at the end, " +
+            "\u00abإيداعات في الطريق (+)\u00bb, never at the start: a leading (+) joins the words " +
+            "of the label when the sheet is exported. " +
             "`import musaed` gives you musaed.inputs (name, path, bytes for each file), " +
             "musaed.path(name), musaed.read(name) and musaed.save(name, data).",
         inputSchema = """{"type":"object","properties":{""" +
@@ -282,6 +290,11 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
         var budget = MAX_OUTPUT_BYTES
         for (file in found.take(MAX_OUTPUT_FILES)) {
             if (file.length() > budget) continue
+            // A workbook the model wrote in Python is polished before the user ever sees it:
+            // float residue rounded to cents, money columns formatted, each formula given its
+            // cached result, and a leading Latin sign moved out of an Arabic label. The pass is
+            // best-effort and leaves the file untouched when it cannot read it.
+            if (file.name.lowercase().endsWith(".xlsx")) WorkbookPolish.polish(file)
             val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
             budget -= bytes.size
             val artifact = runCatching {

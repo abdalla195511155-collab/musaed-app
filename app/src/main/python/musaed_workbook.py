@@ -1,0 +1,543 @@
+"""The last hand on a workbook the app is about to hand over.
+
+A model writes a workbook in Python, and three things it does not do on its own are the three
+things a person sees first when they open the file:
+
+* a currency cell arrives as `3063.37000000011`, because the arithmetic was done in binary
+  floats and nothing rounded it;
+* a numeric column arrives in General format, so `3063.37` prints as `3063.37` only by luck
+  and `3063.4` prints with no second decimal;
+* a formula cell arrives with no cached result, so a preview that does not recalculate shows a
+  blank where the number should be.
+
+This module fixes those on the saved file, without touching anything it does not understand: a
+value is only rounded when it is float residue (within a millionth of a two-decimal number), a
+format is only set on a cell that holds a number, and a formula's cached value is only written
+when the formula could be evaluated exactly. Anything else is left as the author wrote it.
+"""
+
+import json
+import os
+import re
+import shutil
+import tempfile
+import zipfile
+
+try:
+    import openpyxl
+    from openpyxl.utils import column_index_from_string, get_column_letter
+except Exception:  # pragma: no cover - the runtime always ships openpyxl
+    openpyxl = None
+
+MONEY_FORMAT = '#,##0.00'
+# A cell whose value is within this of a two-decimal number was rounded by binary arithmetic,
+# not authored with more precision: 0.0731 is a real four-decimal number and stays as it is.
+RESIDUE = 1e-6
+
+_REF = re.compile(r"^(\$?[A-Za-z]{1,3}\$?\d+)$")
+_RANGE = re.compile(r"^(\$?[A-Za-z]{1,3}\$?\d+):(\$?[A-Za-z]{1,3}\$?\d+)$")
+
+
+def _is_formula(value):
+    return isinstance(value, str) and value.startswith("=")
+
+
+def _numbers_only(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _residue(value):
+    """The value rounded to cents when it is float residue, else None."""
+    if not _numbers_only(value):
+        return None
+    try:
+        rounded = round(float(value), 2)
+    except (OverflowError, ValueError):
+        return None
+    if rounded == value:
+        return None
+    if abs(float(value) - rounded) <= RESIDUE:
+        return rounded
+    return None
+
+
+class _Evaluator:
+    """Evaluates the formulas a workbook of this kind actually contains, or gives up.
+
+    SUM/ROUND/ABS/MIN/MAX/AVERAGE/COUNT over cells and ranges, cross-sheet references, the four
+    operators and parentheses. Anything else raises, and the caller then leaves the formula
+    without a cached value rather than writing a number it made up.
+    """
+
+    def __init__(self, workbook):
+        self.workbook = workbook
+        self.values = {}
+        for sheet in workbook.worksheets:
+            cells = {}
+            for row in sheet.iter_rows():
+                for cell in row:
+                    # Formulas are kept here too: a formula that reads another formula has to see
+                    # it, and a formula that cannot be evaluated has to stop the one that reads it
+                    # rather than quietly count as nothing.
+                    cells[cell.coordinate] = cell.value
+            self.values[sheet.title] = cells
+        self.stack = set()
+
+    def cell(self, sheet_title, coordinate):
+        key = (sheet_title, coordinate)
+        if key in self.stack:
+            raise ValueError("circular")
+        self.stack.add(key)
+        try:
+            raw = self.values.get(sheet_title, {}).get(coordinate)
+            if _is_formula(raw):
+                return self.formula(sheet_title, raw)
+            if _numbers_only(raw):
+                return float(raw)
+            if raw is None or raw == "":
+                return 0.0
+            raise ValueError("not a number: %r" % (raw,))
+        finally:
+            self.stack.discard(key)
+
+    def formula(self, sheet_title, text):
+        body = text[1:] if text.startswith("=") else text
+        tokens = self._tokenize(body)
+        value = self._expression(tokens, sheet_title)
+        return value
+
+    # ---------------------------------------------------------------- tokens
+
+    def _tokenize(self, body):
+        out = []
+        index = 0
+        while index < len(body):
+            char = body[index]
+            if char.isspace():
+                index += 1
+                continue
+            if char in "+-*/(),":
+                out.append(char)
+                index += 1
+                continue
+            if char == "'":
+                end = body.index("'", index + 1)
+                name = body[index + 1:end]
+                if body[end + 1:end + 2] != "!":
+                    raise ValueError("bad sheet reference")
+                out.append(("sheet", name))
+                index = end + 2
+                continue
+            remainder = body[index:]
+            range_match = re.match(r"\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+", remainder)
+            if range_match:
+                # A range before a cell: `B5:B7` starts like the cell `B5`, and reading it as one
+                # is how every SUM over a column used to fail to evaluate.
+                out.append(("range", range_match.group(0)))
+                index += len(range_match.group(0))
+                continue
+            match = re.match(r"[A-Za-z_][A-Za-z0-9_.]*", remainder)
+            if match:
+                word = match.group(0)
+                after = body[index + len(word):]
+                if after.startswith("!"):
+                    out.append(("sheet", word))
+                    index += len(word) + 1
+                    continue
+                if after.startswith("("):
+                    out.append(("func", word.upper()))
+                    index += len(word)
+                    continue
+                if _REF.match(word):
+                    out.append(("ref", word))
+                    index += len(word)
+                    continue
+                raise ValueError("unknown word: %s" % word)
+            match = re.match(r"\d+(?:\.\d+)?", body[index:])
+            if match:
+                out.append(("num", float(match.group(0))))
+                index += len(match.group(0))
+                continue
+            raise ValueError("cannot read %r" % body[index:index + 10])
+        return out
+
+    # ---------------------------------------------------------------- grammar
+
+    def _expression(self, tokens, sheet):
+        value = self._term(tokens, sheet)
+        while tokens and tokens[0] in "+-":
+            operator = tokens.pop(0)
+            right = self._term(tokens, sheet)
+            value = value + right if operator == "+" else value - right
+        return value
+
+    def _term(self, tokens, sheet):
+        value = self._factor(tokens, sheet)
+        while tokens and tokens[0] in "*/":
+            operator = tokens.pop(0)
+            right = self._factor(tokens, sheet)
+            if operator == "*":
+                value = value * right
+            else:
+                if right == 0:
+                    raise ValueError("division by zero")
+                value = value / right
+        return value
+
+    def _factor(self, tokens, sheet):
+        if not tokens:
+            raise ValueError("unexpected end")
+        token = tokens.pop(0)
+        if token == "-":
+            return -self._factor(tokens, sheet)
+        if token == "+":
+            return self._factor(tokens, sheet)
+        if token == "(":
+            value = self._expression(tokens, sheet)
+            if not tokens or tokens.pop(0) != ")":
+                raise ValueError("missing )")
+            return value
+        if isinstance(token, tuple):
+            kind, payload = token
+            if kind == "num":
+                return payload
+            if kind == "ref":
+                return self.cell(sheet, payload.replace("$", "").upper())
+            if kind == "sheet":
+                if not tokens:
+                    raise ValueError("sheet with no cell")
+                reference = tokens.pop(0)
+                if not isinstance(reference, tuple) or reference[0] not in ("ref", "range"):
+                    raise ValueError("sheet without a cell")
+                if reference[0] == "ref":
+                    return self.cell(payload, reference[1].replace("$", "").upper())
+                return self._range_total(reference[1], payload)
+            if kind == "range":
+                raise ValueError("a range outside a function")
+            if kind == "func":
+                return self._call(payload, tokens, sheet)
+        raise ValueError("unexpected token %r" % (token,))
+
+    def _call(self, name, tokens, sheet):
+        if not tokens or tokens.pop(0) != "(":
+            raise ValueError("function without (")
+        args = []
+        if tokens and tokens[0] == ")":
+            tokens.pop(0)
+            return 0.0
+        while True:
+            args.append(self._argument(tokens, sheet))
+            if not tokens:
+                raise ValueError("function without )")
+            separator = tokens.pop(0)
+            if separator == ")":
+                break
+            if separator != ",":
+                raise ValueError("bad argument separator")
+        if name == "SUM":
+            return float(sum(a for a in args))
+        if name == "AVERAGE":
+            return float(sum(a for a in args)) / len(args) if args else 0.0
+        if name == "MIN":
+            return min(args) if args else 0.0
+        if name == "MAX":
+            return max(args) if args else 0.0
+        if name == "COUNT":
+            return float(len(args))
+        if name == "ABS":
+            return abs(args[0])
+        if name == "ROUND":
+            digits = int(args[1]) if len(args) > 1 else 0
+            return round(args[0], digits)
+        raise ValueError("unsupported function %s" % name)
+
+    def _argument(self, tokens, sheet):
+        """A function argument: a range expands, anything else is an expression."""
+        if tokens and isinstance(tokens[0], tuple) and tokens[0][0] == "range":
+            _, payload = tokens.pop(0)
+            return self._range_total(payload, sheet)
+        return self._expression(tokens, sheet)
+
+    def _range_total(self, payload, sheet):
+        first, last = payload.split(":")
+        first = first.replace("$", "").upper()
+        last = last.replace("$", "").upper()
+        start_col = column_index_from_string(re.sub(r"\d", "", first))
+        end_col = column_index_from_string(re.sub(r"\d", "", last))
+        start_row = int(re.sub(r"\D", "", first))
+        end_row = int(re.sub(r"\D", "", last))
+        total = 0.0
+        for row in range(min(start_row, end_row), max(start_row, end_row) + 1):
+            for column in range(min(start_col, end_col), max(start_col, end_col) + 1):
+                coordinate = "%s%d" % (get_column_letter(column), row)
+                raw = self.values.get(sheet, {}).get(coordinate)
+                if _is_formula(raw):
+                    # A formula inside the range must evaluate: skipping it would cache a total
+                    # that leaves that cell out, which is a wrong number in a cell a reader
+                    # trusts. Text is different - SUM ignores it, and a statement's «غير مذكور»
+                    # is text.
+                    total += self.cell(sheet, coordinate)
+                elif _numbers_only(raw):
+                    total += float(raw)
+                else:
+                    continue
+        return total
+
+
+def _evaluate_formulas(workbook):
+    """A map from (sheet, coordinate) to the formula's value, for the ones that evaluate."""
+    evaluator = _Evaluator(workbook)
+    computed = {}
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if not _is_formula(cell.value):
+                    continue
+                try:
+                    computed[(sheet.title, cell.coordinate)] = evaluator.formula(sheet.title, cell.value)
+                except Exception:
+                    continue
+    return computed
+
+
+ARABIC = re.compile(r"[\u0600-\u06FF]")
+# A Latin sign or a parenthesised sign in front of an Arabic label is what breaks the render:
+# «(+) إيداعات في الطريق» comes out as «(+)إيداعاتفيلطريق», the words joined, in a PDF exported
+# from a spreadsheet (measured, and the same label with the sign at the end renders cleanly).
+# The sign is not removed, only moved to the end of the label, where it reads the same.
+LEADING_SIGN = re.compile(r"^(\(\s*[+-]\s*\)|[+-])\s*")
+
+
+def _fix_leading_sign(text):
+    """The label with a leading Latin sign moved to its end, or None when it is not one."""
+    if not isinstance(text, str) or not text:
+        return None
+    match = LEADING_SIGN.match(text)
+    if not match:
+        return None
+    rest = text[match.end():]
+    if not rest.strip() or not ARABIC.search(rest):
+        return None
+    return "%s %s" % (rest.strip(), match.group(1).replace(" ", ""))
+
+
+def _labels(workbook):
+    """Moves a leading sign out of the Arabic run of every label that starts with one."""
+    moved = 0
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                fixed = _fix_leading_sign(cell.value)
+                if fixed is None:
+                    continue
+                cell.value = fixed
+                moved += 1
+    return moved
+
+
+def _round_and_format(workbook):
+    """Rounds float residue and gives money columns a two-decimal format.
+
+    A financial workbook's numbers are money: a count or a quantity is the exception, and it says
+    so in its column header. Dates and percentages keep the format they came with.
+    """
+    rounded = 0
+    formatted = 0
+    for sheet in workbook.worksheets:
+        counts = _count_columns(sheet)
+        for row in sheet.iter_rows():
+            for cell in row:
+                value = cell.value
+                if _is_formula(value):
+                    # A formula's result is money as much as a written number is: the cell that
+                    # showed 3063.37000000011 was a formula, and it carried General format too.
+                    if (
+                        cell.number_format in ("General", "")
+                        and cell.column not in counts
+                        and not _date_or_percent(cell.number_format)
+                    ):
+                        cell.number_format = MONEY_FORMAT
+                        formatted += 1
+                    continue
+                if not _numbers_only(value):
+                    continue
+                fixed = _residue(value)
+                if fixed is not None:
+                    cell.value = fixed
+                    rounded += 1
+                if _date_or_percent(cell.number_format) or cell.column in counts:
+                    continue
+                if cell.number_format in ("General", "") or fixed is not None:
+                    cell.number_format = MONEY_FORMAT
+                    formatted += 1
+    return rounded, formatted
+
+
+COUNT_WORDS = ("عدد", "كمية", "الكمية", "رقم", "qty", "quantity", "count", "no.", "id")
+
+
+def _count_columns(sheet):
+    """The columns whose header says they hold a count rather than money."""
+    out = set()
+    for row in sheet.iter_rows(min_row=1, max_row=1):
+        for cell in row:
+            text = str(cell.value or "").strip().lower()
+            if text and any(word in text for word in COUNT_WORDS):
+                out.add(cell.column)
+    return out
+
+
+def _date_or_percent(number_format):
+    text = (number_format or "").lower()
+    if "%" in text:
+        return True
+    stripped = re.sub(r'"[^"]*"', "", text)
+    stripped = re.sub(r"\[[^]]*]", "", stripped)
+    letters = re.sub(r"[^a-z]", "", stripped)
+    return any(letter in letters for letter in ("y", "d")) or "h" in letters or "s" in letters
+
+
+def _cached_values(sheet_xml, values_by_coord, sheet_title):
+    """Puts a computed result beside each formula, where the file can carry one."""
+    if not values_by_coord:
+        return sheet_xml, 0
+    written = 0
+
+    def replace(match):
+        nonlocal written
+        reference = match.group("ref")
+        formula = match.group("formula")
+        value = values_by_coord.get(reference.upper())
+        if value is None:
+            return match.group(0)
+        written += 1
+        # The cached number is what a preview shows, so it gets the same treatment as a written
+        # one: binary residue is rounded to cents, and nothing else is touched.
+        fixed = _residue(value)
+        if fixed is not None:
+            value = fixed
+        text = ("%d" % value) if float(value).is_integer() else repr(float(value))
+        return '<c %s><f>%s</f><v>%s</v></c>' % (match.group("attrs"), formula, text)
+
+    pattern = re.compile(
+        r'<c (?P<attrs>[^>]*\br="(?P<ref>[A-Z]+\d+)"[^>]*)>'
+        r'<f>(?P<formula>.*?)</f>(?:<v>\s*</v>|<v/>)?</c>',
+        re.S,
+    )
+    out = pattern.sub(replace, sheet_xml)
+    return out, written
+
+
+def polish(path, keep_original=False):
+    """Fixes residue, formats and cached formula values on an xlsx in place.
+
+    Returns a small report; never raises, and never leaves a damaged file behind: the polished
+    workbook is written to a temporary file and only replaces the original when it reopens.
+    """
+    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "reason": ""}
+    if openpyxl is None:
+        report["reason"] = "openpyxl is not available"
+        return report
+    if not path or not os.path.isfile(path) or not path.lower().endswith((".xlsx", ".xlsm")):
+        report["reason"] = "not a workbook"
+        return report
+    try:
+        workbook = openpyxl.load_workbook(path)
+    except Exception as failure:
+        report["reason"] = "unreadable: %s" % (failure,)
+        return report
+    try:
+        computed = _evaluate_formulas(workbook)
+        report["formulas"] = len(computed)
+        report["labels"] = _labels(workbook)
+        rounded, formatted = _round_and_format(workbook)
+        report["rounded"] = rounded
+        report["formatted"] = formatted
+        workbook.calculation.fullCalcOnLoad = True
+        handle, temporary = tempfile.mkstemp(suffix=".xlsx")
+        os.close(handle)
+        workbook.save(temporary)
+        cached = _write_cached_values(temporary, computed, path)
+        report["cached"] = cached
+        check = openpyxl.load_workbook(temporary, data_only=True)
+        if check.sheetnames != workbook.sheetnames:
+            raise ValueError("the polished workbook lost a sheet")
+        os.replace(temporary, path)
+        report["ok"] = True
+        return report
+    except Exception as failure:
+        report["reason"] = "could not polish: %s" % (failure,)
+        return report
+
+
+def _write_cached_values(path, computed, original):
+    """Rewrites the workbook's sheet parts so each formula carries its value, and asks for a recalc."""
+    if not computed:
+        return 0
+    by_sheet = {}
+    for (sheet_title, coordinate), value in computed.items():
+        by_sheet.setdefault(sheet_title, {})[coordinate.upper()] = value
+    total = 0
+    handle, temporary = tempfile.mkstemp(suffix=".xlsx")
+    os.close(handle)
+    with zipfile.ZipFile(path) as source:
+        workbook_xml = source.read("xl/workbook.xml").decode("utf-8")
+        sheet_files = _sheet_files(source, workbook_xml)
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as target:
+            for item in source.infolist():
+                data = source.read(item.filename)
+                if item.filename in sheet_files:
+                    title = sheet_files[item.filename]
+                    text = data.decode("utf-8")
+                    text, written = _cached_values(text, by_sheet.get(title, {}), title)
+                    total += written
+                    data = text.encode("utf-8")
+                elif item.filename == "xl/workbook.xml":
+                    text = data.decode("utf-8")
+                    if "<calcPr" in text:
+                        text = re.sub(r"<calcPr[^>]*/>", '<calcPr calcId="191029" fullCalcOnLoad="1"/>', text)
+                    else:
+                        text = text.replace("</workbook>", '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>')
+                    data = text.encode("utf-8")
+                target.writestr(item, data)
+    shutil.move(temporary, path)
+    return total
+
+
+def _sheet_files(archive, workbook_xml):
+    """Which part holds which sheet, by the sheet's own name."""
+    parts = {}
+    rels = archive.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+    targets = {}
+    for element in re.findall(r"<Relationship\b[^>]*>", rels):
+        identifier = re.search(r'Id="([^"]+)"', element)
+        target = re.search(r'Target="([^"]+)"', element)
+        if identifier and target:
+            targets[identifier.group(1)] = target.group(1)
+    for element in re.findall(r"<sheet\b[^>]*>", workbook_xml):
+        name = re.search(r'name="([^"]*)"', element)
+        identifier = re.search(r'r:id="([^"]+)"', element)
+        if not name or not identifier:
+            continue
+        target = targets.get(identifier.group(1))
+        if not target:
+            continue
+        target = target.lstrip("/")
+        if not target.startswith("xl/"):
+            target = "xl/" + target
+        parts[target] = name.group(1).replace("&amp;", "&").replace("&quot;", '"')
+    return parts
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(json.dumps({"ok": False, "reason": "no path"}))
+        return 2
+    print(json.dumps(polish(argv[1]), ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(main(sys.argv))
