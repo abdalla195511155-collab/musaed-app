@@ -70,14 +70,16 @@ class ArtifactWriterTest {
     fun `a number split by a comma and followed by a word is joined back`() {
         val rows = listOf(
             listOf("Code", "Description", "Type"),
-            listOf("C-03", "Manual journal entries above 50", "000 SAR by director", "Manual")
+            listOf("C-03", "Manual journal entries above 50", "000 SAR by director", "Manual"),
+            listOf(
+                "C-04", "اعتماد القيود اليدوية فوق 50", "000 ريال من مدير مالي مستقل", "يدوي"
+            )
         )
         val joined = ArtifactWriter.joinSplitNumbers(rows.drop(1), 3)
-        assertEquals(
-            "Manual journal entries above 50,000 SAR by director",
-            joined.single()[1]
-        )
-        assertEquals(3, joined.single().size)
+        assertEquals("Manual journal entries above 50,000 SAR by director", joined[0][1])
+        assertEquals(3, joined[0].size)
+        assertEquals("اعتماد القيود اليدوية فوق 50,000 ريال من مدير مالي مستقل", joined[1][1])
+        assertEquals(3, joined[1].size)
     }
 
     /**
