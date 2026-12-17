@@ -228,7 +228,61 @@ class ArtifactWriterTest {
     @Test
     fun `an unknown format is refused rather than guessed`() {
         val store = store()
-        val result = ArtifactWriter.write(store, null, "x.pdf", "pdf", statement)
+        val result = ArtifactWriter.write(store, null, "deck.pptx", "pptx", statement)
+        assertTrue(result.isError)
+        assertTrue(store.artifacts.value.isEmpty())
+    }
+
+    /**
+     * A report, written through the tool and read back through the reader that ships with the app.
+     *
+     * The point of the round trip is the same as the workbook's: what the writer produces has to be
+     * what the viewer can show, or the card in the chat opens onto nothing.
+     */
+    @Test
+    fun `a word report lands as a docx the app can read back`() {
+        val store = store()
+        val report = """
+            # تقرير التسوية البنكية
+            إجمالي الإيرادات 1,234,567.89 ريال.
+        """.trimIndent()
+
+        val result = ArtifactWriter.write(store, "conv-2", "report.docx", "docx", report)
+
+        assertFalse(result.text, result.isError)
+        val artifact = store.artifacts.value.single()
+        assertEquals("docx", artifact.name.substringAfterLast('.'))
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", artifact.mime)
+        val bytes = File(store.pathOf(artifact)).readBytes()
+        assertEquals("a docx is a zip with the document in it", "PK", String(bytes, 0, 2, Charsets.US_ASCII))
+        val read = TextExtraction.extract(bytes, artifact.mime, artifact.name)
+        assertTrue("the report has to read back: ${'$'}{read.reason}", read.text.contains("التسوية"))
+    }
+
+    @Test
+    fun `a pdf report lands as a pdf the app can read back`() {
+        val store = store()
+        val report = """
+            # تقرير التسوية البنكية
+            إجمالي الإيرادات 1,234,567.89 ريال.
+        """.trimIndent()
+
+        val result = ArtifactWriter.write(store, "conv-3", "report.pdf", "pdf", report)
+
+        assertFalse(result.text, result.isError)
+        val artifact = store.artifacts.value.single()
+        assertEquals("pdf", artifact.name.substringAfterLast('.'))
+        assertEquals("application/pdf", artifact.mime)
+        val bytes = File(store.pathOf(artifact)).readBytes()
+        assertEquals("%PDF", String(bytes, 0, 4, Charsets.US_ASCII))
+        val read = TextExtraction.extract(bytes, artifact.mime, artifact.name)
+        assertTrue("the report has to read back: ${'$'}{read.reason}", read.text.contains("التسوية"))
+    }
+
+    @Test
+    fun `a report with no blocks writes no file`() {
+        val store = store()
+        val result = ArtifactWriter.write(store, null, "empty.docx", "docx", "   \n\n ")
         assertTrue(result.isError)
         assertTrue(store.artifacts.value.isEmpty())
     }
