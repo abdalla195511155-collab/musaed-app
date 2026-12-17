@@ -51,6 +51,15 @@ jobs:
           python3 -m pip install --quiet "openpyxl==3.1.5"
           python3 .github/scripts/check-workbook-polish.py
 
+      # The properties that make a journal-entry workpaper right on its own terms - four sheets in
+      # order, right to left, money in the reference's format, codes stored as text, every entry
+      # line a formula into the analysis sheet, debits equal credits, totals equal to the source's
+      # own total, every code in the chart of accounts. Checked here on a workbook built to break
+      # each one, so the checks are proved to bite; against a real workbook they are run with the
+      # source figures supplied. No real document is needed to run this.
+      - name: Check the journal-entry workpaper checks
+        run: python3 .github/scripts/check-journal-entry.py --selftest
+
       # A fixed sleep in a device test is a guess at how long something takes, and that class of
       # guess has already cost four runs. Only the poll interval inside UiTest.pollPause may sleep.
       - name: No device test guesses with a sleep
