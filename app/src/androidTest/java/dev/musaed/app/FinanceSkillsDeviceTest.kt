@@ -536,24 +536,61 @@ class FinanceSkillsDeviceTest : AppUiTest() {
      * existed and then waited for a row that was never going to appear. Wait for the icon, click
      * it, and if the row is still not there, try the whole thing once more.
      */
+    /**
+     * Whether the drawer is open, asked of the tree the driver actually sees.
+     *
+     * The drawer's own search field and the scrim's close target are only in the accessibility tree
+     * while it is open: Compose composes the drawer's rows even when it is closed, so asking Compose
+     * would always answer yes.
+     */
+    private fun drawerIsOpen(): Boolean =
+        device.findObject(By.textContains("بحث في المحادثات")) != null ||
+            device.findObject(By.descContains("Close navigation menu")) != null
+
+    /**
+     * Opens the drawer and taps one of its rows.
+     *
+     * The first version clicked the icon and slept 600ms, and that sleep was the whole problem: on
+     * this emulator the drawer's window reached the accessibility tree well after it, so the row
+     * search ran against a closed drawer for its full twenty seconds, and the retry then looked for
+     * an icon the drawer - now open - was covering. The run that left evidence shows both halves: no
+     * drawer in the tree just after the click, and the drawer open with the row in it when the retry
+     * gave up on the icon.
+     *
+     * So: wait for the drawer itself, never click the icon twice, and swipe inside the drawer when
+     * the row is real but below the fold.
+     */
     private fun openDrawerItem(label: String) {
-        repeat(2) { attempt ->
-            // The icon, then what the tap actually did: a picture and the tree while the drawer is
-            // supposed to be open, because four red runs said only that the row never appeared.
-            val icon = awaitNode(By.descContains("القائمة"), 20_000)
-            val bounds = icon.visibleBounds
-            icon.click()
-            Thread.sleep(600)
-            captureFailureEvidence("drawer-attempt-${attempt + 1}")
-            val row = awaitNodeOrNull(By.textContains(label), 20_000)
-            if (row != null) {
-                row.click()
-                Thread.sleep(400)
-                return
+        repeat(3) { attempt ->
+            if (!drawerIsOpen()) {
+                awaitNode(By.descContains("القائمة"), 20_000).click()
             }
-            step("drawer: $label not there on attempt ${attempt + 1}, icon bounds $bounds")
+            if (awaitStateQuietly(20_000) { drawerIsOpen() }) {
+                var row = awaitNodeOrNull(By.textContains(label), 3_000)
+                if (row == null) {
+                    // Inside the drawer this time, not the screen underneath it.
+                    swipeUp()
+                    row = awaitNodeOrNull(By.textContains(label), 5_000)
+                }
+                if (row != null) {
+                    row.click()
+                    Thread.sleep(400)
+                    return
+                }
+            }
+            step("drawer: $label not there on attempt ${attempt + 1}, open=${drawerIsOpen()}")
         }
         failWithEvidence("drawer", "the drawer never offered $label")
+    }
+
+    /** Waits for a condition on the device without throwing, so the caller can say what it saw. */
+    private fun awaitStateQuietly(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(200)
+        }
+        return condition()
     }
 
     private fun awaitState(timeoutMs: Long, condition: () -> Boolean) {
