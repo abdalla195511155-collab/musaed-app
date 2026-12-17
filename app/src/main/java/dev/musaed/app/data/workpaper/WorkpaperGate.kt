@@ -221,10 +221,20 @@ object WorkpaperGate {
             // source somewhere, so when no sheet carries the skill's name, the sheet that holds the
             // most rows is the one claiming to be the population, and it is measured. Without this
             // the request's shape was a way to escape the population rule entirely.
+            // A population rule is about the sheet that carries the population, never about a
+            // summary, a monthly breakdown or a notes sheet: ten figures on a summary can never
+            // cover three thousand postings, and holding one to the other refused a correct
+            // workbook by construction. When the request named its own sheets, the sheet that
+            // carries the amount columns is the one that claims the population, and it is the one
+            // measured.
             val named = sheets.firstOrNull { candidate ->
                 rule.sheetNames.any { candidate.name.contains(it) }
             }
-            val sheet = named ?: sheets.maxByOrNull { it.rows } ?: continue
+            val carrying = sheets
+                .filter { candidate -> !isDigest(candidate.name) && carriesAmounts(candidate) }
+                .maxByOrNull { it.rows }
+            val sheet = named ?: carrying ?: continue
+            if (isDigest(sheet.name)) continue
             // Population and totals catch different failures, and the data showed it: a workbook
             // that is short by exactly one movement has the right sheet, the right columns and a
             // row count one off, and the figure that says so is the column total.
@@ -255,8 +265,11 @@ object WorkpaperGate {
             if (declaresNarrowing(sheet)) continue
             problems += "«${sheet.name}» has ${sheet.rows} ${rule.label} rows and the source " +
                 "«${source.name}» holds ${source.rows}: this workbook covers part of the " +
-                "population. Write every row out. If the user asked for a narrower population, " +
-                "say on the sheet which filter was used and how many rows it left (${sheet.rows})"
+                "population. Build that sheet from the file itself rather than retyping it - " +
+                "write_query, or reconcile_files for a reconciliation, writes the whole " +
+                "population without you passing the rows through your own output. If the user " +
+                "asked for a narrower population, say on the sheet which filter was used and how " +
+                "many rows it left (${sheet.rows})"
         }
         for (rule in if (includeAnalyses) contract.analyses else emptyList()) {
             val candidates = sheets.filter { candidate ->
@@ -286,6 +299,22 @@ object WorkpaperGate {
      * its count, so the workbook states what it covers instead of leaving the reader to assume it
      * is everything.
      */
+    /**
+     * A sheet that summarises other sheets rather than carrying a population.
+     *
+     * A summary, a monthly breakdown or a notes sheet holds a handful of figures by design, and a
+     * population rule applied to one of them refuses a correct workbook for being what it is.
+     */
+    private fun isDigest(name: String): Boolean {
+        val lower = name.trim().lowercase()
+        return DIGEST_WORDS.any { lower.contains(it) }
+    }
+
+    /** Whether a sheet carries the columns a population is counted in. */
+    private fun carriesAmounts(sheet: SheetFacts): Boolean = sheet.headers.any { header ->
+        AMOUNT_WORDS.any { header.contains(it, ignoreCase = true) }
+    }
+
     private fun declaresNarrowing(sheet: SheetFacts): Boolean {
         val text = sheet.text + " " + sheet.title.joinToString(" ") { "${it.first} ${it.second}" }
         val lower = text.lowercase()
@@ -303,6 +332,13 @@ object WorkpaperGate {
         return String.format(java.util.Locale.US, "%,.2f", rounded)
     }
 
+    private val DIGEST_WORDS = listOf(
+        "ملخص", "شهري", "ملاحظات", "تحليل", "summary", "monthly", "notes", "analysis"
+    )
+    private val AMOUNT_WORDS = listOf(
+        "مدين", "دائن", "المبلغ", "مبلغ", "الرصيد", "رصيد", "الصافي",
+        "debit", "credit", "amount", "balance", "net"
+    )
     private val PERIOD_WORDS =
         listOf("الفترة", "فترة", "period", "month", "شهر", "لعام", "yyyy", "2026")
     private val SOURCE_WORDS = listOf("المصدر", "مصدر", "source", "من ملف", "من كشف", "based on")

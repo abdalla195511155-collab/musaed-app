@@ -509,4 +509,68 @@ class WorkpaperContractTest {
         assertNotNull("and financial-statements'", WorkpaperContracts.of("financial-statements"))
         assertNull(WorkpaperContracts.of(null))
     }
+
+    @Test
+    fun `a summary sheet is not held to the population`() {
+        // The refusal that stopped three live runs: «ملخص» has 10 statement rows and the source
+        // holds 3000. A summary holds ten figures by design. The rule belongs to the sheet that
+        // carries the population, and a summary is not that sheet.
+        val body = buildString {
+            appendLine("## كشف البنك")
+            appendLine("م,التاريخ,مدين,دائن,الرصيد")
+            repeat(30) { appendLine("${it + 1},2026-09-01,100.00,0.00,${(it + 1) * 100}.00") }
+            appendLine("## دفتر الأستاذ")
+            appendLine("التاريخ,البيان,مدين,دائن,الحالة")
+            repeat(30) { appendLine("2026-09-01,قيد,100.00,0.00,مطابق") }
+            appendLine("## ملخص")
+            appendLine("البند,القيمة")
+            repeat(10) { appendLine("بند $it,${it * 100}") }
+            appendLine("## المطابقة اليومية")
+            appendLine("اليوم,المطابق,غير المطابق")
+            appendLine("2026-09-01,10,2")
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = listOf(
+                SourcePopulation("statement.pdf", SourcePopulation.Kind.STATEMENT, 30),
+                SourcePopulation("gl-2026.xlsx", SourcePopulation.Kind.LEDGER, 30)
+            )
+        )
+        assertFalse(
+            "a summary is never asked to cover a population: ${result.text}",
+            result.text.contains("«ملخص» has")
+        )
+    }
+
+    @Test
+    fun `a short statement sheet is refused against the statement's own source`() {
+        // Two sources, two populations. The statement sheet is measured against the statement, and
+        // the message names that source rather than the ledger's count.
+        val body = buildString {
+            appendLine("## كشف البنك")
+            appendLine("م,التاريخ,مدين,دائن,الرصيد")
+            repeat(5) { appendLine("${it + 1},2026-09-01,100.00,0.00,${(it + 1) * 100}.00") }
+            appendLine("## دفتر الأستاذ")
+            appendLine("التاريخ,البيان,مدين,دائن,الحالة")
+            repeat(30) { appendLine("2026-09-01,قيد,100.00,0.00,مطابق") }
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = listOf(
+                SourcePopulation("statement.pdf", SourcePopulation.Kind.STATEMENT, 1500),
+                SourcePopulation("gl-2026.xlsx", SourcePopulation.Kind.LEDGER, 3000)
+            )
+        )
+        assertTrue("the short statement sheet is refused: ${result.text}", result.isError)
+        assertTrue("it names the statement sheet: ${result.text}", result.text.contains("كشف البنك"))
+        assertTrue("and the statement's own source: ${result.text}", result.text.contains("statement.pdf"))
+        assertTrue("with the count it expected: ${result.text}", result.text.contains("1500"))
+        assertFalse(
+            "the ledger's count is not the statement's anchor: ${result.text}",
+            result.text.contains("«statement.pdf» holds 3000")
+        )
+    }
+
 }

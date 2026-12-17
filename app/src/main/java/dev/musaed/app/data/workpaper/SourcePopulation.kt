@@ -96,13 +96,12 @@ object SourceCounts {
                 continue
             }
             if (reconciliation) {
-                // A workbook of postings: the ledger. A spreadsheet statement is the other side of
-                // the same reconciliation, so it is counted as a statement instead.
-                val statement = runCatching { SpreadsheetStatement.build(extraction)?.rows?.size }.getOrNull()
-                if (statement != null && statement > 0) {
-                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, statement)
-                    continue
-                }
+                // A workbook is the ledger, which is what this file said it did and what the
+                // reconciliation tool expects. It was tried the other way round, and a GL with a
+                // date and debit/credit columns also reads as a "statement", so a 3,000-posting
+                // ledger was counted as a statement of 3,000 rows and the statement population
+                // rule anchored to it. A spreadsheet that is genuinely a statement is counted as
+                // one only when it does not read as a ledger at all.
                 val ledger = runCatching { LedgerTableBuilder.build(extraction) }.getOrNull()
                 if (ledger != null && ledger.rows.isNotEmpty()) {
                     counted += SourcePopulation(
@@ -112,6 +111,11 @@ object SourceCounts {
                         debitTotal = Money.round2(ledger.rows.sumOf { it.debit }),
                         creditTotal = Money.round2(ledger.rows.sumOf { it.credit })
                     )
+                    continue
+                }
+                val statement = runCatching { SpreadsheetStatement.build(extraction)?.rows?.size }.getOrNull()
+                if (statement != null && statement > 0) {
+                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, statement)
                 }
                 continue
             }
