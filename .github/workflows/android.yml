@@ -60,6 +60,12 @@ jobs:
       - name: Check the journal-entry workpaper checks
         run: python3 .github/scripts/check-journal-entry.py --selftest
 
+      # The reconciliation workbook's own acceptance test: the population the statement holds and a
+      # running balance that closes. Checked on a workbook built to break the chain, so a reader that
+      # drops a line cannot pass quietly.
+      - name: Check the reconciliation workbook checks
+        run: python3 .github/scripts/check-workbook.py --selftest
+
       # A fixed sleep in a device test is a guess at how long something takes, and that class of
       # guess has already cost four runs. Only the poll interval inside UiTest.pollPause may sleep.
       - name: No device test guesses with a sleep
