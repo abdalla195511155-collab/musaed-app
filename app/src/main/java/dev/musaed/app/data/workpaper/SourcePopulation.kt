@@ -91,7 +91,12 @@ object SourceCounts {
                 runCatching { PdfStatement.build(extraction) }.getOrNull()
                     ?.rows?.map { it.date }
             } else {
-                runCatching { SpreadsheetStatement.build(extraction) }.getOrNull()
+                // A workbook that reads as a ledger is the ledger, whatever else it could be read
+                // as. Reading it as a statement here gave the period the ledger's own span, so the
+                // filter kept every row and the period looked like the whole year.
+                val asLedger = runCatching { LedgerTableBuilder.build(extraction) }.getOrNull()
+                if (asLedger != null && asLedger.rows.isNotEmpty()) null
+                else runCatching { SpreadsheetStatement.build(extraction) }.getOrNull()
                     ?.rows?.map { it.date }
             } ?: continue
             val usable = dates.filter { it.length >= 10 }.sorted()

@@ -190,17 +190,29 @@ class PopulationPeriodTest {
     private fun store(): ArtifactStore = artifacts
 
     private fun workbook(statementRows: Int, ledgerRows: Int): String = buildString {
-        appendLine("## كشف البنك")
-        appendLine("التاريخ,البيان,المبلغ,الرصيد")
-        repeat(statementRows) { i ->
-            val day = (i % 28 + 1).toString().padStart(2, '0')
-            appendLine("2026-09-$day,حركة $i,100.00,${(i + 1) * 100}.00")
-        }
+        // The skill's four sheets, in its order, so the only thing under test here is the
+        // population: a workbook refused for a missing sheet would hide the rule being measured.
+        appendLine("## التسوية البنكية")
+        appendLine("البند,حسب البنك,حسب الدفتر")
+        appendLine("الرصيد الافتتاحي,1000.00,1000.00")
+        appendLine("الحركة,3000.00,3000.00")
+        appendLine("الفرق,0.00,0.00")
         appendLine("## دفتر الأستاذ")
         appendLine("التاريخ,البيان,مدين,دائن,الحالة")
         repeat(ledgerRows) { i ->
             val day = (i % 28 + 1).toString().padStart(2, '0')
             appendLine("2026-09-$day,قيد,100.00,0.00,مطابق")
         }
+        appendLine("## كشف البنك")
+        appendLine("التاريخ,البيان,المبلغ,الرصيد")
+        repeat(statementRows) { i ->
+            val day = (i % 28 + 1).toString().padStart(2, '0')
+            appendLine("2026-09-$day,حركة $i,100.00,${(i + 1) * 100}.00")
+        }
+        appendLine("## المطابقة اليومية")
+        appendLine("اليوم,المطابق,غير المطابق")
+        appendLine("2026-09-01,10,2")
+        appendLine("2026-09-02,8,1")
+        appendLine("2026-09-03,5,0")
     }
 }
