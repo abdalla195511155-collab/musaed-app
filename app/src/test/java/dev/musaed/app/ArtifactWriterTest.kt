@@ -83,6 +83,21 @@ class ArtifactWriterTest {
     }
 
     /**
+     * A row that is longer than its header for a real reason keeps its columns: the join is only
+     * taken when it is what brings the row back to the width of the header.
+     */
+    @Test
+    fun `an over-long row with a real extra column is not joined`() {
+        val rows = listOf(
+            listOf("Code", "Description", "Type"),
+            listOf("C-03", "Manual entries above 50", "000 SAR", "Manual", "note")
+        )
+        val joined = ArtifactWriter.joinSplitNumbers(rows.drop(1), 3)
+        assertEquals(5, joined.single().size)
+        assertEquals("Manual entries above 50", joined.single()[1])
+    }
+
+    /**
      * A body sent as JSON has no delimiter to trip over: a comma, a quote and a line break all stay
      * inside their cell. The audit-support control matrix came back as thirty-one rows because the
      * testing steps were written across several lines in one cell.

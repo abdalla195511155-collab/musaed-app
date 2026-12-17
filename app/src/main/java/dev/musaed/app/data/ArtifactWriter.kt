@@ -441,7 +441,15 @@ object ArtifactWriter {
             while (index < cells.size - 1) {
                 val left = cells[index].trim()
                 val right = cells[index + 1].trim()
-                if (SPLIT_HEAD.matches(left) && SPLIT_TAIL.matches(right)) {
+                // A bare number pair is a split number wherever it appears in an over-long row.
+                val barePair = SPLIT_HEAD.matches(left) && SPLIT_TAIL.matches(right)
+                // A description that ends in the first half of the number is joined only when that
+                // join is what brings the row back to the width of its header, so an over-long row
+                // with a genuine extra column is left alone.
+                val tailPair = cells.size == width + 1 &&
+                    SPLIT_HEAD_TAIL.containsMatchIn(left) &&
+                    SPLIT_TAIL.matches(right)
+                if (barePair || tailPair) {
                     cells[index] = "$left,$right"
                     cells.removeAt(index + 1)
                 }
@@ -475,12 +483,15 @@ object ArtifactWriter {
     private val SEPARATOR_CELL = Regex("""^:?-{2,}:?$""")
 
     private val SPLIT_HEAD = Regex("""^-?\d{1,3}$""")
+    /** A description that ends in the first half of the number: «...فوق 50» from «...فوق 50,000». */
+    private val SPLIT_HEAD_TAIL = Regex("""(?<!\d)\d{1,3}$""")
     /**
-     * The second half of a split number. It ends at three digits, and it may carry the word that
-     * followed the number in the original cell: «فوق 50,000 ريال» arrives as `50` and `000 ريال`,
-     * and joining those two back is the only reading in which the sentence makes sense.
+     * The second half of a split number. It starts at three digits and it may carry the rest of the
+     * sentence that followed the number in the original cell: «فوق 50,000 ريال من مدير مالي مستقل»
+     * arrives as `50` and `000 ريال من مدير مالي مستقل`, and joining those two back is the only
+     * reading in which the sentence makes sense.
      */
-    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?(\s+[^\d]{1,40})?$""")
+    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?(\s+[^\d].*)?$""")
 
     /** "matched pairs (12)" is the sheet "matched pairs": the count belongs in the sheet, not its name. */
     private fun sheetTitle(raw: String): String =
