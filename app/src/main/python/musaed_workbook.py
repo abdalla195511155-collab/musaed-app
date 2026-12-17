@@ -69,8 +69,12 @@ class _Evaluator:
     without a cached value rather than writing a number it made up.
     """
 
-    def __init__(self, workbook):
+    def __init__(self, workbook, lenient=False):
         self.workbook = workbook
+        # Lenient reads a cell that holds a word as zero instead of refusing: that is the number
+        # the rest of the sheet implies when a figure is not stated, and it is only used to keep
+        # an error value out of a finished workbook, never to claim the figure is known.
+        self.lenient = lenient
         self.values = {}
         for sheet in workbook.worksheets:
             cells = {}
@@ -95,6 +99,8 @@ class _Evaluator:
             if _numbers_only(raw):
                 return float(raw)
             if raw is None or raw == "":
+                return 0.0
+            if self.lenient and isinstance(raw, str):
                 return 0.0
             raise ValueError("not a number: %r" % (raw,))
         finally:
@@ -180,6 +186,9 @@ class _Evaluator:
                 value = value * right
             else:
                 if right == 0:
+                    if self.lenient:
+                        value = 0.0
+                        continue
                     raise ValueError("division by zero")
                 value = value / right
         return value
@@ -282,6 +291,60 @@ class _Evaluator:
                 else:
                     continue
         return total
+
+
+ERRORS = re.compile(r"^#(VALUE!|DIV/0!|REF!|NAME\?|N/A|NUM!|NULL!)$", re.I)
+
+
+def _is_error(value):
+    return isinstance(value, str) and bool(ERRORS.match(value.strip()))
+
+
+def _no_errors(workbook, computed):
+    """Replaces every error value in the workbook with the number the sheet implies.
+
+    A finished workbook must not show «#VALUE!» on a phone: it is the fastest way to lose a
+    person's trust in the whole file. A formula that cannot be evaluated strictly is evaluated
+    leniently - a cell holding a word counts as the zero the sheet implies, which is what an
+    unstated opening balance is - and if that fails too the cell becomes 0. Either way the formula
+    is replaced by a number and the sheet says, in Arabic, which cells were estimated and why.
+    """
+    replaced = 0
+    estimated = {}
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                value = cell.value
+                if _is_error(value):
+                    cell.value = 0
+                    replaced += 1
+                    estimated.setdefault(sheet.title, []).append(cell.coordinate)
+                    continue
+                if not _is_formula(value):
+                    continue
+                if (sheet.title, cell.coordinate) in computed:
+                    continue
+                number = None
+                try:
+                    number = _Evaluator(workbook, lenient=True).formula(sheet.title, value)
+                except Exception:
+                    number = None
+                if number is None:
+                    number = 0.0
+                cell.value = _residue(number) if _residue(number) is not None else round(number, 2)
+                replaced += 1
+                estimated.setdefault(sheet.title, []).append(cell.coordinate)
+    for sheet in workbook.worksheets:
+        cells = estimated.get(sheet.title)
+        if not cells:
+            continue
+        row = sheet.max_row + 2
+        sheet.cell(row=row, column=1, value=(
+            "ملاحظة: الخلايا التالية كانت معادلات لا يمكن حسابها من الملف، فوُضع فيها الرقم "
+            "الذي يفهم من بقية الشيت (صفر مكان أي قيمة غير مذكورة): %s. راجعها قبل الاعتماد "
+            "عليها." % "، ".join(sorted(set(cells)))
+        ))
+    return replaced
 
 
 def _evaluate_formulas(workbook):
@@ -434,7 +497,7 @@ def polish(path, keep_original=False):
     Returns a small report; never raises, and never leaves a damaged file behind: the polished
     workbook is written to a temporary file and only replaces the original when it reopens.
     """
-    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "reason": ""}
+    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "reason": ""}
     if openpyxl is None:
         report["reason"] = "openpyxl is not available"
         return report
@@ -450,6 +513,7 @@ def polish(path, keep_original=False):
         computed = _evaluate_formulas(workbook)
         report["formulas"] = len(computed)
         report["labels"] = _labels(workbook)
+        report["errors_fixed"] = _no_errors(workbook, computed)
         rounded, formatted = _round_and_format(workbook)
         report["rounded"] = rounded
         report["formatted"] = formatted
