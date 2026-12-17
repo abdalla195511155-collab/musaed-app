@@ -32,7 +32,15 @@ data class SourcePopulation(
     /** What the source's debit column adds up to, when the source has one. */
     val debitTotal: Double? = null,
     /** What the source's credit column adds up to, when the source has one. */
-    val creditTotal: Double? = null
+    val creditTotal: Double? = null,
+    /**
+     * The date range the rows were counted over, when one was applied.
+     *
+     * Null means the whole file was counted. For a ledger that matters: the file is often the
+     * whole year, and a September sheet is not short of a year. When the period could not be read
+     * the refusal says the source was counted whole, rather than quietly choosing one.
+     */
+    val period: String? = null
 ) {
     enum class Kind {
         /** The postings of a ledger or GL export. */
@@ -155,7 +163,8 @@ object SourceCounts {
                         kind = SourcePopulation.Kind.LEDGER,
                         rows = inPeriod.size,
                         debitTotal = Money.round2(inPeriod.sumOf { it.debit }),
-                        creditTotal = Money.round2(inPeriod.sumOf { it.credit })
+                        creditTotal = Money.round2(inPeriod.sumOf { it.credit }),
+                        period = period?.let { (from, to) -> "$from to $to" }
                     )
                     continue
                 }

@@ -263,8 +263,12 @@ object WorkpaperGate {
             // is a population that was cut.
             if (sheet.rows >= source.rows - 1 && sheet.rows <= source.rows + 1) continue
             if (declaresNarrowing(sheet)) continue
+            val counted = source.period?.let { " over $it" }
+                ?: if (rule.kind == SourcePopulation.Kind.LEDGER) {
+                    ", counted whole because no statement period could be read to narrow it"
+                } else ""
             problems += "«${sheet.name}» has ${sheet.rows} ${rule.label} rows and the source " +
-                "«${source.name}» holds ${source.rows}: this workbook covers part of the " +
+                "«${source.name}» holds ${source.rows}$counted: this workbook covers part of the " +
                 "population. Build that sheet from the file itself rather than retyping it - " +
                 "write_query, or reconcile_files for a reconciliation, writes the whole " +
                 "population without you passing the rows through your own output. If the user " +
