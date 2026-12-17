@@ -176,6 +176,11 @@ class FinanceChatFlowTest : AppUiTest() {
                 pickerClick(By.text("Downloads"), "Downloads", 15_000)
             }
             pickerScrollTo(name, 20_000)
+            // The picker is another app, and until it closes there is no Compose hierarchy to read:
+            // a query that runs in that window throws "No compose hierarchies found in the app"
+            // instead of waiting. On 8cba4b1 that is exactly how this test failed - the scroll put
+            // the tap in earlier, and the await began while DocumentsUI was still in front.
+            device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
             awaitTrue(45_000) {
                 hasExactText(name) && compose.onAllNodesWithContentDescription("شيل المرفق", substring = true)
                     .fetchSemanticsNodes().size == expected
