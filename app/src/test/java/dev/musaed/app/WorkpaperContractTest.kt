@@ -212,7 +212,7 @@ class WorkpaperContractTest {
 
     @Test
     fun `a variance analysis with no mix line at all is refused, quoting the skill`() {
-        val noMix = "أثر الحجم,12000\nأثر السعر,3000\nالإجمالي,15000\n"
+        val noMix = "أثر الحجم,12000\nأثر السعر,3000\nأثر آخر,0\nالإجمالي,15000\n"
         val result = ArtifactWriter.write(
             store(), "conv-1", "variance.xlsx", "xlsx", varianceBody(noMix),
             contract = WorkpaperContracts.of("variance-analysis")
@@ -227,7 +227,9 @@ class WorkpaperContractTest {
         // Honest about what a word-based rule can do: «أثر الحجم والمزيج» names the mix, so the
         // contract cannot tell it from a separate line. The arithmetic is what refuses it -
         // check-variance.py's selftest builds exactly this line and fails on it.
-        val merged = "أثر الحجم والمزيج,-4000\nالإجمالي,-4000\n"
+        // Four rows so the decomposition floor is met: what is being tested is that the word rule
+        // cannot tell a merged line from a separate one, not that a two-row sheet is short.
+        val merged = "أثر الحجم والمزيج,-4000\nأثر السعر,3000\nأثر آخر,500\nالإجمالي,-500\n"
         val result = ArtifactWriter.write(
             store(), "conv-1", "variance.xlsx", "xlsx", varianceBody(merged),
             contract = WorkpaperContracts.of("variance-analysis")
