@@ -548,20 +548,12 @@ def _write_cached_values(path, computed, original, workbook=None):
     os.close(handle)
     with zipfile.ZipFile(path) as source:
         workbook_xml = source.read("xl/workbook.xml").decode("utf-8")
-        sheet_files = _sheet_files(source, workbook_xml)
-        if not sheet_files and workbook is not None:
-            # Every writer this pass runs behind numbers its sheet parts in order, so the order of
-            # the workbook's own sheets is the mapping when the relationships cannot be read. A
-            # cached value is worth having even when the bookkeeping around it is unusual.
-            sheet_files = {
-                "xl/worksheets/sheet%d.xml" % (index + 1): sheet.title
-                for index, sheet in enumerate(workbook.worksheets)
-            }
+        sheet_files = _parts_by_sheet(source, workbook_xml, workbook)
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as target:
             for item in source.infolist():
                 data = source.read(item.filename)
-                if item.filename in sheet_files:
-                    title = sheet_files[item.filename]
+                title = sheet_files.get(item.filename)
+                if title is not None:
                     text = data.decode("utf-8")
                     text, written = _cached_values(text, by_sheet.get(title, {}), title)
                     total += written
@@ -576,6 +568,29 @@ def _write_cached_values(path, computed, original, workbook=None):
                 target.writestr(item, data)
     shutil.move(temporary, path)
     return total
+
+
+def _parts_by_sheet(archive, workbook_xml, workbook=None):
+    """Which archive member holds which sheet.
+
+    The relationships are the correct answer and the numbering is the usual one, so both are
+    tried: a writer that numbers its parts `sheet1.xml`, `sheet2.xml` in sheet order is what every
+    library here does, and the relationship file is the fallback for one that does not.
+    """
+    parts = {}
+    numbered = sorted(
+        (name for name in archive.namelist() if re.match(r"^xl/worksheets/sheet\d+\.xml$", name)),
+        key=lambda name: int(re.search(r"sheet(\d+)\.xml$", name).group(1)),
+    )
+    if workbook is not None and len(numbered) >= len(workbook.worksheets):
+        for index, sheet in enumerate(workbook.worksheets):
+            parts[numbered[index]] = sheet.title
+        return parts
+    parts = _sheet_files(archive, workbook_xml)
+    if not parts and workbook is not None:
+        for index, sheet in enumerate(workbook.worksheets):
+            parts["xl/worksheets/sheet%d.xml" % (index + 1)] = sheet.title
+    return parts
 
 
 def _sheet_files(archive, workbook_xml):

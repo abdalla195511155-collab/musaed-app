@@ -1,6 +1,7 @@
 package dev.musaed.app.data
 
 import dev.musaed.app.data.extract.Csv
+import dev.musaed.app.data.python.WorkbookPolish
 import dev.musaed.app.data.extract.WorkbookWriter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -206,12 +207,15 @@ object ArtifactWriter {
         // model's name is a row of ids.
         val fileName = safeName(name, cleanFormat, fallback = sheets.first().name)
         val bytes = WorkbookWriter.write(sheets)
+        // The workbook the user is about to open gets the last hand here: cents, money formats and
+        // cached formula values. It is best-effort and never blocks the write.
+        val polished = WorkbookPolish.polish(bytes, fileName)
         ensureWriteNotInterrupted()
         val artifact = store.saveBytes(
             name = fileName,
             kind = ArtifactKind.DOCUMENT,
             mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            bytes = bytes,
+            bytes = polished ?: bytes,
             conversationId = conversationId,
             callId = callId.ifBlank { null }
         ) ?: return McpToolResult(
