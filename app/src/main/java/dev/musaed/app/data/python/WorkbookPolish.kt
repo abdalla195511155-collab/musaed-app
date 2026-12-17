@@ -39,6 +39,28 @@ object WorkbookPolish {
     }
 
     /**
+     * The same pass for a workbook that exists only as bytes: it is written to a temporary file,
+     * polished, and read back. Null means "keep the bytes you have", which is what every failure
+     * here resolves to.
+     */
+    fun polish(bytes: ByteArray, name: String): ByteArray? {
+        if (!name.lowercase().endsWith(".xlsx") || bytes.size < 4) return null
+        return try {
+            val file = File.createTempFile("workbook-", ".xlsx", null)
+            try {
+                file.writeBytes(bytes)
+                if (polish(file) == null) return null
+                file.readBytes()
+            } finally {
+                file.delete()
+            }
+        } catch (failure: Throwable) {
+            Log.i(TAG, "left $name as written: ${failure.message ?: failure.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /**
      * Polishes an xlsx in place. Returns the module's own report, or null when it did not run.
      *
      * [context] is what lets the pass run outside a Python turn: the reconciliation tool writes
