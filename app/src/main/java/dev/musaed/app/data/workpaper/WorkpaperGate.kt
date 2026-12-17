@@ -33,7 +33,10 @@ data class SheetFacts(
     /** Of those, the ones whose balance does not move by the amount beside them. */
     val chainBreaks: Int = 0,
     /** Whether the sheet carries a total row or a check row. */
-    val hasCheckRow: Boolean = false
+    val hasCheckRow: Boolean = false,
+    /** The sum of the debit column and of the credit column, when the sheet has them. */
+    val debitSum: Double? = null,
+    val creditSum: Double? = null
 ) {
     fun mentions(words: List<String>): Boolean {
         val lower = text.lowercase()
@@ -157,6 +160,25 @@ object WorkpaperGate {
             val sheet = sheets.firstOrNull { candidate ->
                 rule.sheetNames.any { candidate.name.contains(it) }
             } ?: continue
+            // Population and totals catch different failures, and the data showed it: a workbook
+            // that is short by exactly one movement has the right sheet, the right columns and a
+            // row count one off, and the figure that says so is the column total.
+            source.debitTotal?.let { expected ->
+                val got = sheet.debitSum
+                if (got != null && Math.abs(got - expected) > 0.011) {
+                    problems += "«${sheet.name}»'s debit total is ${money(got)} and the source " +
+                        "«${source.name}» adds up to ${money(expected)}: the workbook does not " +
+                        "carry the figures it claims to"
+                }
+            }
+            source.creditTotal?.let { expected ->
+                val got = sheet.creditSum
+                if (got != null && Math.abs(got - expected) > 0.011) {
+                    problems += "«${sheet.name}»'s credit total is ${money(got)} and the source " +
+                        "«${source.name}» adds up to ${money(expected)}: the workbook does not " +
+                        "carry the figures it claims to"
+                }
+            }
             // One row either way is the header: a header is not a posting. Anything further apart
             // is a population that was cut.
             if (sheet.rows >= source.rows - 1 && sheet.rows <= source.rows + 1) continue
@@ -201,6 +223,11 @@ object WorkpaperGate {
         return listOf(sheet.rows - 1, sheet.rows, sheet.rows + 1).any { stated ->
             stated > 0 && Regex("(?<![0-9])$stated(?![0-9])").containsMatchIn(text)
         }
+    }
+
+    private fun money(value: Double): String {
+        val rounded = Math.round(value * 100.0) / 100.0
+        return String.format(java.util.Locale.US, "%,.2f", rounded)
     }
 
     private val PERIOD_WORDS =

@@ -26,22 +26,45 @@ object SkillAutoPick {
         val whenToUse: String = ""
     )
 
-    /** The least score a pick needs, and the margin it must have over the runner-up. */
-    private const val MIN_SCORE = 4
+    /**
+     * The least score a pick needs, and the margin it must have over the runner-up.
+     *
+     * Three rather than four because of how a request is actually written: «طابق الكشفين» is a verb
+     * and an object and it names the work exactly, and a threshold that needs four words would
+     * refuse it. The margin is what keeps the smaller threshold safe: two clear words of daylight
+     * between the winner and the runner-up, so a request that could be either picks neither.
+     */
+    private const val MIN_SCORE = 3
     private const val MIN_MARGIN = 2
+
+    /**
+     * What a request picked, and what it nearly picked.
+     *
+     * The near misses are not decoration: when nothing wins, the turn asks the user which of the
+     * two he meant instead of only saying that it could not tell. He types three words and expects
+     * work, so a dead end is the one outcome worth avoiding.
+     */
+    data class Result(val skill: SelectedSkill?, val near: List<String>)
 
     /**
      * The skill this request is for, or null when nothing wins clearly.
      *
      * Null is a real answer and the turn says so: it is not "behave as before and hope".
      */
-    fun pick(request: String, candidates: List<Candidate>): SelectedSkill? {
+    fun pick(request: String, candidates: List<Candidate>): SelectedSkill? =
+        decide(request, candidates).skill
+
+    /** The same decision, with the two candidates it was between when nothing won. */
+    fun decide(request: String, candidates: List<Candidate>): Result {
         // A request in Arabic has to be able to reach a skill described in English: the plugins
         // ship their descriptions in English, and the person types in Arabic. The bridge is a short
         // table of the words that name the work - not a translation of the request - and it only
         // adds words to the request side, so a skill's own wording still decides the score.
-        val words = wordsOf(request) + wordsOf(request).flatMap { ARABIC_TO_ENGLISH[it].orEmpty() }
-        if (words.isEmpty() || candidates.isEmpty()) return null
+        val bridged = wordsOf(request).flatMap { word ->
+            ARABIC_TO_ENGLISH[word].orEmpty() + ARABIC_TO_ENGLISH[stem(word)].orEmpty()
+        }
+        val words = wordsOf(request) + bridged
+        if (words.isEmpty() || candidates.isEmpty()) return Result(null, emptyList())
         val scored = candidates.map { candidate ->
             val keywords = wordsOf(
                 candidate.name.replace('-', ' ') + " " + candidate.description + " " + candidate.whenToUse
@@ -57,9 +80,28 @@ object SkillAutoPick {
         }.sortedByDescending { it.second }
         val best = scored.first()
         val second = scored.getOrNull(1)?.second ?: 0
-        if (best.second < MIN_SCORE) return null
-        if (best.second - second < MIN_MARGIN) return null
-        return best.first.skill
+        val near = scored.take(2).filter { it.second > 0 }.map { it.first.name }
+        if (best.second < MIN_SCORE) return Result(null, near)
+        if (best.second - second < MIN_MARGIN) return Result(null, near)
+        return Result(best.first.skill, near)
+    }
+
+    /**
+     * The stem a bridged word may be hiding behind.
+     *
+     * Arabic names the work with a prefix and a plural: «الكشفين» is «كشف» with «ال» in front and
+     * «ين» behind, and a bridge keyed on the bare word would miss the way a person writes it.
+     */
+    private fun stem(word: String): String {
+        var text = word
+        if (text.length > 3 && text.startsWith("ال")) text = text.substring(2)
+        for (suffix in listOf("ين", "ون", "ات", "ها", "هم", "ية", "ة")) {
+            if (text.length > suffix.length + 1 && text.endsWith(suffix)) {
+                text = text.dropLast(suffix.length)
+                break
+            }
+        }
+        return text
     }
 
     /**

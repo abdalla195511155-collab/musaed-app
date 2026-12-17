@@ -1,6 +1,7 @@
 package dev.musaed.app.data.workpaper
 
 import dev.musaed.app.data.extract.WorkbookWriter
+import dev.musaed.app.data.reconcile.Money
 
 /**
  * What a finance skill's workbook has to contain before the app hands it over.
@@ -274,6 +275,12 @@ data class WorkpaperContract(
             else rows.count { row -> row.cells.getOrNull(statusAt).isNullOrBlank() },
             chainChecked = chainChecked,
             chainBreaks = chainBreaks,
+            debitSum = if (debitAt < 0) null else Money.round2(
+                rows.sumOf { row -> number(row.cells.getOrNull(debitAt)) ?: 0.0 }
+            ),
+            creditSum = if (creditAt < 0) null else Money.round2(
+                rows.sumOf { row -> number(row.cells.getOrNull(creditAt)) ?: 0.0 }
+            ),
             hasCheckRow = rows.any { row ->
                 row.kind == WorkbookWriter.RowKind.TOTAL ||
                     row.cells.any { cell -> CHECK_WORDS.any { cell.lowercase().contains(it) } }

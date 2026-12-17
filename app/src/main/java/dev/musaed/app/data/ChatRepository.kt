@@ -398,7 +398,9 @@ class ChatRepository(
      * shape and its own contract, and a file refused for the wrong skill's shape is a worse turn
      * than one that says which skill it did not recognise.
      */
-    private fun autoPickSkill(request: String): SelectedSkill? {
+    private fun autoPickSkill(
+        request: String
+    ): dev.musaed.app.data.composer.SkillAutoPick.Result {
         val candidates = ArrayList<dev.musaed.app.data.composer.SkillAutoPick.Candidate>()
         skills.all().filter { skills.isEnabled(it) }.forEach { skill ->
             candidates += dev.musaed.app.data.composer.SkillAutoPick.Candidate(
@@ -426,7 +428,7 @@ class ChatRepository(
                 )
             }
         }
-        return dev.musaed.app.data.composer.SkillAutoPick.pick(request, candidates)
+        return dev.musaed.app.data.composer.SkillAutoPick.decide(request, candidates)
     }
 
     /** The single skill a `/token` names, or null when it names none or more than one. */
@@ -633,8 +635,11 @@ class ChatRepository(
         // nothing in play while looking exactly like a turn that had - which is what three measured
         // runs showed. The pick happens before the system prompt, the tool policy, the model
         // override and the contract are read, so all four come from one decision.
+        var nearMisses: List<String> = emptyList()
         if (_selected.value == null && skillToken == null && commandBody == null) {
-            autoPickSkill(prompt)?.let { picked ->
+            val decided = autoPickSkill(prompt)
+            nearMisses = decided.near
+            decided.skill?.let { picked ->
                 _selected.value = picked
                 persist()
             }
@@ -646,8 +651,12 @@ class ChatRepository(
         )
         if (_selected.value == null) {
             // Said out loud rather than implied: no skill was chosen, so no skill's rules are
-            // applied to this turn, and the model is not to behave as though one were.
+            // applied to this turn, and the model is not to behave as though one were. The two it
+            // nearly picked are named, so the question it asks is one the user can answer in a word.
             systemPrompt += "\n\n" + NO_SKILL_RULE
+            if (nearMisses.isNotEmpty()) {
+                systemPrompt += " It was between: " + nearMisses.joinToString(" and ") + "."
+            }
         }
         val autoFailover = settings.settings.value.autoFailover
         // Never let a slow connector delay the first token: tools are looked up with a short cap.

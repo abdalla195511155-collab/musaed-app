@@ -4,6 +4,7 @@ import dev.musaed.app.data.FileRecord
 import dev.musaed.app.data.FileStatus
 import dev.musaed.app.data.extract.TextExtraction
 import dev.musaed.app.data.reconcile.LedgerTableBuilder
+import dev.musaed.app.data.reconcile.Money
 import dev.musaed.app.data.reconcile.PdfStatement
 import dev.musaed.app.data.reconcile.SpreadsheetStatement
 import java.io.File
@@ -27,7 +28,11 @@ data class SourcePopulation(
     /** What the rows are. */
     val kind: Kind,
     /** How many rows the app itself counted. */
-    val rows: Int
+    val rows: Int,
+    /** What the source's debit column adds up to, when the source has one. */
+    val debitTotal: Double? = null,
+    /** What the source's credit column adds up to, when the source has one. */
+    val creditTotal: Double? = null
 ) {
     enum class Kind {
         /** The postings of a ledger or GL export. */
@@ -78,9 +83,15 @@ object SourceCounts {
             val isPdf = record.mime.contains("pdf", ignoreCase = true) ||
                 record.originalName.endsWith(".pdf", ignoreCase = true)
             if (reconciliation && isPdf) {
-                val rows = runCatching { PdfStatement.build(extraction)?.rows?.size }.getOrNull()
-                if (rows != null && rows > 0) {
-                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, rows)
+                val statement = runCatching { PdfStatement.build(extraction) }.getOrNull()
+                if (statement != null && statement.rows.isNotEmpty()) {
+                    counted += SourcePopulation(
+                        name = record.originalName,
+                        kind = SourcePopulation.Kind.STATEMENT,
+                        rows = statement.rows.size,
+                        debitTotal = statement.inTotal,
+                        creditTotal = statement.outTotal
+                    )
                 }
                 continue
             }
@@ -92,9 +103,15 @@ object SourceCounts {
                     counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, statement)
                     continue
                 }
-                val ledger = runCatching { LedgerTableBuilder.build(extraction).rows.size }.getOrNull()
-                if (ledger != null && ledger > 0) {
-                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.LEDGER, ledger)
+                val ledger = runCatching { LedgerTableBuilder.build(extraction) }.getOrNull()
+                if (ledger != null && ledger.rows.isNotEmpty()) {
+                    counted += SourcePopulation(
+                        name = record.originalName,
+                        kind = SourcePopulation.Kind.LEDGER,
+                        rows = ledger.rows.size,
+                        debitTotal = Money.round2(ledger.rows.sumOf { it.debit }),
+                        creditTotal = Money.round2(ledger.rows.sumOf { it.credit })
+                    )
                 }
                 continue
             }

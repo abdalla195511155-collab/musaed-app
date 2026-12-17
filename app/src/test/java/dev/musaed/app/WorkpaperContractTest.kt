@@ -374,6 +374,32 @@ class WorkpaperContractTest {
     }
 
     @Test
+    fun `a workbook short by one movement is refused on its totals`() {
+        // The measured failure: 475 of 1,500 rows written, and one run was wrong on exactly one
+        // figure - the statement total short by the first movement, 53,695.80. The row count alone
+        // cannot see that, because the sheet, the columns and the population can all be right.
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(ledgerRows = 1350, statementRows = 599),
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = listOf(
+                SourcePopulation("gl-september.xlsx", SourcePopulation.Kind.LEDGER, 1350),
+                SourcePopulation(
+                    name = "statement-september.pdf",
+                    kind = SourcePopulation.Kind.STATEMENT,
+                    rows = 599,
+                    debitTotal = 59_900.0 + 53_695.80
+                )
+            )
+        )
+        assertTrue("a short total is refused: ${result.text}", result.isError)
+        assertTrue(
+            "it names the shortfall: ${result.text}",
+            result.text.contains("53,695.80")
+        )
+    }
+
+    @Test
     fun `the contract is found by the name the skill is offered under`() {
         assertNotNull(WorkpaperContracts.of("journal-entry"))
         assertNotNull(WorkpaperContracts.of("journal entry"))
