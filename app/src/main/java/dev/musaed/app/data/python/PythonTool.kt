@@ -319,11 +319,20 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
         if (contract == null) return emptyList()
         val books = outputs.listFiles()
             ?.filter { it.isFile && it.name.endsWith(".xlsx", ignoreCase = true) }
-            ?: return emptyList()
+            ?: emptyList()
+        val tables = outputs.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".csv", ignoreCase = true) }
+            ?: emptyList()
         val problems = ArrayList<String>()
         for (book in books) {
             runCatching { WorkbookPolish.polish(book) }
             problems += dev.musaed.app.data.workpaper.WorkpaperFileGate.problems(contract, book, sources)
+        }
+        // A CSV is a file the user opens, and a script can write one: it is measured as the single
+        // table it is. Refusing a workbook and then accepting the same deliverable as a flat file
+        // is the walk-around this gate exists to stop, whichever tool writes it.
+        for (table in tables) {
+            problems += dev.musaed.app.data.workpaper.WorkpaperFileGate.problemsCsv(contract, table, sources)
         }
         return problems
     }

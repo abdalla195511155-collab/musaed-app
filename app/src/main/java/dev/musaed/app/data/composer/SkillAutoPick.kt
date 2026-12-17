@@ -65,16 +65,24 @@ object SkillAutoPick {
         }
         val words = wordsOf(request) + bridged
         if (words.isEmpty() || candidates.isEmpty()) return Result(null, emptyList())
-        val scored = candidates.map { candidate ->
-            val keywords = wordsOf(
-                candidate.name.replace('-', ' ') + " " + candidate.description + " " + candidate.whenToUse
-            )
+        val keywordSets = candidates.map { candidate ->
+            wordsOf(candidate.name.replace('-', ' ') + " " + candidate.description + " " + candidate.whenToUse)
+        }
+        val scored = candidates.mapIndexed { index, candidate ->
+            val keywords = keywordSets[index]
             val nameWords = wordsOf(candidate.name.replace('-', ' '))
             var score = 0
             for (word in words) {
-                if (word in keywords) score += 1
-                // A word from the skill's own name counts double: it is what the skill is called.
-                if (word in nameWords) score += 1
+                if (word in keywords) {
+                    // A word only one skill uses is what tells them apart; a word several of them
+                    // use ("report", "file", "analysis") says nothing. The first version counted
+                    // both the same, and a reconciliation request landed on journal-entry because
+                    // the shared words outvoted the one word that named the work.
+                    val users = keywordSets.count { word in it }
+                    score += if (users == 1) 3 else 1
+                }
+                // A word from the skill's own name is the strongest signal there is.
+                if (word in nameWords) score += 3
             }
             candidate to score
         }.sortedByDescending { it.second }
