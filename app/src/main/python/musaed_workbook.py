@@ -461,32 +461,35 @@ def _date_or_percent(number_format):
 
 
 def _cached_values(sheet_xml, values_by_coord, sheet_title):
-    """Puts a computed result beside each formula, where the file can carry one."""
+    """Puts a computed result beside each formula, whatever shape the writer gave the cell.
+
+    Every writer spells a cell slightly differently - attribute order, an empty `<v/>` left behind,
+    a `t="str"` on the cell - so the cell is read as a whole element and its value appended after
+    the formula, rather than matched against one expected spelling.
+    """
     if not values_by_coord:
         return sheet_xml, 0
     written = 0
+    pattern = re.compile(r"<c\b(?P<attrs>[^>]*?)>(?P<body>.*?)</c>", re.S)
 
     def replace(match):
         nonlocal written
-        reference = match.group("ref")
-        formula = match.group("formula")
-        value = values_by_coord.get(reference.upper())
+        attrs = match.group("attrs")
+        body = match.group("body")
+        reference = re.search(r'\br="([A-Za-z]+\d+)"', attrs)
+        if reference is None or "<f" not in body:
+            return match.group(0)
+        value = values_by_coord.get(reference.group(1).upper())
         if value is None:
             return match.group(0)
-        written += 1
-        # The cached number is what a preview shows, so it gets the same treatment as a written
-        # one: binary residue is rounded to cents, and nothing else is touched.
+        cleaned = re.sub(r"<v\s*/>|<v>.*?</v>", "", body, flags=re.S)
         fixed = _residue(value)
         if fixed is not None:
             value = fixed
         text = ("%d" % value) if float(value).is_integer() else repr(float(value))
-        return '<c %s><f>%s</f><v>%s</v></c>' % (match.group("attrs"), formula, text)
+        written += 1
+        return "<c %s>%s<v>%s</v></c>" % (attrs, cleaned, text)
 
-    pattern = re.compile(
-        r'<c (?P<attrs>[^>]*\br="(?P<ref>[A-Z]+\d+)"[^>]*)>'
-        r'<f>(?P<formula>.*?)</f>(?:<v>\s*</v>|<v/>)?</c>',
-        re.S,
-    )
     out = pattern.sub(replace, sheet_xml)
     return out, written
 
@@ -524,7 +527,8 @@ def polish(path, keep_original=False):
         cached = _write_cached_values(temporary, computed, path, workbook)
         report["cached"] = cached
         if cached == 0 and report["formulas"] > 0:
-            report["reason"] = "formulas were evaluated but no sheet part matched them"
+            sample = _formula_sample(path)
+            report["reason"] = "no formula cell matched its sheet part; first formula cell: %s" % sample
         check = openpyxl.load_workbook(temporary, data_only=True)
         if check.sheetnames != workbook.sheetnames:
             raise ValueError("the polished workbook lost a sheet")
@@ -534,6 +538,23 @@ def polish(path, keep_original=False):
     except Exception as failure:
         report["reason"] = "could not polish: %s" % (failure,)
         return report
+
+
+def _formula_sample(path):
+    """The first formula cell in the file, as it is written, for a report that has to explain itself."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for name in sorted(archive.namelist()):
+                if not name.startswith("xl/worksheets/sheet"):
+                    continue
+                text = archive.read(name).decode("utf-8", errors="replace")
+                index = text.find("<f")
+                if index < 0:
+                    continue
+                return text[max(0, index - 120):index + 120].replace("\n", " ")
+    except Exception as failure:
+        return "unreadable: %s" % (failure,)
+    return "none"
 
 
 def _write_cached_values(path, computed, original, workbook=None):
