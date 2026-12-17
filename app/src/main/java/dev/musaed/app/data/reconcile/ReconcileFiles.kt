@@ -29,7 +29,17 @@ object ReconcileFiles {
          * trusting a number the model could have typed; these are the numbers the parsers found.
          */
         val statementRows: Int = 0,
-        val ledgerRows: Int = 0
+        val ledgerRows: Int = 0,
+        /**
+         * The same report with the whole population in it, for the workbook.
+         *
+         * [text] is capped at MAX_CHARS because it is prose the model reads. The cap silently took
+         * the sheets away with it: a 3,000-posting ledger does not fit in 200,000 characters, so
+         * everything after the summary block was dropped and the workbook came out as one sheet of
+         * 33 rows for a reconciliation of 1,500 - and the population gate then refused it, rightly,
+         * for a reason that had nothing to do with the reconciliation. A file has no such budget.
+         */
+        val workbook: String = ""
     )
 
     /** One document of the statement side: its name, its bytes, and the type the app detected. */
@@ -169,7 +179,12 @@ object ReconcileFiles {
             ReconcileReport.text(bankName, statement, ledgerName, ledger, result, merge = merged.report),
             false,
             statementRows = statement.rows.size,
-            ledgerRows = ledger.rows.size
+            ledgerRows = ledger.rows.size,
+            workbook = ReconcileReport.text(
+                bankName, statement, ledgerName, ledger, result,
+                maxChars = Int.MAX_VALUE,
+                merge = merged.report
+            )
         )
     }
 }

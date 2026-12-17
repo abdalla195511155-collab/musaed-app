@@ -114,8 +114,12 @@ object ReconcileTool {
         // drop one, and no wording makes that impossible. The tool already knows the contents
         // exactly, so it writes them, and the approval the user taps is the same card every other
         // tool call shows, naming the file about to be created.
-        val marker = outcome.text.indexOf("\n## ")
-        val content = if (marker >= 0) outcome.text.substring(marker + 1) else outcome.text
+        // The workbook is built from the uncapped render, not from the capped text the model
+        // reads: the cap dropped the ledger and statement sheets, and a workbook that carries the
+        // summary and nothing else is refused by the population gate for the right reason.
+        val rendered = outcome.workbook.ifBlank { outcome.text }
+        val marker = rendered.indexOf("\n## ")
+        val content = if (marker >= 0) rendered.substring(marker + 1) else rendered
         val ledgerBase = ledgerRecord.originalName.substringBeforeLast('.').removePrefix("gl-")
         val name = argument(argumentsJson, "workbook_name")?.trim()?.takeIf { it.isNotBlank() }
             ?: "reconciliation-$ledgerBase.xlsx"

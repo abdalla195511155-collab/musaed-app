@@ -99,12 +99,12 @@ object ReconcileReport {
 
         out.append("ledger: ").append(ledger.rows.size).append(" posting(s)\n")
         ledger.layout?.let { layout ->
-            out.append("  columns: date ").append(layout.letter(layout.dateColumn))
+            out.append("  columns: date ").append(layout.column(layout.dateColumn))
             if (layout.descriptionColumn >= 0) {
-                out.append(", description ").append(layout.letter(layout.descriptionColumn))
+                out.append(", description ").append(layout.column(layout.descriptionColumn))
             }
-            out.append(", debit ").append(layout.letter(layout.debitColumn))
-                .append(", credit ").append(layout.letter(layout.creditColumn))
+            out.append(", debit ").append(layout.column(layout.debitColumn))
+                .append(", credit ").append(layout.column(layout.creditColumn))
             layout.openingSheetRow?.let { row ->
                 out.append("; opening-balance row ").append(row)
             }

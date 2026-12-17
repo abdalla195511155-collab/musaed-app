@@ -37,9 +37,23 @@ data class LedgerLayout(
     val creditColumn: Int,
     val openingSheetRow: Int?,
     val openingAmount: Double?,
-    val notes: List<String>
+    val notes: List<String>,
+    /**
+     * The header text each column carries in the file, when the file names it.
+     *
+     * The note used to print only the role - "date A" - and a model reading that copied "date"
+     * into a query filter on a file whose column is called التاريخ, and lost a whole run to it.
+     * The file's own words are what a filter has to use, so they are what the note prints.
+     */
+    val headers: Map<Int, String> = emptyMap()
 ) {
     fun letter(column: Int): String = dev.musaed.app.data.extract.Cell.columnName(column)
+
+    /** "A (التاريخ)" when the file names the column, "A" when it does not. */
+    fun column(column: Int): String {
+        val header = headers[column]?.trim().orEmpty()
+        return if (header.isEmpty()) letter(column) else letter(column) + " (" + header + ")"
+    }
 }
 
 data class LedgerTable(
@@ -159,7 +173,11 @@ object LedgerTableBuilder {
                 creditColumn = creditColumn,
                 openingSheetRow = opening?.let { it.third },
                 openingAmount = openingAmount,
-                notes = notes
+                notes = notes,
+                headers = listOfNotNull(dateColumn, descriptionColumn, debitColumn, creditColumn)
+                    .filter { it >= 0 }
+                    .associateWith { column -> headerTextOf(table, column) }
+                    .filterValues { it.isNotEmpty() }
             ),
             opening = openingAmount,
             closing = closing,
@@ -222,6 +240,21 @@ object LedgerTableBuilder {
      * Only the first few rows are searched: a header sits at the top, and a description cell deep in
      * the file that happens to contain the word "debit" is not a header.
      */
+    /**
+     * The text the file itself puts at the top of a column.
+     *
+     * Only the first few rows are searched, for the same reason the header search is: a description
+     * deep in the file is not a header. Empty when the column has no label at all, which the note
+     * then prints as the bare letter rather than inventing a name.
+     */
+    private fun headerTextOf(table: ExtractionTable, column: Int): String {
+        for (row in 0 until minOf(5, table.rowCount)) {
+            val text = table.cell(row, column)?.text?.trim().orEmpty()
+            if (text.isNotEmpty()) return text
+        }
+        return ""
+    }
+
     private fun labelledMoneyColumns(table: ExtractionTable, columns: List<Int>): Pair<Int, Int>? {
         for (row in 0 until minOf(5, table.rowCount)) {
             val header = table.rowText(row)

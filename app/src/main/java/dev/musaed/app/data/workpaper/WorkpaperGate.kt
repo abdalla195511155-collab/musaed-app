@@ -270,9 +270,13 @@ object WorkpaperGate {
             // is a population that was cut.
             if (sheet.rows >= source.rows - 1 && sheet.rows <= source.rows + 1) continue
             if (declaresNarrowing(sheet)) continue
+            // The ledger is counted whole because the source is the whole file, not because the
+            // period is unknown: the sentence used to say "no statement period could be read to
+            // narrow it" in the same result that printed `period 01/09/2026 to 30/09/2026`, which
+            // sent a reader looking for a parsing failure that had not happened.
             val counted = source.period?.let { " over $it" }
                 ?: if (rule.kind == SourcePopulation.Kind.LEDGER) {
-                    ", counted whole because no statement period could be read to narrow it"
+                    ", counted whole because the ledger file is the whole source"
                 } else ""
             problems += "«${sheet.name}» has ${sheet.rows} ${rule.label} rows and the source " +
                 "«${source.name}» holds ${source.rows}$counted: this workbook covers part of the " +
