@@ -60,6 +60,43 @@ object SourceCounts {
     private const val MAX_BYTES = 25L * 1024 * 1024
 
     /**
+     * The months the work covers, taken from the statement's own dates.
+     *
+     * A ledger file is usually the whole year. Comparing a September sheet to a year of postings
+     * refuses a correct September ledger, which is exactly what happened: a 1,350-row September
+     * ledger sheet was refused against 3,000 postings. The statement says which period the
+     * reconciliation is for, so the ledger is counted inside it.
+     */
+    private fun statementPeriod(records: List<FileRecord>): Pair<String, String>? {
+        var from: String? = null
+        var to: String? = null
+        for (record in records) {
+            if (record.status != FileStatus.READY) continue
+            val bytes = bytesOf(record) ?: continue
+            val extraction = runCatching {
+                TextExtraction.extract(bytes, record.mime, record.originalName)
+            }.getOrNull() ?: continue
+            if (!extraction.isUsable) continue
+            val isPdf = record.mime.contains("pdf", ignoreCase = true) ||
+                record.originalName.endsWith(".pdf", ignoreCase = true)
+            val dates = if (isPdf) {
+                runCatching { PdfStatement.build(extraction) }.getOrNull()
+                    ?.rows?.map { it.date }
+            } else {
+                runCatching { SpreadsheetStatement.build(extraction) }.getOrNull()
+                    ?.rows?.map { it.date }
+            } ?: continue
+            val usable = dates.filter { it.length >= 10 }.sorted()
+            if (usable.isEmpty()) continue
+            if (from == null || usable.first() < from) from = usable.first()
+            if (to == null || usable.last() > to) to = usable.last()
+        }
+        val start = from ?: return null
+        val end = to ?: return null
+        return start to end
+    }
+
+    /**
      * The populations the app can count for a skill.
      *
      * Reconciliation reads a statement and a ledger, so each document is counted as what it is: a
@@ -73,6 +110,12 @@ object SourceCounts {
         val variance = "variance" in name || "تباين" in name || "انحراف" in name
         if (!reconciliation && !variance) return emptyList()
         val counted = ArrayList<SourcePopulation>()
+        // The reconciliation's period is the statement's own date range. The ledger is the whole
+        // year in one file, so counting every posting in it and comparing that to a September
+        // sheet refuses a correct September ledger for not being a year. The statement says which
+        // months the work covers; the ledger is counted inside them.
+        // Two passes: the period comes from the statement, and the ledger may be listed first.
+        val period = if (reconciliation) statementPeriod(records) else null
         for (record in records) {
             if (record.status != FileStatus.READY) continue
             val bytes = bytesOf(record) ?: continue
@@ -104,18 +147,25 @@ object SourceCounts {
                 // one only when it does not read as a ledger at all.
                 val ledger = runCatching { LedgerTableBuilder.build(extraction) }.getOrNull()
                 if (ledger != null && ledger.rows.isNotEmpty()) {
+                    val inPeriod = period?.let { (from, to) ->
+                        ledger.rows.filter { it.date >= from && it.date <= to }
+                    } ?: ledger.rows
                     counted += SourcePopulation(
                         name = record.originalName,
                         kind = SourcePopulation.Kind.LEDGER,
-                        rows = ledger.rows.size,
-                        debitTotal = Money.round2(ledger.rows.sumOf { it.debit }),
-                        creditTotal = Money.round2(ledger.rows.sumOf { it.credit })
+                        rows = inPeriod.size,
+                        debitTotal = Money.round2(inPeriod.sumOf { it.debit }),
+                        creditTotal = Money.round2(inPeriod.sumOf { it.credit })
                     )
                     continue
                 }
-                val statement = runCatching { SpreadsheetStatement.build(extraction)?.rows?.size }.getOrNull()
-                if (statement != null && statement > 0) {
-                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, statement)
+                val spreadsheetStatement = runCatching { SpreadsheetStatement.build(extraction) }.getOrNull()
+                if (spreadsheetStatement != null && spreadsheetStatement.rows.isNotEmpty()) {
+                    counted += SourcePopulation(
+                        record.originalName,
+                        SourcePopulation.Kind.STATEMENT,
+                        spreadsheetStatement.rows.size
+                    )
                 }
                 continue
             }
