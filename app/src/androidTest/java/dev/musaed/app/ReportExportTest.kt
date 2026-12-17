@@ -33,7 +33,7 @@ class ReportExportTest : AppUiTest() {
         .setHeader("Content-Type", "text/event-stream")
         .setBody("data: $payload\n\ndata: [DONE]\n\n")
 
-    private fun toolCall(id: String, name: String, format: String, body: String): String {
+    private fun toolCall(id: String, name: String, format: String, body: String): MockResponse {
         val arguments = JsonPrimitive(
             """{"name":${JsonPrimitive(name)},"format":${JsonPrimitive(format)},"content":${JsonPrimitive(body)}}"""
         )

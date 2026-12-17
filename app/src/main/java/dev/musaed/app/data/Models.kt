@@ -278,7 +278,9 @@ const val DEFAULT_SYSTEM_PROMPT =
         // job in two calls. What a tool is for has to be said, or the biggest tool wins.
         "To produce a file the user keeps - a workbook, a reconciliation, a statement - use the " +
         "tools built for it, not code. " + CURRENT_TOOL_SENTENCE + " " +
-        "write_file with format xlsx is for a file the reconciliation did not produce. " +
+        "write_file with format xlsx is for a file the reconciliation did not produce, and " +
+        "format docx or pdf writes a report the user can hand over: headings, prose, bullets " +
+        "and a table, laid out in Arabic right to left with the letters joined. " +
         "run_python is for " +
         "looking at a file whose shape you do not know yet - print the first rows, the page " +
         "count, the header, a traceback - and for nothing else: a workbook assembled by hand in " +
