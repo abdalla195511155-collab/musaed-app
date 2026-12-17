@@ -106,7 +106,7 @@ remove_package dev.musaed.app.test || true
 # The build under test names itself the way the published one does, so a run's own record says
 # which version was exercised instead of a CI run number. Only the version metadata is pinned: the
 # code is the tree the workflow checked out, which on the release tag is what 1.52 shipped.
-VERSION_ARGS=(-PversionCode=30690 -PversionName=1.52)
+VERSION_ARGS=(-PversionCode=30716 -PversionName=1.59+c20c04d)
 # Install once, compile the dex on the device, then run: the same APK, already ahead of ART.
 ./gradlew installDebug installDebugAndroidTest "${VERSION_ARGS[@]}" --no-daemon --offline >/dev/null 2>&1 || \
   ./gradlew installDebug installDebugAndroidTest "${VERSION_ARGS[@]}" --no-daemon
@@ -140,6 +140,19 @@ if [ -d app/src/androidTest/assets/finance ]; then
       -d "file:///sdcard/Download/$name" >/dev/null 2>&1 || true
   done
   echo "finance fixtures staged: $(ls app/src/androidTest/assets/finance/*.xlsx | wc -l)"
+fi
+if [ -d app/src/androidTest/assets/bench ]; then
+  BENCH=(bench-gl-2026.xlsx)
+  case "${TEST_CLASS:-}" in
+    *PdfStatement*) BENCH+=(bench-statement-sep-2026.pdf) ;;
+    *) BENCH+=(bench-statement-sep-2026.xlsx) ;;
+  esac
+  for name in "${BENCH[@]}"; do
+    adb push "app/src/androidTest/assets/bench/${name}" "/sdcard/Download/${name}" >/dev/null 2>&1 || true
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+      -d "file:///sdcard/Download/${name}" >/dev/null 2>&1 || true
+  done
+  echo "bench fixtures staged: ${BENCH[*]}"
 fi
 echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
 
