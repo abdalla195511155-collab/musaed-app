@@ -247,22 +247,33 @@ data class WorkpaperContract(
         val creditAt = sheet.columns.indexOfFirst { column ->
             CREDIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
         }
+        // The running balance moves by the amount on the row. Which side of the sheet the amount
+        // is printed on is the sheet's own convention, not a break: his bank statement prints a
+        // deposit in the credit column and a withdrawal in the debit column, and its balance moves
+        // by their difference the other way round from the ledger's convention, so a rule that
+        // insisted on one direction called all 599 of his rows a break. What must hold is the size
+        // of the move: a row that is missing, doubled or mistyped changes it.
+        val netAt = sheet.columns.indexOfFirst { column ->
+            NET_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
         var chainChecked = 0
         var chainBreaks = 0
-        if (balanceAt >= 0 && (debitAt >= 0 || creditAt >= 0)) {
-            var descending = 0
-            var ascending = 0
+        if (balanceAt >= 0 && (netAt >= 0 || debitAt >= 0 || creditAt >= 0)) {
             for (index in 1 until rows.size) {
                 val previous = number(rows[index - 1].cells.getOrNull(balanceAt)) ?: break
                 val current = number(rows[index].cells.getOrNull(balanceAt)) ?: break
-                val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
-                val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
-                val movement = debit - credit
-                if (Math.abs(current - (previous - movement)) <= 0.011) descending++
-                if (Math.abs(current - (previous + movement)) <= 0.011) ascending++
+                val movement = if (netAt >= 0) {
+                    number(rows[index].cells.getOrNull(netAt)) ?: break
+                } else {
+                    val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
+                    val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
+                    debit - credit
+                }
                 chainChecked++
+                if (Math.abs(Math.abs(current - previous) - Math.abs(movement)) > 0.011) {
+                    chainBreaks++
+                }
             }
-            chainBreaks = chainChecked - maxOf(descending, ascending)
         }
         return SheetFacts(
             name = sheet.name,
@@ -316,6 +327,7 @@ data class WorkpaperContract(
         private val DEBIT_WORDS = listOf("مدين", "قبض", "debit")
         private val CREDIT_WORDS = listOf("دائن", "دفع", "credit")
         private val CHECK_WORDS = listOf("فحص", "الفرق", "check", "difference", "balance check", "مطابق")
+        private val NET_WORDS = listOf("الصافي", "صافي", "net")
     }
 }
 

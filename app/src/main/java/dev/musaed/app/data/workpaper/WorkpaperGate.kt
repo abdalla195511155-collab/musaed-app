@@ -216,9 +216,15 @@ object WorkpaperGate {
         }
         for (rule in contract.populations) {
             val source = sources.firstOrNull { it.kind == rule.kind } ?: continue
-            val sheet = sheets.firstOrNull { candidate ->
+            // The rule is about the source, not about a sheet name. A workbook that names its own
+            // sheets - which a request is allowed to ask for - still has to carry every row of the
+            // source somewhere, so when no sheet carries the skill's name, the sheet that holds the
+            // most rows is the one claiming to be the population, and it is measured. Without this
+            // the request's shape was a way to escape the population rule entirely.
+            val named = sheets.firstOrNull { candidate ->
                 rule.sheetNames.any { candidate.name.contains(it) }
-            } ?: continue
+            }
+            val sheet = named ?: sheets.maxByOrNull { it.rows } ?: continue
             // Population and totals catch different failures, and the data showed it: a workbook
             // that is short by exactly one movement has the right sheet, the right columns and a
             // row count one off, and the figure that says so is the column total.

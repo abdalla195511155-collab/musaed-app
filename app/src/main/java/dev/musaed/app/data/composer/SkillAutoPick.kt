@@ -38,6 +38,16 @@ object SkillAutoPick {
     private const val MIN_MARGIN = 2
 
     /**
+     * How many of the request's own words have to agree on the winner.
+     *
+     * One is not a decision. «statement» alone scored a win on financial-statements, and it is a
+     * bank statement as often as it is financial statements: a picker that one word can push over
+     * the line will misfire on his real requests, and a wrong skill brings a wrong shape and a
+     * refusal of the right workbook. Two words of the request have to point at the same skill.
+     */
+    private const val MIN_WORDS = 2
+
+    /**
      * What a request picked, and what it nearly picked.
      *
      * The near misses are not decoration: when nothing wins, the turn asks the user which of the
@@ -53,6 +63,9 @@ object SkillAutoPick {
      */
     fun pick(request: String, candidates: List<Candidate>): SelectedSkill? =
         decide(request, candidates).skill
+
+    /** One candidate's score, and how many of the request's own words agreed on it. */
+    private data class Scored(val candidate: Candidate, val score: Int, val agreeing: Int)
 
     /** The same decision, with the two candidates it was between when nothing won. */
     fun decide(request: String, candidates: List<Candidate>): Result {
@@ -81,32 +94,43 @@ object SkillAutoPick {
             val keywords = keywordSets[index]
             val nameWords = nameSets[index]
             var score = 0
+            // The request's own words that landed on this skill. Counted separately from the score
+            // because a single word can be worth three and still not be a decision.
+            val agreeing = HashSet<String>()
             for (word in literal) {
                 if (word in keywords) {
                     // A word only one skill uses is what tells them apart; a word several of them
                     // use ("report", "file", "analysis") says nothing.
                     val users = keywordSets.count { word in it }
                     score += if (users == 1) 3 else 1
+                    agreeing += word
                 }
                 // The skill's own name, written literally in the request, is the strongest signal.
-                if (word in nameWords) score += 3
+                if (word in nameWords) {
+                    score += 3
+                    agreeing += word
+                }
             }
             for (word in verbWords) {
-                if (word in keywords) score += 3
+                if (word in keywords) {
+                    score += 3
+                    agreeing += word
+                }
             }
             // A noun that only reached the request through the bridge is capped: it says what the
             // work is about, not what is being asked for, and the ledger's entries and the bank's
             // statement both appear in a request that is only about one of them.
             val nounHits = nounWords.count { it in keywords }
             score += minOf(3, nounHits)
-            candidate to score
-        }.sortedByDescending { it.second }
+            Scored(candidate, score, agreeing.size)
+        }.sortedByDescending { it.score }
         val best = scored.first()
-        val second = scored.getOrNull(1)?.second ?: 0
-        val near = scored.take(2).filter { it.second > 0 }.map { it.first.name }
-        if (best.second < MIN_SCORE) return Result(null, near)
-        if (best.second - second < MIN_MARGIN) return Result(null, near)
-        return Result(best.first.skill, near)
+        val second = scored.getOrNull(1)?.score ?: 0
+        val near = scored.take(2).filter { it.score > 0 }.map { it.candidate.name }
+        if (best.score < MIN_SCORE) return Result(null, near)
+        if (best.agreeing < MIN_WORDS) return Result(null, near)
+        if (best.score - second < MIN_MARGIN) return Result(null, near)
+        return Result(best.candidate.skill, near)
     }
 
     /**
