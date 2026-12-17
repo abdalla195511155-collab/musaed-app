@@ -63,6 +63,14 @@ class BenchPerfTest : AppUiTest() {
 
     override fun onBeforeLaunch() {
         skipOnboarding()
+        // The GitHub token is CI plumbing, not the flow being proven: the plugin scan reads
+        // github.com, and on a shared runner IP the anonymous budget is already spent, which is
+        // what made one run sit two minutes on a scan that never reached the review screen.
+        val githubToken = InstrumentationRegistry.getArguments().getString("musaedGithubToken")
+            ?.trim().orEmpty()
+        if (githubToken.isNotEmpty()) {
+            Graph.settings.update { it.copy(githubToken = githubToken) }
+        }
         // The key is plumbing, not the thing being measured: it goes in through the store the
         // add-key screen writes to, so the measurement starts at the composer.
         apiKey?.let { key ->
