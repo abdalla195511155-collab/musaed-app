@@ -116,7 +116,14 @@ object PythonTool {
         conversationId: String?,
         argumentsJson: String,
         runner: CodeRunner,
-        root: File
+        root: File,
+        /**
+         * The shape the produced workbook has to have, when a skill is in play. A script writing an
+         * xlsx is the route that went around the contract once, so the contract is applied to the
+         * file it wrote rather than to a body the app never saw.
+         */
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null,
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList()
     ): McpToolResult {
         val code = argument(argumentsJson, "code").orEmpty()
         if (code.isBlank()) {
@@ -154,6 +161,18 @@ object PythonTool {
             if (outcome.failure.isNotEmpty()) {
                 return McpToolResult(outcome.failure, true)
             }
+            // The file is inspected before it is listed, whichever route wrote it. Nothing is
+            // handed over that does not meet its skill's shape and its population.
+            val refused = uncheckedWorkbooks(outputs, contract, sources)
+            if (refused.isNotEmpty()) {
+                return McpToolResult(
+                    "No workbook was handed over: this is not the ${contract?.skill} workpaper yet.\n" +
+                        refused.joinToString("\n") { "- $it" } +
+                        "\nWrite the workbook again in this turn, with every sheet named on its " +
+                        "own line and the whole population written out row by row.",
+                    true
+                )
+            }
             val written = collect(outputs, artifacts, conversationId)
             // A workbook whose figures are text cannot be added up, and a summary is not the
             // workbook: both are things the model can still fix in its next call, so the check
@@ -182,9 +201,11 @@ object PythonTool {
         conversationId: String?,
         argumentsJson: String,
         runner: CodeRunner,
-        root: File
+        root: File,
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null,
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList()
     ): McpToolResult = withContext(Dispatchers.IO) {
-        run(files, artifacts, conversationId, argumentsJson, runner, root)
+        run(files, artifacts, conversationId, argumentsJson, runner, root, contract, sources)
     }
 
     /**
@@ -284,6 +305,29 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
     }
 
     /** Everything the script left in `outputs/`, saved as real artifacts so the user can open them. */
+    /**
+     * The workbooks this run wrote that do not meet their skill's shape, measured from the files.
+     *
+     * The polish pass runs first because the file the user would get is the polished one, and it
+     * would be dishonest to check a version of it that nobody sees.
+     */
+    private fun uncheckedWorkbooks(
+        outputs: File,
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract?,
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation>
+    ): List<String> {
+        if (contract == null) return emptyList()
+        val books = outputs.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".xlsx", ignoreCase = true) }
+            ?: return emptyList()
+        val problems = ArrayList<String>()
+        for (book in books) {
+            runCatching { WorkbookPolish.polish(book) }
+            problems += dev.musaed.app.data.workpaper.WorkpaperFileGate.problems(contract, book, sources)
+        }
+        return problems
+    }
+
     private fun collect(outputs: File, artifacts: ArtifactStore, conversationId: String?): List<String> {
         val found = outputs.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: return emptyList()
         val saved = mutableListOf<String>()

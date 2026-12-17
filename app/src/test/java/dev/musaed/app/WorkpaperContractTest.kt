@@ -6,6 +6,7 @@ import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.ArtifactWriter
 import dev.musaed.app.data.workpaper.SourcePopulation
 import dev.musaed.app.data.workpaper.WorkpaperContracts
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -341,6 +342,33 @@ class WorkpaperContractTest {
             contract = WorkpaperContracts.of("reconciliation")
         )
         assertFalse("no source, no population claim: ${result.text}", result.isError)
+    }
+
+    @Test
+    fun `a workbook a script wrote is held to the same shape`() {
+        // The route that went around the contract: a Python script wrote the xlsx itself, so
+        // write_file never saw the body. The gate reads the file now, so the route does not matter.
+        val dir = File(
+            ApplicationProvider.getApplicationContext<Application>().cacheDir,
+            "gate-test"
+        ).apply { mkdirs() }
+        val file = File(dir, "script-written.xlsx")
+        val sheet = dev.musaed.app.data.extract.WorkbookWriter.Sheet(
+            name = "Sheet1",
+            columns = listOf(
+                dev.musaed.app.data.extract.WorkbookWriter.Column("البند"),
+                dev.musaed.app.data.extract.WorkbookWriter.Column("المبلغ")
+            ),
+            rows = listOf(
+                dev.musaed.app.data.extract.WorkbookWriter.Row(listOf("إيجار", "1000.00"))
+            )
+        )
+        file.writeBytes(dev.musaed.app.data.extract.WorkbookWriter.write(listOf(sheet)))
+        val problems = dev.musaed.app.data.workpaper.WorkpaperFileGate.problems(
+            WorkpaperContracts.of("reconciliation"), file
+        )
+        assertTrue("a script's workbook is held to the shape too: $problems", problems.isNotEmpty())
+        assertTrue("it names the missing sheet: $problems", problems.any { it.contains("التسوية البنكية") })
     }
 
     @Test

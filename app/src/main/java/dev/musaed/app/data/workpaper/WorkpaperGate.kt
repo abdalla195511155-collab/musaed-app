@@ -1,0 +1,212 @@
+package dev.musaed.app.data.workpaper
+
+/**
+ * What a produced workbook actually contains, measured from the file rather than trusted from the
+ * body that was meant to produce it.
+ *
+ * This exists because a workbook reached the user through `run_python`: a script wrote the xlsx,
+ * so `write_file` never saw the body and the shape contract was never asked. Not a pass - no
+ * contact at all. The strongest file of that run came from the one route that went around the
+ * check, which means the check was in the wrong place: it hung off a tool instead of off the file.
+ *
+ * So the facts are gathered wherever the file is written - in Kotlin for the app's own writer, in
+ * the sandbox for a script's workbook - and every rule is applied to these facts, once, in
+ * [WorkpaperGate]. A workbook that does not meet its skill's shape or its population is not listed
+ * as a result, whoever wrote it.
+ */
+data class SheetFacts(
+    val name: String,
+    /** Rows that carry something. The header row is not one of them. */
+    val rows: Int,
+    /** The header row, one entry per column. */
+    val headers: List<String>,
+    /** The block above the table: period, source, method, and any note the writer put there. */
+    val title: List<Pair<String, String>> = emptyList(),
+    /** Every cell of the sheet, joined, for the checks that read words. */
+    val text: String = "",
+    /** Data rows with no formula at all, for the sheets that must be formulas into another. */
+    val formulaFreeRows: Int = 0,
+    /** Rows whose status cell is blank. -1 when the sheet has no status column. */
+    val blankStatus: Int = -1,
+    /** Consecutive balance pairs the file allowed to be checked. */
+    val chainChecked: Int = 0,
+    /** Of those, the ones whose balance does not move by the amount beside them. */
+    val chainBreaks: Int = 0,
+    /** Whether the sheet carries a total row or a check row. */
+    val hasCheckRow: Boolean = false
+) {
+    fun mentions(words: List<String>): Boolean {
+        val lower = text.lowercase()
+        if (words.any { lower.contains(it) }) return true
+        return title.any { (label, value) ->
+            val pair = "$label $value".lowercase()
+            words.any { pair.contains(it) }
+        }
+    }
+}
+
+/**
+ * The rules, applied to facts.
+ *
+ * One implementation for every route: the app's writer gathers facts from the sheets it holds,
+ * the sandbox gathers them from the workbook it wrote, and both come through here. [problems] on
+ * the contract converts and calls this, so a rule cannot be enforced on one route and forgotten on
+ * the other.
+ */
+object WorkpaperGate {
+
+    /**
+     * What is wrong with a workbook, in words the model can act on. Empty when it meets its shape.
+     *
+     * [sources] are the populations counted from the source documents; empty means the app does not
+     * hold the source, and the population rules are skipped rather than guessed.
+     */
+    fun problems(
+        contract: WorkpaperContract,
+        sheets: List<SheetFacts>,
+        sources: List<SourcePopulation> = emptyList()
+    ): List<String> {
+        val problems = ArrayList<String>()
+        if (sheets.isEmpty()) return listOf("the workbook has no sheets")
+        for (rule in contract.sheets) {
+            val matched = sheets.firstOrNull { sheet ->
+                rule.names.any { sheet.name.trim().lowercase().contains(it.trim().lowercase()) }
+            }
+            if (matched == null) {
+                if (rule.required) {
+                    problems += "the sheet «${rule.names.first()}» is missing: this skill's " +
+                        "workpaper has ${contract.sheets.size} sheets, and this one has " +
+                        sheets.joinToString("، ") { it.name }
+                }
+                continue
+            }
+            if (matched.rows < rule.minRows) {
+                problems += "«${matched.name}» has ${matched.rows} data rows and needs at least " +
+                    rule.minRows
+            }
+            for (group in rule.columns) {
+                val found = matched.headers.any { header ->
+                    group.any { word -> header.contains(word, ignoreCase = true) }
+                }
+                if (!found) {
+                    problems += "«${matched.name}» has no «${group.first()}» column: that sheet " +
+                        "holds ${rule.holds}"
+                }
+            }
+        }
+        // The reference has its sheets in an order, and the order is part of the shape.
+        val placed = contract.sheets.mapNotNull { rule ->
+            val at = sheets.indexOfFirst { sheet ->
+                rule.names.any { sheet.name.trim().lowercase().contains(it.trim().lowercase()) }
+            }
+            if (at >= 0) rule to at else null
+        }
+        placed.zipWithNext().forEach { (first, second) ->
+            if (second.second < first.second) {
+                problems += "the sheets are out of order: «${sheets[second.second].name}» comes " +
+                    "after «${sheets[first.second].name}», and this skill's workpaper has them as " +
+                    contract.sheets.joinToString("، ") { it.names.first() }
+            }
+        }
+        val total = sheets.sumOf { it.rows }
+        if (total < contract.minRows) {
+            problems += "the workpaper has $total data rows in all and needs at least " +
+                "${contract.minRows}: write the whole population out, not a summary of it"
+        }
+        if (contract.needsPeriod && sheets.none { it.mentions(PERIOD_WORDS) }) {
+            problems += "the period is not stated: a workpaper says which month or range it covers"
+        }
+        if (contract.needsSource && sheets.none { it.mentions(SOURCE_WORDS) }) {
+            problems += "the source is not named: a workpaper says which file it was built from"
+        }
+        if (contract.needsFormulas) {
+            val entry = sheets.first()
+            if (entry.formulaFreeRows > 0) {
+                problems += "the entry is pasted values: ${entry.formulaFreeRows} of ${entry.rows} " +
+                    "lines carry no formula, and every line must point at the analysis sheet " +
+                    "(='تحليل الكشف'!B6) with the totals as SUM formulas over those lines"
+            }
+        }
+        for (rule in contract.integrity) {
+            val sheet = sheets.firstOrNull { candidate ->
+                rule.sheetNames.any { candidate.name.contains(it) }
+            } ?: continue
+            when (rule.kind) {
+                WorkpaperContract.IntegrityRule.Kind.EVERY_ROW_TYPED -> {
+                    if (sheet.blankStatus < 0) {
+                        problems += "«${sheet.name}» has no status column: every row has to say " +
+                            "whether it matched or not, and the header has to name that column"
+                    } else if (sheet.blankStatus > 0) {
+                        problems += "«${sheet.name}» has ${sheet.blankStatus} of ${sheet.rows} rows " +
+                            "with no status: every row says whether it matched, and a blank one is " +
+                            "a row nobody examined"
+                    }
+                }
+                WorkpaperContract.IntegrityRule.Kind.BALANCE_CHAIN -> {
+                    if (sheet.chainChecked > 0 && sheet.chainBreaks > 0) {
+                        problems += "«${sheet.name}»'s balance does not run: ${sheet.chainBreaks} " +
+                            "of ${sheet.chainChecked} rows move by something other than the amount " +
+                            "beside them, so a row is missing, doubled or mistyped and the totals " +
+                            "below it cannot be trusted"
+                    }
+                }
+            }
+        }
+        for (rule in contract.populations) {
+            val source = sources.firstOrNull { it.kind == rule.kind } ?: continue
+            val sheet = sheets.firstOrNull { candidate ->
+                rule.sheetNames.any { candidate.name.contains(it) }
+            } ?: continue
+            // One row either way is the header: a header is not a posting. Anything further apart
+            // is a population that was cut.
+            if (sheet.rows >= source.rows - 1 && sheet.rows <= source.rows + 1) continue
+            if (declaresNarrowing(sheet)) continue
+            problems += "«${sheet.name}» has ${sheet.rows} ${rule.label} rows and the source " +
+                "«${source.name}» holds ${source.rows}: this workbook covers part of the " +
+                "population. Write every row out. If the user asked for a narrower population, " +
+                "say on the sheet which filter was used and how many rows it left (${sheet.rows})"
+        }
+        for (rule in contract.analyses) {
+            val candidates = sheets.filter { candidate ->
+                rule.sheetNames.any { candidate.name.contains(it) }
+            }
+            if (candidates.isEmpty()) {
+                problems += "the ${rule.id} step is missing. The skill says: ${rule.quote}"
+                continue
+            }
+            if (rule.words.isNotEmpty() && candidates.none { it.mentions(rule.words) }) {
+                problems += "the ${rule.id} step is not shown on " +
+                    candidates.joinToString("، ") { "«${it.name}»" } +
+                    ". The skill says: ${rule.quote}"
+            }
+        }
+        if (contract.needsCheckRow && sheets.none { it.hasCheckRow }) {
+            problems += "there is no check row: a total row that proves the parts add up to the " +
+                "summary figure"
+        }
+        return problems
+    }
+
+    /**
+     * True when the sheet says the population was narrowed, and with how many rows.
+     *
+     * A filter is allowed - a user may ask for one account - but it has to be on the sheet, with
+     * its count, so the workbook states what it covers instead of leaving the reader to assume it
+     * is everything.
+     */
+    private fun declaresNarrowing(sheet: SheetFacts): Boolean {
+        val text = sheet.text + " " + sheet.title.joinToString(" ") { "${it.first} ${it.second}" }
+        val lower = text.lowercase()
+        if (NARROWING_WORDS.none { lower.contains(it) }) return false
+        return listOf(sheet.rows - 1, sheet.rows, sheet.rows + 1).any { stated ->
+            stated > 0 && Regex("(?<![0-9])$stated(?![0-9])").containsMatchIn(text)
+        }
+    }
+
+    private val PERIOD_WORDS =
+        listOf("الفترة", "فترة", "period", "month", "شهر", "لعام", "yyyy", "2026")
+    private val SOURCE_WORDS = listOf("المصدر", "مصدر", "source", "من ملف", "من كشف", "based on")
+    private val NARROWING_WORDS = listOf(
+        "تصفية", "فلتر", "filter", "مقصور", "restricted to", "حساب واحد", "single account"
+    )
+}

@@ -217,128 +217,68 @@ data class WorkpaperContract(
      * Internal because the sheet type it reads is: a caller outside this module has no business
      * holding one, and the compiler refuses to expose it through a public function.
      */
+    /**
+     * What is wrong with a workbook, in words the model can act on. Empty when it meets the shape.
+     *
+     * The rules themselves live in [WorkpaperGate], because the app's own writer is not the only
+     * thing that produces a workbook: a script can write one straight to disk, and it has to meet
+     * the same shape. Both routes measure the file into [SheetFacts] and come through the gate, so
+     * a rule cannot be enforced on one route and forgotten on the other.
+     */
     internal fun problems(
         sheets: List<WorkbookWriter.Sheet>,
         sources: List<SourcePopulation> = emptyList()
-    ): List<String> {
-        val problems = ArrayList<String>()
-        if (sheets.isEmpty()) return listOf("the workbook has no sheets")
-        for (rule in this.sheets) {
-            val matched = sheets.firstOrNull { rule.matches(it.name) }
-            if (matched == null) {
-                if (rule.required) {
-                    problems += "the sheet «${rule.names.first()}» is missing: this skill's " +
-                        "workpaper has ${this.sheets.size} sheets, and this one has " +
-                        sheets.joinToString("، ") { it.name }
-                }
-                continue
+    ): List<String> = WorkpaperGate.problems(this, sheets.map { factsOf(it) }, sources)
+
+    /** One sheet, measured: what the rules need to know about it. */
+    internal fun factsOf(sheet: WorkbookWriter.Sheet): SheetFacts {
+        val rows = sheet.rows.filter { row -> row.cells.any { it.isNotBlank() } }
+        val statusAt = sheet.columns.indexOfFirst { column ->
+            STATUS_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        val balanceAt = sheet.columns.indexOfFirst { column ->
+            BALANCE_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        val debitAt = sheet.columns.indexOfFirst { column ->
+            DEBIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        val creditAt = sheet.columns.indexOfFirst { column ->
+            CREDIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        var chainChecked = 0
+        var chainBreaks = 0
+        if (balanceAt >= 0 && (debitAt >= 0 || creditAt >= 0)) {
+            var descending = 0
+            var ascending = 0
+            for (index in 1 until rows.size) {
+                val previous = number(rows[index - 1].cells.getOrNull(balanceAt)) ?: break
+                val current = number(rows[index].cells.getOrNull(balanceAt)) ?: break
+                val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
+                val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
+                val movement = debit - credit
+                if (Math.abs(current - (previous - movement)) <= 0.011) descending++
+                if (Math.abs(current - (previous + movement)) <= 0.011) ascending++
+                chainChecked++
             }
-            val rows = dataRows(matched)
-            if (rows < rule.minRows) {
-                problems += "«${matched.name}» has $rows data rows and needs at least ${rule.minRows}"
+            chainBreaks = chainChecked - maxOf(descending, ascending)
+        }
+        return SheetFacts(
+            name = sheet.name,
+            rows = rows.size,
+            headers = sheet.columns.map { it.header },
+            title = sheet.title,
+            text = sheet.columns.joinToString(" ") { it.header } + " " +
+                rows.joinToString(" ") { row -> row.cells.joinToString(" ") },
+            formulaFreeRows = rows.count { row -> row.cells.none { it.trimStart().startsWith("=") } },
+            blankStatus = if (statusAt < 0) -1
+            else rows.count { row -> row.cells.getOrNull(statusAt).isNullOrBlank() },
+            chainChecked = chainChecked,
+            chainBreaks = chainBreaks,
+            hasCheckRow = rows.any { row ->
+                row.kind == WorkbookWriter.RowKind.TOTAL ||
+                    row.cells.any { cell -> CHECK_WORDS.any { cell.lowercase().contains(it) } }
             }
-            for (group in rule.columns) {
-                val found = matched.columns.any { column ->
-                    group.any { word -> column.header.contains(word, ignoreCase = true) }
-                }
-                if (!found) {
-                    problems += "«${matched.name}» has no «${group.first()}» column: that sheet " +
-                        "holds ${rule.holds}"
-                }
-            }
-        }
-        // The reference has its sheets in an order, and the order is part of the shape: the
-        // summary first, the population it summarises after it. A workbook with the right five
-        // sheets in the wrong order is not the reference's workbook.
-        val placed = this.sheets.mapNotNull { rule ->
-            val at = sheets.indexOfFirst { rule.matches(it.name) }
-            if (at >= 0) rule to at else null
-        }
-        placed.zipWithNext().forEach { (first, second) ->
-            if (second.second < first.second) {
-                problems += "the sheets are out of order: «${sheets[second.second].name}» comes " +
-                    "after «${sheets[first.second].name}», and this skill's workpaper has them as " +
-                    this.sheets.joinToString("، ") { it.names.first() }
-            }
-        }
-        val total = sheets.sumOf { dataRows(it) }
-        if (total < minRows) {
-            problems += "the workpaper has $total data rows in all and needs at least $minRows: " +
-                "write the whole population out, not a summary of it"
-        }
-        if (needsPeriod && !mentions(sheets, PERIOD_WORDS)) {
-            problems += "the period is not stated: a workpaper says which month or range it covers"
-        }
-        if (needsSource && !mentions(sheets, SOURCE_WORDS)) {
-            problems += "the source is not named: a workpaper says which file it was built from"
-        }
-        if (needsFormulas) {
-            // Every line of the entry is a formula into the analysis sheet, and the totals are
-            // SUM formulas over those lines: change a figure in the analysis and the entry and its
-            // totals follow. A workpaper whose numbers are typed values is a different artefact -
-            // it looks the same and cannot be checked.
-            val entry = sheets.first()
-            val lines = entry.rows.drop(1)
-            val typed = lines.count { row -> row.cells.none { it.trimStart().startsWith("=") } }
-            if (typed > 0) {
-                problems += "the entry is pasted values: $typed of ${lines.size} lines carry no " +
-                    "formula, and every line must point at the analysis sheet (='تحليل الكشف'!B6) " +
-                    "with the totals as SUM formulas over those lines"
-            }
-        }
-        for (rule in analyses) {
-            // Every sheet the step could be shown on, not only the first one whose name matches:
-            // a reconciliation types its unmatched items on the ledger sheet and its daily gaps on
-            // the matching sheet, and a step that is shown on either one has been done.
-            val candidates = sheets.filter { candidate ->
-                rule.sheetNames.any { candidate.name.contains(it) }
-            }
-            if (candidates.isEmpty()) {
-                problems += "the ${rule.id} step is missing. The skill says: ${rule.quote}"
-                continue
-            }
-            // The column headers count as what the sheet shows: the words that say a figure is
-            // the book one, the recalculated one or the difference live in the header row, which is
-            // not among the rows.
-            val body = candidates.joinToString(" ") { sheet ->
-                sheet.columns.joinToString(" ") { it.header } + " " +
-                    sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
-            }
-            if (rule.words.isNotEmpty() && rule.words.none { body.contains(it) }) {
-                problems += "the ${rule.id} step is not shown on " +
-                    candidates.joinToString("، ") { "«${it.name}»" } +
-                    ". The skill says: ${rule.quote}"
-            }
-        }
-        if (needsCheckRow && !hasCheckRow(sheets)) {
-            problems += "there is no check row: a total row that proves the parts add up to the " +
-                "summary figure"
-        }
-        for (rule in integrity) {
-            val sheet = sheets.firstOrNull { candidate ->
-                rule.sheetNames.any { candidate.name.contains(it) }
-            } ?: continue
-            when (rule.kind) {
-                IntegrityRule.Kind.EVERY_ROW_TYPED -> everyRowTyped(sheet)?.let { problems += it }
-                IntegrityRule.Kind.BALANCE_CHAIN -> balanceChain(sheet)?.let { problems += it }
-            }
-        }
-        for (rule in populations) {
-            val source = sources.firstOrNull { it.kind == rule.kind } ?: continue
-            val sheet = sheets.firstOrNull { candidate ->
-                rule.sheetNames.any { candidate.name.contains(it) }
-            } ?: continue // a missing sheet is already a problem of its own
-            val got = dataRows(sheet)
-            // One row either way is the header: the source's row count may or may not include it,
-            // and a header is not a posting. Anything further apart is a population that was cut.
-            if (got >= source.rows - 1 && got <= source.rows + 1) continue
-            if (declaresNarrowing(sheet, got)) continue
-            problems += "«${sheet.name}» has $got ${rule.label} rows and the source " +
-                "«${source.name}» holds ${source.rows}: this workbook covers part of the " +
-                "population. Write every row out. If the user asked for a narrower population, " +
-                "say on the sheet which filter was used and how many rows it left ($got)"
-        }
-        return problems
+        )
     }
 
     /**
@@ -346,81 +286,6 @@ data class WorkpaperContract(
      */
     private fun dataRows(sheet: WorkbookWriter.Sheet): Int =
         sheet.rows.count { row -> row.cells.any { it.isNotBlank() } }
-
-    private fun mentions(sheets: List<WorkbookWriter.Sheet>, words: List<String>): Boolean =
-        sheets.any { sheet ->
-            // The title block is where a workpaper says its period and its source - "@ المصدر: ..."
-            // above the header row - so a check that only read table rows would miss the very line
-            // it is looking for.
-            sheet.title.any { (label, value) -> holds(label, words) || holds(value, words) } ||
-                sheet.rows.any { row -> row.cells.any { holds(it, words) } }
-        }
-
-    private fun holds(text: String, words: List<String>): Boolean {
-        val lower = text.lowercase()
-        return words.any { lower.contains(it) }
-    }
-
-    /**
-     * Every row of the sheet says what happened to it, or a sentence saying how many do not.
-     *
-     * A statement row with no status is a row nobody decided about: it was neither matched nor
-     * left over, it is simply unexamined, and a reconciliation full of them reads as complete.
-     */
-    private fun everyRowTyped(sheet: WorkbookWriter.Sheet): String? {
-        val column = sheet.columns.indexOfFirst { column ->
-            STATUS_WORDS.any { column.header.contains(it, ignoreCase = true) }
-        }
-        if (column < 0) {
-            return "«${sheet.name}» has no status column: every row has to say whether it matched " +
-                "or not, and the header has to name that column"
-        }
-        val rows = sheet.rows.filter { row -> row.cells.any { it.isNotBlank() } }
-        val blank = rows.count { row -> row.cells.getOrNull(column).isNullOrBlank() }
-        if (blank == 0) return null
-        return "«${sheet.name}» has $blank of ${rows.size} rows with no status: every row says " +
-            "whether it matched, and a blank one is a row nobody examined"
-    }
-
-    /**
-     * The running balance moves by the amount beside it, row after row.
-     *
-     * Either direction is accepted, because a statement printed newest-first runs the other way
-     * from one printed oldest-first, and both are correct. What is not accepted is a balance that
-     * jumps: it means a row is missing, doubled or mistyped, and every total below it is wrong.
-     */
-    private fun balanceChain(sheet: WorkbookWriter.Sheet): String? {
-        val balanceAt = sheet.columns.indexOfFirst { column ->
-            BALANCE_WORDS.any { column.header.contains(it, ignoreCase = true) }
-        }
-        if (balanceAt < 0) return null // no balance column: nothing to chain
-        val debitAt = sheet.columns.indexOfFirst { column ->
-            DEBIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
-        }
-        val creditAt = sheet.columns.indexOfFirst { column ->
-            CREDIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
-        }
-        if (debitAt < 0 && creditAt < 0) return null
-        val rows = sheet.rows.filter { row -> row.cells.any { it.isNotBlank() } }
-        var descending = 0
-        var ascending = 0
-        for (index in 1 until rows.size) {
-            val previous = number(rows[index - 1].cells.getOrNull(balanceAt)) ?: return null
-            val current = number(rows[index].cells.getOrNull(balanceAt)) ?: return null
-            val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
-            val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
-            val movement = debit - credit
-            if (Math.abs(current - (previous - movement)) <= 0.011) descending++
-            if (Math.abs(current - (previous + movement)) <= 0.011) ascending++
-        }
-        val checked = rows.size - 1
-        if (checked <= 0) return null
-        if (descending == checked || ascending == checked) return null
-        val breaks = checked - maxOf(descending, ascending)
-        return "«${sheet.name}»'s balance does not run: $breaks of $checked rows move by something " +
-            "other than the amount beside them, so a row is missing, doubled or mistyped and the " +
-            "totals below it cannot be trusted"
-    }
 
     private fun number(cell: String?): Double? {
         if (cell == null) return null
@@ -437,49 +302,12 @@ data class WorkpaperContract(
         return if (negative) -value else value
     }
 
-    /**
-     * True when the sheet itself says the population was narrowed, and with how many rows.
-     *
-     * A filter is allowed - a user may ask for one account - but it has to be on the sheet, with
-     * its count, so the workbook states what it covers instead of leaving the reader to assume it
-     * is everything. A number that happens to appear on the sheet is not a declaration: the words
-     * that say "this was filtered" have to be there too.
-     */
-    private fun declaresNarrowing(sheet: WorkbookWriter.Sheet, rows: Int): Boolean {
-        val text = sheet.title.entries.joinToString(" ") { "${it.key} ${it.value}" } + " " +
-            sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
-        val lower = text.lowercase()
-        if (NARROWING_WORDS.none { lower.contains(it) }) return false
-        // The count the sheet states may be its data rows or include the header row, so either
-        // number counts as declaring the same population.
-        return listOf(rows - 1, rows, rows + 1).any { stated ->
-            stated > 0 && Regex("(?<![0-9])$stated(?![0-9])").containsMatchIn(text)
-        }
-    }
-
-    private fun hasCheckRow(sheets: List<WorkbookWriter.Sheet>): Boolean =
-        sheets.any { sheet ->
-            sheet.rows.any { row ->
-                row.kind == WorkbookWriter.RowKind.TOTAL ||
-                    row.cells.any { cell ->
-                        val text = cell.lowercase()
-                        CHECK_WORDS.any { text.contains(it) }
-                    }
-            }
-        }
-
     companion object {
-        private val PERIOD_WORDS = listOf("الفترة", "فترة", "period", "month", "شهر", "لعام", "yyyy", "2026")
-        private val SOURCE_WORDS =
-            listOf("المصدر", "مصدر", "source", "من ملف", "من كشف", "based on")
-        private val CHECK_WORDS = listOf("فحص", "الفرق", "check", "difference", "balance check", "مطابق")
         private val STATUS_WORDS = listOf("الحالة", "المطابقة", "status", "match")
         private val BALANCE_WORDS = listOf("الرصيد", "رصيد", "balance")
-        private val DEBIT_WORDS = listOf("مدين", "قبض", "debit", "in")
-        private val CREDIT_WORDS = listOf("دائن", "دفع", "credit", "out")
-        private val NARROWING_WORDS = listOf(
-            "تصفية", "فلتر", "filter", "مقصور", "restricted to", "حساب واحد", "single account"
-        )
+        private val DEBIT_WORDS = listOf("مدين", "قبض", "debit")
+        private val CREDIT_WORDS = listOf("دائن", "دفع", "credit")
+        private val CHECK_WORDS = listOf("فحص", "الفرق", "check", "difference", "balance check", "مطابق")
     }
 }
 

@@ -1577,7 +1577,11 @@ class ChatRepository(
                     conversationId = _currentId.value,
                     argumentsJson = call.arguments.toString(),
                     runner = codeRunner,
-                    root = File(appContext.filesDir, "python")
+                    root = File(appContext.filesDir, "python"),
+                    // A script writing the workbook is still a workbook: the same gate inspects
+                    // the file it produced, so the shape cannot be walked around by using Python.
+                    contract = WorkpaperContracts.of(_selected.value?.name),
+                    sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all())
                 )
             }
             if (call.tool == SkillFiles.TOOL) {
