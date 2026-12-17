@@ -202,21 +202,24 @@ object StatementTableBuilder {
         fun text(row: Int, column: Int) = table.cell(row, column)?.text?.trim().orEmpty()
         fun column(index: Int) = (0 until table.rowCount).map { row -> text(row, index) }
 
-        val gregorian = (0 until table.columnCount).maxByOrNull { column ->
-            column(it).count { value -> dateLine.matches(value) }
+        // The lambda parameter is named index rather than left implicit: the local function above
+        // is called column(), and a parameter called column would both shadow the function and take
+        // the implicit `it` away from the calls inside it.
+        val gregorian = (0 until table.columnCount).maxByOrNull { index ->
+            column(index).count { value -> dateLine.matches(value) }
         } ?: return null
-        if (column(gregorian).count { dateLine.matches(it) } == 0) return null
-        val hijri = (0 until table.columnCount).maxByOrNull { column ->
-            column(it).count { value -> hijriLine.matches(value) }
+        if (column(gregorian).count { value -> dateLine.matches(value) } == 0) return null
+        val hijri = (0 until table.columnCount).maxByOrNull { index ->
+            column(index).count { value -> hijriLine.matches(value) }
         }
-        val time = (0 until table.columnCount).maxByOrNull { column ->
-            column(it).count { value -> timeLine.matches(value) }
+        val time = (0 until table.columnCount).maxByOrNull { index ->
+            column(index).count { value -> timeLine.matches(value) }
         }
-        val money = (0 until table.columnCount).filter { column ->
-            val values = column(it)
+        val money = (0 until table.columnCount).filter { index ->
+            val values = column(index)
             val numeric = values.count { value -> Money.parseCell(value) != null }
             numeric >= maxOf(2, values.count { it.isNotEmpty() } / 2) &&
-                it != gregorian && it != hijri && it != time
+                index != gregorian && index != hijri && index != time
         }
         if (money.size < 2) return null
 
