@@ -62,7 +62,7 @@ class DocxWriterTest {
         val document = parts()["word/document.xml"].orEmpty()
         assertTrue("the paragraph direction is set", document.contains("<w:bidi/>"))
         assertTrue("the runs are complex script", document.contains("<w:rtl/>"))
-        assertTrue("and the paragraph is aligned to the right", document.contains("w:val=\"right\""))
+        assertTrue("and the paragraph says where it starts", document.contains("<w:jc w:val=\"start\"/>"))
     }
 
     @Test
@@ -75,9 +75,32 @@ class DocxWriterTest {
     @Test
     fun `a heading keeps with the text under it`() {
         val document = parts()["word/document.xml"].orEmpty()
-        val styles = parts()["word/styles.xml"].orEmpty()
-        assertTrue("the heading is a heading", document.contains("w:val=\"Heading1\""))
-        assertTrue("and the style forbids leaving it alone at a page foot", styles.contains("<w:keepNext/>"))
+        assertTrue("the heading forbids being left alone at a page foot", document.contains("<w:keepNext/>"))
+        assertTrue("and carries its own outline level", document.contains("<w:outlineLvl w:val=\"0\"/>"))
+        assertTrue("and is bold and larger than the body", document.contains("<w:sz w:val=\"34\"/>"))
+    }
+
+    /**
+     * The alignment is written on the paragraph, not inherited from a style.
+     *
+     * LibreOffice drew every heading at the left margin while the body was right-aligned, because a
+     * heading was a style reference and the paragraph's own `w:jc` was ignored for it. Word, WPS and
+     * Google Docs each decide for themselves what a style means; the paragraph's own alignment is
+     * not a matter of interpretation.
+     */
+    @Test
+    fun `every right-to-left paragraph says where it is aligned`() {
+        val document = parts()["word/document.xml"].orEmpty()
+        val paragraphs = document.split("<w:p>").drop(1)
+        assertTrue("the document has paragraphs", paragraphs.isNotEmpty())
+        for (paragraph in paragraphs) {
+            val properties = paragraph.substringBefore("</w:pPr>")
+            if (!properties.contains("<w:bidi/>")) continue
+            assertTrue(
+                "a right-to-left paragraph with no alignment of its own: ${paragraph.take(160)}",
+                properties.contains("<w:jc w:val=\"start\"/>")
+            )
+        }
     }
 
     @Test

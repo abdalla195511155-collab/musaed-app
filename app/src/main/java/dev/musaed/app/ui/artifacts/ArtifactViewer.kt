@@ -47,6 +47,7 @@ import dev.musaed.app.data.ArtifactPreview
 import dev.musaed.app.data.ArtifactPreviews
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileExport
+import dev.musaed.app.data.doc.NumericRuns
 import dev.musaed.app.data.FileRecord
 import dev.musaed.app.ui.ltrStyle
 import java.io.File
@@ -210,7 +211,11 @@ private fun ViewerScaffold(
                 // words are the ones scrolled out of sight. Prose wraps; a code file scrolls.
                 val prose = preview.text.any { it.code in 0x0600..0x06FF }
                 Text(
-                    text = preview.text,
+                    // A date or a figure inside an Arabic line is held together the same way the
+                    // report itself holds it: the text here is already correct, and this stops the
+                    // platform's own reordering from swapping the parts of a date on the way to the
+                    // screen. What is copied is still the text without the marks.
+                    text = if (prose) NumericRuns.guard(preview.text) else preview.text,
                     style = if (prose) MaterialTheme.typography.bodyMedium
                     else ltrStyle(MaterialTheme.typography.bodySmall),
                     fontFamily = if (prose) FontFamily.Default else FontFamily.Monospace,

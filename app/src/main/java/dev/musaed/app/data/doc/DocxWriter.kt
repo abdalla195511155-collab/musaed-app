@@ -23,17 +23,23 @@ internal object DocxWriter {
     fun write(blocks: List<DocBlock>, title: String): ByteArray {
         val body = StringBuilder(16 * 1024)
         if (title.isNotBlank()) {
-            body.append(paragraph(title, style = "Title", rtl = Bidi.paragraphLevel(title) == 1))
+            body.append(
+                paragraph(
+                    title,
+                    Format(size = 40, bold = true, keepNext = true, after = 240),
+                    rtl = Bidi.paragraphLevel(title) == 1
+                )
+            )
         }
         for (block in blocks) {
             when (block) {
                 is DocBlock.Heading -> {
-                    val style = when (block.level) {
-                        1 -> "Heading1"
-                        2 -> "Heading2"
-                        else -> "Heading3"
+                    val format = when (block.level) {
+                        1 -> Format(size = 34, bold = true, keepNext = true, before = 360, outline = 0)
+                        2 -> Format(size = 28, bold = true, keepNext = true, before = 300, after = 100, outline = 1)
+                        else -> Format(size = 24, bold = true, keepNext = true, before = 240, after = 80, outline = 2)
                     }
-                    body.append(paragraph(block.text, style = style, rtl = Bidi.paragraphLevel(block.text) == 1))
+                    body.append(paragraph(block.text, format, rtl = Bidi.paragraphLevel(block.text) == 1))
                 }
 
                 is DocBlock.Paragraph -> {
@@ -93,33 +99,51 @@ internal object DocxWriter {
 
     // ---- pieces ------------------------------------------------------------------------------
 
-    private fun paragraph(text: String, style: String = "", rtl: Boolean, indent: Boolean = false): String {
-        val builder = StringBuilder(text.length + 320)
+    /**
+     * One paragraph, with everything it needs said on the paragraph itself.
+     *
+     * A heading used to be a `w:pStyle` reference to a heading style. LibreOffice, opening the
+     * document, ignored the paragraph's own `w:jc` for those and drew every heading at the left
+     * margin while the body was right-aligned - and Word, WPS and Google Docs each decide for
+     * themselves what a style means. A report whose title is at the wrong margin on the reader's
+     * machine is a report that looks broken, so nothing here is left to a style: the size, the
+     * weight, the spacing, the outline level and the alignment are written on the paragraph.
+     */
+    private class Format(
+        val size: Int = 22,
+        val bold: Boolean = false,
+        val keepNext: Boolean = false,
+        val before: Int = 0,
+        val after: Int = 120,
+        val outline: Int = -1
+    )
+
+    private fun paragraph(text: String, format: Format = Format(), rtl: Boolean, indent: Boolean = false): String {
+        val builder = StringBuilder(text.length + 400)
         builder.append("<w:p><w:pPr>")
-        if (style.isNotEmpty()) builder.append("<w:pStyle w:val=\"").append(style).append("\"/>")
         // A heading that is split from the paragraph under it is a heading that has stopped doing
         // its job; keepNext is how Word is told not to leave it at the foot of a page.
-        if (style.startsWith("Heading") || style == "Title") builder.append("<w:keepNext/>")
+        if (format.keepNext) builder.append("<w:keepNext/>")
         if (rtl) builder.append("<w:bidi/>")
-        builder.append("<w:jc w:val=\"").append(if (rtl) "right" else "left").append("\"/>")
+        builder.append("<w:spacing w:before=\"").append(format.before).append("\" w:after=\"")
+            .append(format.after).append("\" w:line=\"300\" w:lineRule=\"auto\"/>")
+        // `start`, not `right`: LibreOffice reads right/left in a right-to-left paragraph the
+        // other way round (a paragraph marked right is drawn at the left margin), while `start`
+        // and `end` are logical and every renderer that reads them agrees. Measured against
+        // LibreOffice 7 with every value of w:jc before choosing this one.
+        builder.append("<w:jc w:val=\"start\"/>")
+        if (format.outline >= 0) builder.append("<w:outlineLvl w:val=\"").append(format.outline).append("\"/>")
         if (indent) builder.append("<w:ind w:start=\"360\"/>")
         builder.append("</w:pPr>")
         for ((index, line) in text.split('\n').withIndex()) {
             if (index > 0) builder.append("<w:r><w:br/></w:r>")
-            appendRuns(builder, line, rtl)
+            appendRuns(builder, line, rtl, format)
         }
         builder.append("</w:p>")
         return builder.toString()
     }
 
-    /**
-     * The line as runs: a date or a figure is a left-to-right run of its own.
-     *
-     * In a right-to-left paragraph Word reorders `2026-12-01` the same way the Unicode algorithm
-     * does, and prints `01-12-2026`. A run marked as not right-to-left is an island Word keeps in
-     * its own order, which is what the author wrote.
-     */
-    private fun appendRuns(builder: StringBuilder, line: String, rtl: Boolean) {
+    private fun appendRuns(builder: StringBuilder, line: String, rtl: Boolean, format: Format) {
         val protected = if (rtl) NumericRuns.ranges(line) else emptyList()
         var index = 0
         while (index < line.length) {
@@ -135,6 +159,9 @@ internal object DocxWriter {
             val text = if (range != null) "\u200E$segment\u200E" else segment
             builder.append("<w:r><w:rPr>")
             builder.append("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/>")
+            if (format.bold) builder.append("<w:b/><w:bCs/>")
+            builder.append("<w:sz w:val=\"").append(format.size).append("\"/>")
+            builder.append("<w:szCs w:val=\"").append(format.size).append("\"/>")
             if (rtl) builder.append("<w:rtl/>")
             builder.append("</w:rPr><w:t xml:space=\"preserve\">").append(escape(text)).append("</w:t></w:r>")
             index = end
@@ -177,7 +204,7 @@ internal object DocxWriter {
                 if (header) builder.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EFEFEF\"/>")
                 builder.append("</w:tcPr>")
                 val cellRtl = Bidi.paragraphLevel(text) == 1 || rtl
-                builder.append(paragraph(text, rtl = cellRtl).replace("<w:p>", "<w:p>"))
+                builder.append(paragraph(text, Format(after = 40), rtl = cellRtl))
                 builder.append("</w:tc>")
             }
             builder.append("</w:tr>")
@@ -188,7 +215,7 @@ internal object DocxWriter {
         builder.append("</w:tbl>")
         // Word wants a paragraph between a table and whatever follows it.
         builder.append("<w:p><w:pPr>")
-        if (rtl) builder.append("<w:bidi/>")
+        if (rtl) builder.append("<w:bidi/><w:jc w:val=\"start\"/>")
         builder.append("</w:pPr></w:p>")
         return builder.toString()
     }
@@ -302,26 +329,6 @@ internal object DocxWriter {
           </w:docDefaults>
           <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
             <w:name w:val="Normal"/>
-          </w:style>
-          <w:style w:type="paragraph" w:styleId="Title">
-            <w:name w:val="Title"/><w:basedOn w:val="Normal"/>
-            <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="240"/></w:pPr>
-            <w:rPr><w:b/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr>
-          </w:style>
-          <w:style w:type="paragraph" w:styleId="Heading1">
-            <w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>
-            <w:pPr><w:keepNext/><w:spacing w:before="360" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr>
-            <w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr>
-          </w:style>
-          <w:style w:type="paragraph" w:styleId="Heading2">
-            <w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>
-            <w:pPr><w:keepNext/><w:spacing w:before="300" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr>
-            <w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
-          </w:style>
-          <w:style w:type="paragraph" w:styleId="Heading3">
-            <w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>
-            <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="2"/></w:pPr>
-            <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
           </w:style>
         </w:styles>
     """.trimIndent()

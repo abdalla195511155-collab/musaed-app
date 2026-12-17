@@ -94,6 +94,18 @@ class BidiTest {
         assertEquals(")لاير(", Normalizer.normalize(visual("(ريال)"), Normalizer.Form.NFKC))
     }
 
+    /**
+     * The same protection, as a string: this is what the app's own preview puts around a date
+     * before handing the text to a renderer that will run the Unicode algorithm on it.
+     */
+    @Test
+    fun `a date is held together by an invisible mark on each side`() {
+        val guarded = NumericRuns.guard("من 2026-12-01 إلى 2026-12-31")
+        assertEquals("من \u200E2026-12-01\u200E إلى \u200E2026-12-31\u200E", guarded)
+        assertEquals("no mark in text with nothing to hold", "تقرير التسوية", NumericRuns.guard("تقرير التسوية"))
+        assertEquals("and the marks are invisible", "من 2026-12-01 إلى 2026-12-31", guarded.replace("\u200E", ""))
+    }
+
     @Test
     fun `arabic-indic digits are numbers, not letters`() {
         val text = "المبلغ ١٢٣"

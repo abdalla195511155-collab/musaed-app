@@ -25,6 +25,28 @@ internal object NumericRuns {
         Regex("""\d{4}[-/.]\d{1,2}""")
     )
 
+    /**
+     * The same text with a left-to-right mark on each side of every run.
+     *
+     * For a string that is about to be drawn by something that will run the Unicode algorithm on
+     * it and nothing else - a Word document, a Compose text - this is what keeps a date in one
+     * piece. The marks are invisible and they are not part of the text's meaning; they are the two
+     * strong stops the reordering cannot cross.
+     */
+    fun guard(text: String): String {
+        val ranges = ranges(text)
+        if (ranges.isEmpty()) return text
+        val out = StringBuilder(text.length + ranges.size * 2)
+        var index = 0
+        for (range in ranges) {
+            out.append(text, index, range.first)
+            out.append('\u200E').append(text, range.first, range.last + 1).append('\u200E')
+            index = range.last + 1
+        }
+        out.append(text, index, text.length)
+        return out.toString()
+    }
+
     /** The ranges of [text] that read left to right, in order, without overlapping. */
     fun ranges(text: String): List<IntRange> {
         val found = ArrayList<IntRange>()
