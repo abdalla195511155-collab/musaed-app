@@ -94,17 +94,25 @@ object LedgerTableBuilder {
         }
         val pair = moneyPair(table, numeric)
         val opening = openingRowOf(table, dateColumn, pair.first, pair.second)
+        // The header is asked first: it is the only thing in the file that says which money column
+        // is which. Taking the first one in sheet order was right here by luck, and would have been
+        // silently wrong on an export that prints credit before debit.
+        val labelled = labelledMoneyColumns(table, numeric)
         // A bank account is an asset: its opening balance sits in the column the account is
-        // debited in, which is how the two money columns are told apart when nothing labels them.
+        // debited in, which is the next best evidence when no header names the columns.
         val debitColumn: Int
         val creditColumn: Int
-        if (opening != null && opening.second != null) {
+        if (labelled != null) {
+            debitColumn = labelled.first
+            creditColumn = labelled.second
+        } else if (opening != null && opening.second != null) {
             debitColumn = opening.second!!
             creditColumn = if (debitColumn == pair.first) pair.second else pair.first
         } else {
             debitColumn = pair.first
             creditColumn = pair.second
-            notes += "no opening-balance row was found, so the first money column is read as the debit"
+            notes += "no header names the two money columns and there is no opening-balance row, " +
+                "so the first money column is read as the debit"
         }
 
         val descriptionColumn = descriptionColumnOf(table, setOf(dateColumn, debitColumn, creditColumn))
@@ -208,6 +216,26 @@ object LedgerTableBuilder {
     }
 
     /** Columns that hold numbers in most rows, which is where a debit or credit column can be. */
+    /**
+     * The two money columns as the file's own header names them.
+     *
+     * Only the first few rows are searched: a header sits at the top, and a description cell deep in
+     * the file that happens to contain the word "debit" is not a header.
+     */
+    private fun labelledMoneyColumns(table: ExtractionTable, columns: List<Int>): Pair<Int, Int>? {
+        for (row in 0 until minOf(5, table.rowCount)) {
+            val header = table.rowText(row)
+            val debit = MoneyColumns.indexOf(header, MoneyColumns.debit)
+            val credit = MoneyColumns.indexOf(header, MoneyColumns.credit)
+            if (debit >= 0 && credit >= 0 && debit != credit &&
+                debit in columns && credit in columns
+            ) {
+                return debit to credit
+            }
+        }
+        return null
+    }
+
     private fun numericColumns(table: ExtractionTable, dateColumn: Int): List<Int> {
         // Debit and credit are complementary: each posting sits in one column and leaves the other
         // empty, so each of the two holds a number in about half the rows and never in all of them.

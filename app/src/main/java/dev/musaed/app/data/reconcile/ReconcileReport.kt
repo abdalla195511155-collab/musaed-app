@@ -118,6 +118,12 @@ object ReconcileReport {
             .append(", net ").append(Money.format(ledger.net)).append('\n')
 
         out.append("\nmatched: ").append(result.pairs.size).append(" pair(s)\n")
+        if (result.conventionEvidence.isNotBlank()) {
+            // Which way the ledger prints money is the one thing that decides whether any pair can
+            // exist, so it is said out loud rather than left in the code.
+            out.append("how the money columns were lined up: ")
+                .append(result.conventionEvidence).append('\n')
+        }
         out.append("only on the statement: ").append(result.bankOnly.size)
             .append(" row(s) (in ").append(Money.format(result.bankOnlyIn))
             .append(", out ").append(Money.format(result.bankOnlyOut)).append(")\n")

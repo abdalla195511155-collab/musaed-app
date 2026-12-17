@@ -31,7 +31,11 @@ data class Reconciliation(
     val bankOnly: List<UnmatchedBank>,
     val ledgerOnly: List<UnmatchedLedger>,
     val statement: StatementTable,
-    val ledger: LedgerTable
+    val ledger: LedgerTable,
+    /** Which side of this ledger carries money into the bank account, as the files showed. */
+    val ledgerConvention: LedgerConvention = LedgerConvention.DEBITS_MONEY_IN,
+    /** How the convention was decided, in words a person can check. */
+    val conventionEvidence: String = ""
 ) {
     val bankOnlyIn: Double get() = Money.round2(bankOnly.filter { it.row.amount > 0 }.sumOf { it.row.amount })
     val bankOnlyOut: Double get() = Money.round2(bankOnly.filter { it.row.amount < 0 }.sumOf { -it.row.amount })
@@ -59,20 +63,31 @@ data class Reconciliation(
 
 object Reconciler {
 
+    /** Below this many candidates, a file pair cannot say which way it prints money. */
+    private const val CONVENTION_EVIDENCE = 5
+
+    /** How one-sided the candidates have to be before a convention is read from them. */
+    private const val CONVENTION_MAJORITY = 0.8
+
     fun match(statement: StatementTable, ledger: LedgerTable, windowDays: Int): Reconciliation {
         val window = windowDays.coerceAtLeast(0)
-        val ledgerByCents = ledger.rows.groupBy { Money.cents(it.signed) }
+        // Candidates are found on the size of the movement, not on its sign. The sign is where the
+        // two files disagree: the same money is a credit on a statement and a debit in a ledger, so
+        // bucketing by the signed number threw every real pair away before it was looked at.
+        val ledgerByCents = ledger.rows.groupBy { Money.cents(Math.abs(it.signed)) }
 
         class Candidate(
             val gap: Int,
             val score: Double,
             val bank: StatementRow,
-            val ledgerRow: LedgerRow
+            val ledgerRow: LedgerRow,
+            /** Whether the two files printed this money on the same side or on opposite sides. */
+            val sameSide: Boolean
         )
 
         val candidates = ArrayList<Candidate>()
         for (row in statement.rows) {
-            val bucket = ledgerByCents[Money.cents(row.amount)] ?: continue
+            val bucket = ledgerByCents[Money.cents(Math.abs(row.amount))] ?: continue
             for (posting in bucket) {
                 val gap = Dates.daysBetween(row.date, posting.date) ?: continue
                 if (gap > window) continue
@@ -83,10 +98,43 @@ object Reconciler {
                         posting.description
                     ),
                     bank = row,
-                    ledgerRow = posting
+                    ledgerRow = posting,
+                    sameSide = (Money.cents(row.amount) > 0) == (Money.cents(posting.signed) > 0)
                 )
             }
         }
+
+        // Which way this ledger prints the money is a property of the file, so it is decided once,
+        // over all the candidates, and only when there are enough of them to be evidence. Below
+        // that the accounting default stands and the report says so - a single row cannot tell you
+        // how a file is written, and letting it decide would make the rule depend on the data.
+        val sameSide = candidates.count { it.sameSide }
+        val crossSide = candidates.size - sameSide
+        val convention: LedgerConvention
+        val evidence: String
+        if (candidates.size >= CONVENTION_EVIDENCE) {
+            val crossShare = crossSide.toDouble() / candidates.size
+            if (crossShare >= CONVENTION_MAJORITY) {
+                convention = LedgerConvention.CREDITS_MONEY_IN
+                evidence = "$crossSide of ${candidates.size} candidate pair(s) sit on opposite sides " +
+                    "of the two files, so this ledger prints money in on its credit column"
+            } else if (crossShare <= 1 - CONVENTION_MAJORITY) {
+                convention = LedgerConvention.DEBITS_MONEY_IN
+                evidence = "$sameSide of ${candidates.size} candidate pair(s) sit on the same side " +
+                    "of the two files, so this ledger debits the account when money comes in"
+            } else {
+                convention = LedgerConvention.DEBITS_MONEY_IN
+                evidence = "the candidate pairs split $sameSide same side and $crossSide opposite, " +
+                    "which is not a clear convention: the accounting default is used and every " +
+                    "unmatched row says why"
+            }
+        } else {
+            convention = LedgerConvention.DEBITS_MONEY_IN
+            evidence = "only ${candidates.size} candidate pair(s) were found, too few to say which " +
+                "way this ledger prints money, so the accounting default is used"
+        }
+        val wanted = convention == LedgerConvention.CREDITS_MONEY_IN
+        candidates.removeAll { it.sameSide == wanted }
 
         // Closest date first, then the description, then document order: the same two files always
         // produce the same pairs, in the same order, on every device.
@@ -116,7 +164,7 @@ object Reconciler {
             UnmatchedLedger(it, ledgerReason(it, statement, usedBank, window))
         }
 
-        return Reconciliation(window, pairs, bankOnly, ledgerOnly, statement, ledger)
+        return Reconciliation(window, pairs, bankOnly, ledgerOnly, statement, ledger, convention, evidence)
     }
 
     private fun direction(signed: Double): String = if (signed > 0) "داخل" else "خارج"

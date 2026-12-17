@@ -19,8 +19,9 @@ internal object StatementCells {
         "description", "details", "narrative", "particulars", "بيان", "البيان", "تفاصيل", "الوصف", "وصف"
     )
     private val amountWords = listOf("amount", "value", "مبلغ", "المبلغ", "قيمة", "القيمة")
-    private val debitWords = listOf("debit", "withdrawal", "withdrawals", "مدين", "مدينة", "سحب", "مسحوب")
-    private val creditWords = listOf("credit", "deposit", "deposits", "دائن", "دائنة", "ايداع", "إيداع")
+    // The two money words live in MoneyColumns so the statement and the ledger cannot drift apart.
+    private val debitWords = MoneyColumns.debit
+    private val creditWords = MoneyColumns.credit
     private val balanceWords = listOf("balance", "رصيد", "الرصيد")
 
     /** What one table yielded: its rows, its opening balance, and what it refused to invent. */
