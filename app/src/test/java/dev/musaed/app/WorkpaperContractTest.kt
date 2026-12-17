@@ -262,8 +262,16 @@ class WorkpaperContractTest {
         appendLine("التاريخ,البيان,مدين,دائن,الحالة")
         repeat(ledgerRows) { appendLine("2026-09-01,قيد $it,100.00,0.00,غير مطابق") }
         appendLine("## كشف البنك")
-        appendLine("التاريخ,البيان,مدين,دائن,الرصيد")
-        repeat(statementRows) { appendLine("2026-09-01,حركة $it,100.00,0.00,383026.38") }
+        appendLine("التاريخ,البيان,مدين,دائن,الرصيد,الحالة")
+        // A statement printed newest-first: the balance falls by each row's movement, and every
+        // row says what happened to it.
+        var balanceCents = 38_302_638L
+        repeat(statementRows) { i ->
+            val balance = "${balanceCents / 100}.${(balanceCents % 100).toString().padStart(2, '0')}"
+            val status = if (i == 0) "غير مطابق" else "مطابق"
+            appendLine("2026-09-01,حركة $i,100.00,0.00,$balance,$status")
+            balanceCents -= 10_000L
+        }
         appendLine("## المطابقة اليومية")
         appendLine("التاريخ,فرق القبض,فرق الدفع,ملاحظة")
         appendLine("2026-09-01,0.00,0.00,مطابق")

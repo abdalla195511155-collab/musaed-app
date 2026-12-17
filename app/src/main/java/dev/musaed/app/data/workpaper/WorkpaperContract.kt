@@ -67,8 +67,35 @@ data class WorkpaperContract(
      * statement totals came out exact, so nothing in the shape could see it. Where the app holds
      * the source, it counts the rows itself and compares.
      */
-    val populations: List<PopulationRule> = emptyList()
+    val populations: List<PopulationRule> = emptyList(),
+    /**
+     * Facts the workbook has to hold about itself, checked on the sheet rather than trusted.
+     *
+     * Population says the rows are all there. These say the rows are consistent: every statement
+     * row says what happened to it, and the running balance moves by the amount beside it. A sheet
+     * of plausible numbers with a broken chain is a transcription, not a statement.
+     */
+    val integrity: List<IntegrityRule> = emptyList()
 ) {
+
+    /**
+     * One such fact.
+     *
+     * [kind] decides what is counted: a status on every row, or a balance chain that adds up.
+     */
+    data class IntegrityRule(
+        val id: String,
+        val sheetNames: List<String>,
+        val kind: Kind
+    ) {
+        enum class Kind {
+            /** Every row carries a status: matched, or not, and never blank. */
+            EVERY_ROW_TYPED,
+
+            /** Each row's balance moves by the amount on that row, within a cent. */
+            BALANCE_CHAIN
+        }
+    }
 
     /**
      * One population, and the sheets that have to carry all of it.
@@ -287,6 +314,15 @@ data class WorkpaperContract(
             problems += "there is no check row: a total row that proves the parts add up to the " +
                 "summary figure"
         }
+        for (rule in integrity) {
+            val sheet = sheets.firstOrNull { candidate ->
+                rule.sheetNames.any { candidate.name.contains(it) }
+            } ?: continue
+            when (rule.kind) {
+                IntegrityRule.Kind.EVERY_ROW_TYPED -> everyRowTyped(sheet)?.let { problems += it }
+                IntegrityRule.Kind.BALANCE_CHAIN -> balanceChain(sheet)?.let { problems += it }
+            }
+        }
         for (rule in populations) {
             val source = sources.firstOrNull { it.kind == rule.kind } ?: continue
             val sheet = sheets.firstOrNull { candidate ->
@@ -326,6 +362,82 @@ data class WorkpaperContract(
     }
 
     /**
+     * Every row of the sheet says what happened to it, or a sentence saying how many do not.
+     *
+     * A statement row with no status is a row nobody decided about: it was neither matched nor
+     * left over, it is simply unexamined, and a reconciliation full of them reads as complete.
+     */
+    private fun everyRowTyped(sheet: WorkbookWriter.Sheet): String? {
+        val column = sheet.columns.indexOfFirst { column ->
+            STATUS_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        if (column < 0) {
+            return "«${sheet.name}» has no status column: every row has to say whether it matched " +
+                "or not, and the header has to name that column"
+        }
+        val rows = sheet.rows.filter { row -> row.cells.any { it.isNotBlank() } }
+        val blank = rows.count { row -> row.cells.getOrNull(column).isNullOrBlank() }
+        if (blank == 0) return null
+        return "«${sheet.name}» has $blank of ${rows.size} rows with no status: every row says " +
+            "whether it matched, and a blank one is a row nobody examined"
+    }
+
+    /**
+     * The running balance moves by the amount beside it, row after row.
+     *
+     * Either direction is accepted, because a statement printed newest-first runs the other way
+     * from one printed oldest-first, and both are correct. What is not accepted is a balance that
+     * jumps: it means a row is missing, doubled or mistyped, and every total below it is wrong.
+     */
+    private fun balanceChain(sheet: WorkbookWriter.Sheet): String? {
+        val balanceAt = sheet.columns.indexOfFirst { column ->
+            BALANCE_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        if (balanceAt < 0) return null // no balance column: nothing to chain
+        val debitAt = sheet.columns.indexOfFirst { column ->
+            DEBIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        val creditAt = sheet.columns.indexOfFirst { column ->
+            CREDIT_WORDS.any { column.header.contains(it, ignoreCase = true) }
+        }
+        if (debitAt < 0 && creditAt < 0) return null
+        val rows = sheet.rows.filter { row -> row.cells.any { it.isNotBlank() } }
+        var descending = 0
+        var ascending = 0
+        for (index in 1 until rows.size) {
+            val previous = number(rows[index - 1].cells.getOrNull(balanceAt)) ?: return null
+            val current = number(rows[index].cells.getOrNull(balanceAt)) ?: return null
+            val debit = number(rows[index].cells.getOrNull(debitAt)) ?: 0.0
+            val credit = number(rows[index].cells.getOrNull(creditAt)) ?: 0.0
+            val movement = debit - credit
+            if (Math.abs(current - (previous - movement)) <= 0.011) descending++
+            if (Math.abs(current - (previous + movement)) <= 0.011) ascending++
+        }
+        val checked = rows.size - 1
+        if (checked <= 0) return null
+        if (descending == checked || ascending == checked) return null
+        val breaks = checked - maxOf(descending, ascending)
+        return "«${sheet.name}»'s balance does not run: $breaks of $checked rows move by something " +
+            "other than the amount beside them, so a row is missing, doubled or mistyped and the " +
+            "totals below it cannot be trusted"
+    }
+
+    private fun number(cell: String?): Double? {
+        if (cell == null) return null
+        var text = cell.trim()
+        if (text.isEmpty()) return null
+        if (text.startsWith("=")) return null // a formula is checked when Excel evaluates it
+        var negative = false
+        if (text.startsWith("(") && text.endsWith(")")) {
+            negative = true
+            text = text.substring(1, text.length - 1)
+        }
+        text = text.replace(",", "").replace("٬", "").replace("\u00a0", "").trim()
+        val value = text.toDoubleOrNull() ?: return null
+        return if (negative) -value else value
+    }
+
+    /**
      * True when the sheet itself says the population was narrowed, and with how many rows.
      *
      * A filter is allowed - a user may ask for one account - but it has to be on the sheet, with
@@ -361,6 +473,10 @@ data class WorkpaperContract(
         private val SOURCE_WORDS =
             listOf("المصدر", "مصدر", "source", "من ملف", "من كشف", "based on")
         private val CHECK_WORDS = listOf("فحص", "الفرق", "check", "difference", "balance check", "مطابق")
+        private val STATUS_WORDS = listOf("الحالة", "المطابقة", "status", "match")
+        private val BALANCE_WORDS = listOf("الرصيد", "رصيد", "balance")
+        private val DEBIT_WORDS = listOf("مدين", "قبض", "debit", "in")
+        private val CREDIT_WORDS = listOf("دائن", "دفع", "credit", "out")
         private val NARROWING_WORDS = listOf(
             "تصفية", "فلتر", "filter", "مقصور", "restricted to", "حساب واحد", "single account"
         )
@@ -586,6 +702,18 @@ object WorkpaperContracts {
         needsPeriod = false,
         needsSource = false,
         needsCheckRow = false,
+        integrity = listOf(
+            WorkpaperContract.IntegrityRule(
+                id = "every statement row typed",
+                sheetNames = listOf("كشف البنك", "statement"),
+                kind = WorkpaperContract.IntegrityRule.Kind.EVERY_ROW_TYPED
+            ),
+            WorkpaperContract.IntegrityRule(
+                id = "statement balance chain",
+                sheetNames = listOf("كشف البنك", "statement"),
+                kind = WorkpaperContract.IntegrityRule.Kind.BALANCE_CHAIN
+            )
+        ),
         populations = listOf(
             WorkpaperContract.PopulationRule(
                 kind = SourcePopulation.Kind.LEDGER,
