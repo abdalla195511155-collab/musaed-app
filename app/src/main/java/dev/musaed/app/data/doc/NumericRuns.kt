@@ -40,12 +40,24 @@ internal object NumericRuns {
         var index = 0
         for (range in ranges) {
             out.append(text, index, range.first)
-            out.append('\u200E').append(text, range.first, range.last + 1).append('\u200E')
+            out.append(LEFT_TO_RIGHT_EMBEDDING).append(text, range.first, range.last + 1)
+                .append(POP_DIRECTIONAL_FORMATTING)
             index = range.last + 1
         }
         out.append(text, index, text.length)
         return out.toString()
     }
+
+    /**
+     * U+202A and U+202C: the embedding controls, not the marks.
+     *
+     * A pair of left-to-right marks is the lighter way to say the same thing, and it is enough for
+     * a word processor. A text view that lays the paragraph out itself can still decide otherwise,
+     * so the preview is given the stronger instruction: an explicit embedding, which every
+     * implementation of the algorithm honours.
+     */
+    private const val LEFT_TO_RIGHT_EMBEDDING = '\u202A'
+    private const val POP_DIRECTIONAL_FORMATTING = '\u202C'
 
     /** The ranges of [text] that read left to right, in order, without overlapping. */
     fun ranges(text: String): List<IntRange> {

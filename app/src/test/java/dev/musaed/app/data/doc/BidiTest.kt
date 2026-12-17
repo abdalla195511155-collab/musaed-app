@@ -101,9 +101,13 @@ class BidiTest {
     @Test
     fun `a date is held together by an invisible mark on each side`() {
         val guarded = NumericRuns.guard("من 2026-12-01 إلى 2026-12-31")
-        assertEquals("من \u200E2026-12-01\u200E إلى \u200E2026-12-31\u200E", guarded)
+        assertEquals("من \u202A2026-12-01\u202C إلى \u202A2026-12-31\u202C", guarded)
         assertEquals("no mark in text with nothing to hold", "تقرير التسوية", NumericRuns.guard("تقرير التسوية"))
-        assertEquals("and the marks are invisible", "من 2026-12-01 إلى 2026-12-31", guarded.replace("\u200E", ""))
+        assertEquals(
+            "and the controls are invisible",
+            "من 2026-12-01 إلى 2026-12-31",
+            guarded.replace("\u202A", "").replace("\u202C", "")
+        )
     }
 
     @Test
