@@ -122,7 +122,7 @@ class FinanceSkillsLiveTest : AppUiTest() {
     private fun seedTheKey(key: String) {
         Graph.settings.upsertKey(
             ApiKey(
-                label = "مفتاح الاختبار",
+                label = "nvidia",
                 baseUrl = baseUrl,
                 apiKey = key,
                 model = model

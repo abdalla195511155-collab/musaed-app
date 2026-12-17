@@ -120,7 +120,10 @@ class FinanceSkillsDeviceTest : AppUiTest() {
 
     private fun seedTheKey(key: String) {
         Graph.settings.upsertKey(
-            ApiKey(label = "مفتاح الاختبار", baseUrl = baseUrl, apiKey = key, model = model)
+            // The label is what the chat shows under the answer. «مفتاح الاختبار» read as a badge
+            // the user had asked to be removed, so the seeded key carries the name of the service
+            // it belongs to, which is what a key a person added themselves would say.
+            ApiKey(label = "nvidia", baseUrl = baseUrl, apiKey = key, model = model)
         )
         log.put("key_entry", "seeded through the settings store, not typed into the dialog")
         check(Graph.settings.settings.value.enabledKeys.any { it.apiKey == key }) {
@@ -398,6 +401,12 @@ class FinanceSkillsDeviceTest : AppUiTest() {
 
             result.put("answer_on_screen", showChat(answer?.content?.take(30)))
             shot("skill-${skill.token}-answer")
+            // And one frame with the whole flow in it: the attachments, the tool card and the
+            // workbook card sit above the answer, so a picture of a long answer is not a picture
+            // of the flow. Scroll back to the user's own message and take that.
+            val flowOnScreen = runCatching { scrollToText(skill.prompt.take(20)) }.getOrDefault(false)
+            result.put("flow_on_screen", flowOnScreen)
+            shot("skill-${skill.token}-conversation")
             result.put("ok", true)
         } catch (e: Throwable) {
             result.put("ok", false)
