@@ -155,12 +155,14 @@ money_columns(wb.active, [5, 6])
 wb.save(f"{OUT}/f1-gl.xlsx")
 
 wb = Workbook()
-sheet(wb, "كشف الحساب", ["التاريخ", "المرجع", "البيان", "مدين", "دائن", "الرصيد"], stmt_rows,
-      {1: 12, 2: 14, 3: 30, 4: 14, 5: 14, 6: 16})
+# The opening balance is the first row of the table, where a statement prints it. It used to be
+# appended under the movements, and the reader only takes an undated balance row before any
+# movement: the workbook then said «الرصيد الافتتاحي: غير مذكور» about a statement that states it,
+# and its own closing-difference formula read a word.
+sheet(wb, "كشف الحساب", ["التاريخ", "المرجع", "البيان", "مدين", "دائن", "الرصيد"],
+      [["الرصيد الافتتاحي", None, None, None, None, opening]] + stmt_rows,
+      {1: 14, 2: 14, 3: 30, 4: 14, 5: 14, 6: 16})
 money_columns(wb.active, [4, 5, 6])
-ws = wb.active
-ws.append([])
-ws.append(["الرصيد الافتتاحي", None, None, None, None, opening])
 wb.save(f"{OUT}/f2-bank.xlsx")
 
 
