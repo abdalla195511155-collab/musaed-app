@@ -136,7 +136,10 @@ class ScanIngestTest {
             ) {
                 return
             }
-            pollPause(500)
+            // This test has no UiTest base, so it keeps its own poll interval: the loop above has
+            // a deadline of its own, and a slow pass costs another turn rather than a failed
+            // assertion. It is the one sleep the check allows outside UiTest.pollPause.
+            Thread.sleep(500)
         }
         throw AssertionError(
             "the file was still not read after ${timeoutMs}ms: state=" +

@@ -23,6 +23,8 @@ TESTS = os.path.join(ROOT, "app", "src", "androidTest", "java", "dev", "musaed",
 ALLOWED = {
     "UiTest.kt": 1,                # the helper's own body
     "WorkbookResponsivenessTest.kt": 1,  # the work the stop button interrupts
+    # Not a UiTest subclass, so it cannot reach pollPause; its sleep sits in a loop with a deadline.
+    "ScanIngestTest.kt": 1,
 }
 
 
