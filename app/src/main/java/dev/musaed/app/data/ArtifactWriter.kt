@@ -347,7 +347,7 @@ object ArtifactWriter {
         }.filterNot { row -> row.all { it.isBlank() } }
         val sheets = ArrayList<WorkbookWriter.Sheet>()
         when (root) {
-            is JsonArray -> sheets += sheetOf("Sheet1", emptyList(), rows(root), 0, style)
+            is JsonArray -> sheetOf("Sheet1", emptyList(), rows(root), 0, style)?.let { sheets.add(it) }
             is JsonObject -> {
                 val declared = root["sheets"] as? JsonArray ?: JsonArray(emptyList())
                 declared.forEachIndexed { index, element ->
@@ -358,7 +358,7 @@ object ArtifactWriter {
                         val pair = line as? JsonArray ?: return@mapNotNull null
                         if (pair.size < 2) null else cell(pair[0]) to cell(pair[1])
                     }.orEmpty()
-                    sheets += sheetOf(name, title, body, index, style)
+                    sheetOf(name, title, body, index, style)?.let { sheets.add(it) }
                 }
             }
             else -> return null
