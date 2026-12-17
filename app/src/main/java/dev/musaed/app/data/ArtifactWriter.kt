@@ -475,7 +475,12 @@ object ArtifactWriter {
     private val SEPARATOR_CELL = Regex("""^:?-{2,}:?$""")
 
     private val SPLIT_HEAD = Regex("""^-?\d{1,3}$""")
-    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?$""")
+    /**
+     * The second half of a split number. It ends at three digits, and it may carry the word that
+     * followed the number in the original cell: «فوق 50,000 ريال» arrives as `50` and `000 ريال`,
+     * and joining those two back is the only reading in which the sentence makes sense.
+     */
+    private val SPLIT_TAIL = Regex("""^\d{3}(\.\d{1,3})?(\s+\S{1,12})?$""")
 
     /** "matched pairs (12)" is the sheet "matched pairs": the count belongs in the sheet, not its name. */
     private fun sheetTitle(raw: String): String =
