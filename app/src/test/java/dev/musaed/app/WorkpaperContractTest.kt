@@ -147,7 +147,8 @@ class WorkpaperContractTest {
             contract = WorkpaperContracts.of("variance-analysis")
         )
         assertTrue("two drivers is a different answer: ${result.text}", result.isError)
-        assertTrue("it says which driver is missing: ${result.text}", result.text.contains("السعر"))
+        assertTrue("it quotes the skill's own sentence: ${result.text}",
+            result.text.contains("Three-way decomposition"))
     }
 
     @Test

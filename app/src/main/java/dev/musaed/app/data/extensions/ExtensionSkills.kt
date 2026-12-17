@@ -197,6 +197,27 @@ class ExtensionSkills(
      * did not exist while it sat on disk. The installed copy's own layout is not the model's
      * business, so each plausible base is tried and the first hit wins.
      */
+    /**
+     * Every file an installed component ships under [path], for the listing read_skill_file gives
+     * before the model guesses a name.
+     */
+    fun listNamed(path: String): List<Pair<String, Long>> {
+        val clean = path.trim().removePrefix("/").trimEnd('/')
+        if (clean.isEmpty()) return emptyList()
+        val cut = clean.indexOf('/')
+        val component = (if (cut <= 0) clean else clean.substring(0, cut)).lowercase()
+        val rest = if (cut <= 0) "" else clean.substring(cut + 1).trim().trimEnd('/')
+        val record = enabled().firstOrNull { it.name.lowercase() == component } ?: return emptyList()
+        val wanted = listOf(rest, record.sourcePath.trim('/') + "/" + rest)
+        return record.files.map { it.path to it.bytes.toLong() }
+            .filter { (file, _) ->
+                wanted.any { prefix ->
+                    prefix.isEmpty() || file == prefix || file.startsWith(prefix.trimEnd('/') + "/")
+                }
+            }
+            .sortedBy { it.first }
+    }
+
     fun readNamedFile(path: String): String? {
         val clean = path.trim().removePrefix("/")
         if (clean.isEmpty()) return null

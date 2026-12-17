@@ -27,6 +27,25 @@ class SkillFilesTest {
     }
 
     @Test
+    fun aFolderListsWhatTheSkillShips() {
+        val dir = root()
+
+        val listing = SkillFiles.list(dir, "arabic-style")
+
+        assertNotNull("a folder is listed, not refused: $listing", listing)
+        assertTrue(listing!!, listing.contains("arabic-style/SKILL.md"))
+        assertTrue("a nested reference is in the listing too: $listing",
+            listing.contains("arabic-style/references/words.md"))
+    }
+
+    @Test
+    fun aFolderCannotBeUsedToWalkTheFilesystem() {
+        val dir = root()
+        assertNull(SkillFiles.list(dir, ".."))
+        assertNull(SkillFiles.list(dir, "arabic-style/../.."))
+    }
+
+    @Test
     fun leadingSlashIsAccepted() {
         val dir = root()
         assertNotNull(SkillFiles.resolve(dir, "/arabic-style/SKILL.md"))

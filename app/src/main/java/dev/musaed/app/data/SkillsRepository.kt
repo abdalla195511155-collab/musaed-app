@@ -118,6 +118,19 @@ class SkillsRepository(
         // A skill that came from an imported component keeps its files in that component's
         // installed copy, so the same path is looked for there before saying it does not exist.
         plugins.readNamedFile(path)?.let { return Result.success(it.take(SkillFiles.MAX_CHARS)) }
+        // Not a file: the model may be asking what a folder holds, which is how it reads a skill
+        // the way Claude does - the listing first, then the file it needs.
+        SkillFiles.list(userDir, path)?.let { return Result.success(it) }
+        plugins.listNamed(path).takeIf { it.isNotEmpty() }?.let {
+            return Result.success(SkillFiles.format(path, it))
+        }
+        runCatching { appContext.assets.list("skills/" + path.trim('/'))?.toList() }
+            .getOrNull()?.takeIf { it.isNotEmpty() }?.let { names ->
+                val base = "skills/" + path.trim('/').trimEnd('/')
+                return Result.success(
+                    SkillFiles.format(path, names.map { "$base/$it" to 0L })
+                )
+            }
         return Result.failure(
             IllegalStateException(
                 "مفيش ملف بالمسار ده. المسار لازم يكون جوه مهارة متثبتة، أو " +

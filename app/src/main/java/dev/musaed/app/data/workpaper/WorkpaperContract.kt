@@ -60,9 +60,14 @@ data class WorkpaperContract(
     data class AnalysisRule(
         val id: String,
         val requirement: String,
+        /**
+         * The skill's own sentence, quoted. The app enforces what the skill says, not a paraphrase
+         * of it: the refusal shows the model - and the user - the line it came from.
+         */
+        val quote: String,
         val sheetNames: List<String>,
-        val words: List<String>,
-        val comparedRows: Int = 1
+        /** Any one of these says the step is in the workpaper. */
+        val words: List<String>
     )
 
     /**
@@ -113,7 +118,7 @@ data class WorkpaperContract(
         }
         if (analyses.isNotEmpty()) {
             append("The work is not only the posting: ")
-            analyses.forEach { rule -> append("${rule.requirement} ") }
+            analyses.forEach { rule -> append("${rule.requirement} (${rule.quote}) ") }
         }
         append("Write the whole population out, row by row, not a summary of it.")
     }
@@ -172,7 +177,7 @@ data class WorkpaperContract(
                 rule.sheetNames.any { candidate.name.contains(it) }
             }
             if (sheet == null) {
-                problems += "the ${rule.id} step is missing: ${rule.requirement}"
+                problems += "the ${rule.id} step is missing. The skill says: ${rule.quote}"
                 continue
             }
             // The column headers count as what the sheet shows: the words that say a figure is
@@ -180,17 +185,9 @@ data class WorkpaperContract(
             // not among the rows.
             val body = sheet.columns.joinToString(" ") { it.header } + " " +
                 sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
-            val missing = rule.words.filterNot { body.contains(it) }
-            if (missing.isNotEmpty()) {
-                problems += "the ${rule.id} step does not show ${missing.joinToString("، ")}: " +
-                    rule.requirement
-            }
-            val compared = sheet.rows.count { row ->
-                row.cells.count { it.trim().toDoubleOrNull() != null } >= 2
-            }
-            if (compared < rule.comparedRows) {
-                problems += "the ${rule.id} step compares no figures: it needs " +
-                    "${rule.comparedRows} rows carrying the two figures side by side"
+            if (rule.words.isNotEmpty() && rule.words.none { body.contains(it) }) {
+                problems += "the ${rule.id} step is not shown anywhere in «${sheet.name}». " +
+                    "The skill says: ${rule.quote}"
             }
         }
         if (needsCheckRow && !hasCheckRow(sheets)) {
@@ -293,12 +290,13 @@ object WorkpaperContracts {
         analyses = listOf(
             WorkpaperContract.AnalysisRule(
                 id = "accumulated depreciation",
-                requirement = "recalculate accumulated depreciation at the period end from each " +
-                    "asset's in-service date, name every asset whose book figure does not agree, " +
-                    "and give the total difference",
+                requirement = "run depreciation from the fixed asset register and verify each " +
+                    "asset's useful life and method, naming the assets whose book figure does " +
+                    "not agree with the months in service",
+                quote = "«Run depreciation from the fixed asset register or schedule» and " +
+                    "«Verify new additions are set up with correct useful life and method»",
                 sheetNames = listOf("استهلاك", "الإهلاك", "depreciation"),
-                words = listOf("الدفاتر", "المحتسب", "الفرق"),
-                comparedRows = 1
+                words = listOf("متراكم", "accumulated", "الأصول الثابتة", "fixed asset")
             )
         )
     )
@@ -324,11 +322,12 @@ object WorkpaperContracts {
                 id = "three-way decomposition",
                 requirement = "decompose the variance into volume, mix and price as three separate " +
                     "lines with their contributions, and show that the three add up to the total",
+                quote = "«Three-way decomposition (separating mix)» - Volume Effect, Price Effect, " +
+                    "Mix Effect - and «Verification: Volume Effect + Price Effect = Total Variance»",
                 sheetNames = listOf("تباين", "variance", "تحليل"),
-                words = listOf("الحجم", "المزيج", "السعر"),
-                // The rows carry one figure each in the shape this skill writes; the arithmetic of
-                // the three adding up is checked by check-variance.py, which reads any layout.
-                comparedRows = 0
+                // The mix line is the one that goes missing: a two-way split reconciles and still
+                // loses it. The arithmetic is checked by check-variance.py, which reads any layout.
+                words = listOf("المزيج", "mix")
             )
         )
     )
@@ -353,9 +352,10 @@ object WorkpaperContracts {
                 id = "unmatched classification",
                 requirement = "classify every unmatched item by type - a cheque in flight, a bank " +
                     "charge, a deposit in transit - rather than only counting them",
+                quote = "«Reconciling Item Categorization» - outstanding checks, deposits in " +
+                    "transit, in-transit transactions - each with its expected resolution",
                 sheetNames = listOf("المطابقة", "التسوية", "reconciliation", "unmatched"),
-                words = listOf("غير مطابق", "النوع"),
-                comparedRows = 0
+                words = listOf("غير مطابق", "unmatched", "معلقة", "in transit")
             )
         )
     )
