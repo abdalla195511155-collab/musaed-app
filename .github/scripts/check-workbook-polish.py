@@ -41,6 +41,12 @@ def build(path):
     # 3063.37000000011 is what 3063.37 + 1e-11 looks like once binary floats have had it.
     sheet["B5"] = "=B4-B3+0.00000000001"
     sheet["B6"] = 3063.37000000011
+    # A formula that cannot be evaluated strictly, because the cell it reads holds a word: this
+    # is the shape that put «#VALUE!» in the reconciliation workbook's closing-difference cell.
+    sheet["B7"] = "غير مذكور"
+    sheet["B8"] = "=ROUND(B2-B7,2)"
+    # And a cell that already carries an error value, as a file written elsewhere can.
+    sheet["B9"] = "#VALUE!"
     workbook.save(path)
 
 
@@ -69,6 +75,8 @@ def main():
             failures.append("residue was not rounded: %s" % report)
         if report.get("labels", 0) < 1:
             failures.append("the leading sign was left in the Arabic label: %s" % report)
+        if report.get("errors_fixed", 0) < 2:
+            failures.append("an error value was left in the workbook: %s" % report)
 
         values = openpyxl.load_workbook(book, data_only=True)["التسوية البنكية"]
         formulas = openpyxl.load_workbook(book)["التسوية البنكية"]
@@ -80,6 +88,22 @@ def main():
             failures.append("residue survived in a written cell: %r" % (values["B6"].value,))
         if formulas["B4"].value != "=SUM(B2:B3)":
             failures.append("the formula itself was lost: %r" % (formulas["B4"].value,))
+        if values["B8"].value != 1172502.45:
+            failures.append("the unevaluable formula did not get the implied number: %r" % (values["B8"].value,))
+        if values["B9"].value != 0:
+            failures.append("the error cell was not replaced: %r" % (values["B9"].value,))
+        for row in formulas.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and cell.value.strip().startswith("#"):
+                    failures.append("an error value survived in %s: %r" % (cell.coordinate, cell.value))
+        notes = [
+            cell.value for row in formulas.iter_rows() for cell in row
+            if isinstance(cell.value, str) and cell.value.startswith("ملاحظة:")
+        ]
+        if not notes:
+            failures.append("the sheet does not say which cells were estimated")
+        elif "B8" not in notes[0] and "B9" not in notes[0]:
+            failures.append("the note does not name the estimated cells: %r" % (notes[0],))
         label = formulas["A2"].value
         if not label.endswith("(+)"):
             failures.append("the sign was not moved to the end of the label: %r" % (label,))
