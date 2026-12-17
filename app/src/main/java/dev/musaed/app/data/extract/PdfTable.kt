@@ -38,18 +38,34 @@ internal object PdfTable {
      */
     private const val SHARE = 4
 
+    /**
+     * How wide a column's band is, in points.
+     *
+     * Wide enough to hold a right-aligned figure of any length and narrow enough that two columns
+     * of a statement do not merge into one: the gaps between columns on a bank statement are
+     * several times this.
+     */
+    private const val EDGE_BAND = 14.0
+
     fun of(page: Int, lines: List<PdfExtractor.Page.Line>): ExtractionTable? {
         val usable = lines.filter { line -> line.runs.any { it.text.isNotBlank() } }
         if (usable.size < MIN_LINES) return null
 
+        // A column edge is a band of x positions, not one exact x. A right-aligned figure starts
+        // further left the wider it is, so "53,695.80" and "1,247.52" begin a character apart and
+        // a rule that only accepts the same x to within a point or two sees a different column for
+        // every number - which is why a page that is plainly a table came back with no table at
+        // all. The bands are merged while they are close and the average of each band is the edge.
         val starts = usable.flatMap { line -> line.runs.map { it.x } }.sorted()
-        val edges = ArrayList<Double>()
+        val bands = ArrayList<MutableList<Double>>()
         for (x in starts) {
-            if (edges.isEmpty() || x - edges.last() > TOLERANCE) edges.add(x)
+            val last = bands.lastOrNull()
+            if (last != null && x - last.last() <= EDGE_BAND) last.add(x) else bands.add(mutableListOf(x))
         }
+        val edges = bands.map { band -> band.average() }
         val minimum = maxOf(2, usable.size / SHARE)
         val columns = edges.filter { edge ->
-            usable.count { line -> line.runs.any { abs(it.x - edge) <= TOLERANCE } } >= minimum
+            usable.count { line -> line.runs.any { abs(it.x - edge) <= EDGE_BAND } } >= minimum
         }
         if (columns.size < 3) return null
 
@@ -59,8 +75,11 @@ internal object PdfTable {
             for (run in line.runs) {
                 val text = run.text.trim()
                 if (text.isEmpty()) continue
-                val index = columns.indexOfLast { it <= run.x + TOLERANCE }
-                if (index < 0) continue
+                // The nearest band, not the last one that starts before this run: a right-aligned
+                // figure can begin before its column's average x.
+                val index = columns.indices.minByOrNull { column -> abs(columns[column] - run.x) }
+                    ?: continue
+                if (abs(columns[index] - run.x) > EDGE_BAND) continue
                 if (buckets[index].isNotEmpty()) buckets[index].append(' ')
                 buckets[index].append(text)
             }
