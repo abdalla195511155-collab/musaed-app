@@ -1,5 +1,9 @@
 package dev.musaed.app.data
 
+import dev.musaed.app.data.doc.DocContent
+import dev.musaed.app.data.doc.DocFonts
+import dev.musaed.app.data.doc.DocxWriter
+import dev.musaed.app.data.doc.PdfWriter
 import dev.musaed.app.data.extract.Csv
 import dev.musaed.app.data.python.WorkbookPolish
 import dev.musaed.app.data.extract.WorkbookWriter
@@ -30,6 +34,8 @@ object ArtifactWriter {
 
     const val FORMAT_CSV = "csv"
     const val FORMAT_XLSX = "xlsx"
+    const val FORMAT_DOCX = "docx"
+    const val FORMAT_PDF = "pdf"
 
     /** One file's worth of text. Well under the 2 MB a chat attachment may carry, on purpose. */
     const val MAX_CHARS = 200_000
@@ -80,8 +86,13 @@ object ArtifactWriter {
     val declaration = McpTool(
         name = TOOL,
         description = "Write a file the user can open and share, such as a reconciliation " +
-            "workbook. Give the rows as comma-separated text: the first row is the header. " +
-            "Use format csv for plain rows, or xlsx for a workbook. In an xlsx body, a line " +
+            "workbook or a report. Give the rows as comma-separated text: the first row is the header. " +
+            "Use format csv for plain rows, xlsx for a workbook, docx for a Word report or pdf for a " +
+            "PDF report. In a docx or pdf body, \"# \" opens a heading (\"## \" and \"### \" are " +
+            "smaller ones), a line starting with \"- \" is a bullet, a run of lines starting with " +
+            "\"|\" is a table with its header on the first line, and any other line is prose; a blank " +
+            "line ends a paragraph. Arabic is laid out right to left with its letters joined, and a " +
+            "table column is read from the right, so write the report the way it should be read. In an xlsx body, a line " +
             "starting with \"## \" opens a new sheet named after the rest of the line, lines " +
             "starting with \"@ label: value\" before the header row are the sheet's title block, " +
             "a line starting with \"==\" is a coloured section band across the sheet, and a line " +
@@ -182,8 +193,10 @@ object ArtifactWriter {
         style: WorkbookStyle = WorkbookStyle.CONTENT
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
-        if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX) {
-            return McpToolResult("Unknown format '$format'. Use csv or xlsx.", true)
+        if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX &&
+            cleanFormat != FORMAT_DOCX && cleanFormat != FORMAT_PDF
+        ) {
+            return McpToolResult("Unknown format '$format'. Use csv, xlsx, docx or pdf.", true)
         }
         if (content.isBlank()) {
             return McpToolResult("The content is empty, so no file was written.", true)
@@ -194,6 +207,9 @@ object ArtifactWriter {
                     "was written. Split it into more than one file.",
                 true
             )
+        }
+        if (cleanFormat == FORMAT_DOCX || cleanFormat == FORMAT_PDF) {
+            return writeDocument(store, conversationId, name, cleanFormat, content, callId)
         }
         val rowCount = rows(content).size
         if (cleanFormat == FORMAT_CSV) {
@@ -252,6 +268,71 @@ object ArtifactWriter {
         return McpToolResult(
             "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files screen " +
                 "under the assistant's outputs, and can be opened or saved from there.",
+            false,
+            artifactId = artifact.id
+        )
+    }
+
+    /**
+     * A report: Word or PDF, from the same body a workbook comes from.
+     *
+     * The blocks are read once by [DocContent], so the two formats cannot disagree about what the
+     * model asked for. The fonts are the app's own, carried inside it ([DocFonts]): a PDF names the
+     * font it embeds, and a substituted font without Arabic is a page of boxes.
+     */
+    private fun writeDocument(
+        store: ArtifactStore,
+        conversationId: String?,
+        name: String,
+        format: String,
+        content: String,
+        callId: String
+    ): McpToolResult {
+        val blocks = DocContent.parse(content)
+        if (blocks.isEmpty()) {
+            return McpToolResult(
+                "The content has no headings, paragraphs or rows, so no report was written. " +
+                    "Write the body with \"# \" for a heading, \"- \" for a bullet and \"|\" for a table.",
+                true
+            )
+        }
+        val title = DocContent.titleOf(content)
+        val fileName = safeName(name, format)
+        val bytes = try {
+            if (format == FORMAT_DOCX) {
+                DocxWriter.write(blocks, title)
+            } else {
+                PdfWriter.write(blocks, title, DocFonts.bundled)
+            }
+        } catch (failure: Throwable) {
+            // A write that cannot finish says so: the model is told, and the user is told by the
+            // model. A half-written file on the phone is worse than no file.
+            return McpToolResult(
+                "The $format could not be written: ${failure.message ?: failure.javaClass.simpleName}. " +
+                    "No file was saved. Tell the user it did not save rather than that it did.",
+                true
+            )
+        }
+        ensureWriteNotInterrupted()
+        val mime = if (format == FORMAT_DOCX) FileTypeDetect.DOCX else "application/pdf"
+        val artifact = store.saveBytes(
+            name = fileName,
+            kind = ArtifactKind.DOCUMENT,
+            mime = mime,
+            bytes = bytes,
+            conversationId = conversationId,
+            callId = callId.ifBlank { null }
+        ) ?: return McpToolResult(
+            "The report could not be saved on this phone, so nothing was written. Tell the user " +
+                "it did not save rather than that it did.",
+            true
+        )
+        val headings = blocks.count { it is dev.musaed.app.data.doc.DocBlock.Heading }
+        val tables = blocks.count { it is dev.musaed.app.data.doc.DocBlock.Table }
+        return McpToolResult(
+            "Wrote $fileName, ${artifact.sizeBytes} bytes: $headings headings and $tables tables, " +
+                "with the Arabic joined and laid out right to left. It is in the Files screen under " +
+                "the assistant's outputs, and can be opened or saved from there.",
             false,
             artifactId = artifact.id
         )

@@ -582,10 +582,15 @@ class FinanceSkillsDeviceTest : AppUiTest() {
      */
     private fun showChat(expected: String?, timeoutMs: Long = 25_000): Boolean = runCatching {
         Graph.chat.currentId.value?.let { id -> compose.runOnIdle { Graph.chat.openChat(id) } }
+        // awaitTrue reports a timeout by printing the screen, it does not throw, so the answer has
+        // to be read from the screen itself: this function's whole point is saying whether the
+        // conversation actually got there before the shutter.
         if (expected.isNullOrBlank()) {
             awaitTrue(timeoutMs) { hasDesc("إرسال") }
+            hasDesc("إرسال")
         } else {
             awaitTrue(timeoutMs) { hasText(expected) }
+            hasText(expected)
         }
     }.getOrDefault(false)
 

@@ -1,0 +1,39 @@
+package dev.musaed.app.data.doc
+
+/**
+ * The parts of a sentence that must read left to right even when the sentence does not.
+ *
+ * The Unicode algorithm has one answer for `2026-12-01` inside an Arabic paragraph and it is not
+ * the one a person wrote: the digits of each group stay left to right, but the hyphens between them
+ * are neutral, so the groups swap ends and the date comes out `01-12-2026`. Every word processor
+ * does the same thing, which is why an author who cares wraps the date in a direction mark.
+ *
+ * A report is not the place to make its author do that. These ranges are found first, and both
+ * writers keep them as one left-to-right island: the PDF gives them a single even level so the
+ * reordering cannot split them, and the Word writer marks them as a run of their own.
+ */
+internal object NumericRuns {
+
+    private val PATTERNS = listOf(
+        // A date: 2026-12-01, 01/12/2026, 2026.12.01.
+        Regex("""\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}"""),
+        // A time: 12:30, 09:15:42.
+        Regex("""\d{1,2}:\d{2}(?::\d{2})?"""),
+        // A figure with thousands separators: 1,234,567.89.
+        Regex("""\d{1,3}(?:,\d{3})+(?:\.\d+)?"""),
+        // A range: 2026-12-01 to 2026-12-31 is two dates, and each is found above.
+        Regex("""\d{4}[-/.]\d{1,2}""")
+    )
+
+    /** The ranges of [text] that read left to right, in order, without overlapping. */
+    fun ranges(text: String): List<IntRange> {
+        val found = ArrayList<IntRange>()
+        for (pattern in PATTERNS) {
+            for (match in pattern.findAll(text)) {
+                val range = match.range
+                if (found.none { it.first <= range.last && range.first <= it.last }) found += range
+            }
+        }
+        return found.sortedBy { it.first }
+    }
+}
