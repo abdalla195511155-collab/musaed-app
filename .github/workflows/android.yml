@@ -172,8 +172,8 @@ jobs:
       # One place the version is written, read by the guard and by the build below it. On
       # 2026-12-16 it was written in the gradle command only, was left at the version already
       # published, and the build was green while the APK carried the old number.
-      VERSION_CODE: '30714'
-      VERSION_NAME: '1.57'
+      VERSION_CODE: '30715'
+      VERSION_NAME: '1.58'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
