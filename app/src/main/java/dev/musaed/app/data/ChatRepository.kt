@@ -685,6 +685,12 @@ class ChatRepository(
                 // Declared outside the try because the catch blocks need it: when the closing call
                 // is the one that fails, the app still owes the person what the turn produced.
                 var closing = false
+                // A reply cut by the output ceiling is not the end of the turn: the model is asked
+                // to carry on from the last thing it wrote, with more room, before the person is
+                // told the answer is short. Two continuations, and then it is said plainly.
+                var continuations = 0
+                var continuationNudge = ""
+                var ceiling = key.outputCeiling
 
                 try {
                     var round = 0
@@ -763,8 +769,8 @@ class ChatRepository(
                         var thinkingFrom = 0L
                         var realUsage: StreamEvent.Usage? = null
                         client.stream(
-                            key,
-                            systemPrompt,
+                            key.copy(maxOutputTokens = ceiling),
+                            systemPrompt + continuationNudge,
                             history,
                             if (closing) emptyMap() else offeredTools,
                             modelOverride
@@ -801,10 +807,36 @@ class ChatRepository(
                         // The provider ran out of output tokens. Whatever came back stops mid-word or
                         // mid-call, so the user is told the answer is short instead of being handed a
                         // half-written file as if the model had finished.
-                        truncated?.let { cut ->
+                        val cut = truncated
+                        if (cut != null) {
                             val notice = cut.toolName?.let { name ->
                                 "الرد اتقطع في نص أمر «$name» لأن الموديل وصل لحد أقصى طول للمخرجات، فالأمر مااتنفذش. جرّب تاني أو قسّم الطلب."
                             } ?: "الرد اتقطع لأن الموديل وصل لحد أقصى طول للمخرجات، فاللي فوق ناقص."
+                            // Recovery before the notice. A reasoning model can spend the whole
+                            // output budget before its first visible word, which is exactly what a
+                            // first reply cut with no tool call looks like: so the same turn goes on
+                            // with twice the room and the last thing the model wrote in front of it,
+                            // and the person is told the answer is short only after that has failed.
+                            if (toolUses.isEmpty() && !closing && continuations < MAX_CONTINUATIONS) {
+                                continuations++
+                                ceiling = (ceiling * 2).coerceAtMost(MAX_CONTINUATION_CEILING)
+                                val written = _messages.value
+                                    .firstOrNull { it.id == assistantForRound }
+                                    ?.content.orEmpty()
+                                val tail = written.takeLast(CONTINUATION_TAIL_CHARS)
+                                continuationNudge = buildString {
+                                    append("\n\n")
+                                    append("ردك اللي فات اتقطع عند حد أقصى لطول المخرجات.")
+                                    if (tail.isNotBlank()) {
+                                        append(" ده آخر اللي كتبته:\n")
+                                        append(tail)
+                                    }
+                                    append("\nكمّل من بعده بالظبط، من غير مقدمة ولا إعادة للي كتبته، ")
+                                    append("وبأقصر طريق يوصل للنتيجة المطلوبة.")
+                                }
+                                _status.value = ChatStatus.Thinking(key.label)
+                                continue
+                            }
                             if (toolUses.isEmpty() || closing) {
                                 updateMessage(assistantForRound) { it.copy(streaming = false, error = notice) }
                                 _status.value = ChatStatus.Failed(notice)
@@ -1782,6 +1814,21 @@ class ChatRepository(
          * the honest end of it is visible: reaching the ceiling asks the model to close out.
          */
         const val MAX_TOOL_ROUNDS = 40
+
+        /**
+         * How many times a reply cut by the output ceiling is carried on before the person is told.
+         *
+         * A reasoning model spends the same budget on its thinking before it writes a word, so a
+         * cut reply is often a budget that was too small rather than a model that cannot finish.
+         * Twice is enough to tell those apart, and after that the notice is the honest answer.
+         */
+        const val MAX_CONTINUATIONS = 2
+
+        /** What a continued round may ask for: double the last ceiling, never past this. */
+        const val MAX_CONTINUATION_CEILING = 32_768
+
+        /** How much of the cut reply is shown back to the model when it is asked to carry on. */
+        const val CONTINUATION_TAIL_CHARS = 4_000
 
         /** How often a running turn's draft reaches the journal. */
         const val DRAFT_SAVE_MS = 2_000L

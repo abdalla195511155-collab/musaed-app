@@ -22,6 +22,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -129,6 +130,48 @@ class TruncatedReplyTest {
             "a half call must not run",
             chat.messages.value.none { it.role == ChatMessage.Role.TOOL }
         )
+    }
+
+    @Test
+    fun `a reply cut at the limit is carried on instead of ending the turn`() = runBlocking {
+        val bodies = mutableListOf<String>()
+        var calls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                calls++
+                bodies += request.body.readUtf8()
+                return if (calls == 1) {
+                    sse(
+                        """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"الخطة هي: أولاً"}}""",
+                        """{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"""
+                    )
+                } else {
+                    sse(
+                        """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" نجمع الأرصدة، ثم نطابق."}}""",
+                        """{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"""
+                    )
+                }
+            }
+        }
+
+        chat.send("اكتب لي خطة")
+
+        val answer = chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertEquals("the turn asks again instead of giving up", 2, calls)
+        assertTrue("what was written before the cut is kept", answer.content.contains("أولاً"))
+        assertTrue("and the rest is added to it", answer.content.contains("نجمع الأرصدة"))
+        assertTrue(
+            "a reply that finished on the second try is not an error: ${answer.error}",
+            answer.error.isNullOrBlank()
+        )
+        assertFalse("and the turn is done", answer.streaming)
+
+        // The second request asks for more room than the first, which is what makes the retry a
+        // recovery rather than the same cut again.
+        val first = Regex("\"max_tokens\":(\\d+)").find(bodies.first())?.groupValues?.get(1)?.toInt()
+        val second = Regex("\"max_tokens\":(\\d+)").find(bodies.last())?.groupValues?.get(1)?.toInt()
+        assertTrue("both requests carry a ceiling", first != null && second != null)
+        assertTrue("the continuation asks for more room: $first then $second", second!! > first!!)
     }
 
     @Test
