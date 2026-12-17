@@ -391,6 +391,44 @@ class ChatRepository(
         return found.distinctBy { it.id }
     }
 
+    /**
+     * The skill the request is for, from the skills installed right now.
+     *
+     * Only a clear winner is taken. A wrong pick is worse than none: it brings its own workbook
+     * shape and its own contract, and a file refused for the wrong skill's shape is a worse turn
+     * than one that says which skill it did not recognise.
+     */
+    private fun autoPickSkill(request: String): SelectedSkill? {
+        val candidates = ArrayList<dev.musaed.app.data.composer.SkillAutoPick.Candidate>()
+        skills.all().filter { skills.isEnabled(it) }.forEach { skill ->
+            candidates += dev.musaed.app.data.composer.SkillAutoPick.Candidate(
+                skill = SelectedSkill(
+                    id = SkillSelection.LOCAL + ":" + skill.id,
+                    name = skill.name,
+                    auto = true
+                ),
+                name = skill.name,
+                description = skill.description.orEmpty()
+            )
+        }
+        pluginSkills.enabled().forEach { record ->
+            record.skills.filter { it.userInvocable }.forEach { skill ->
+                candidates += dev.musaed.app.data.composer.SkillAutoPick.Candidate(
+                    skill = SelectedSkill(
+                        id = SkillSelection.pluginSkillId(record.id, skill.entryPath),
+                        name = skill.name,
+                        componentName = record.name,
+                        auto = true
+                    ),
+                    name = skill.name,
+                    description = skill.description,
+                    whenToUse = skill.whenToUse
+                )
+            }
+        }
+        return dev.musaed.app.data.composer.SkillAutoPick.pick(request, candidates)
+    }
+
     /** The single skill a `/token` names, or null when it names none or more than one. */
     fun resolveSkillByToken(token: String): SelectedSkill? = candidatesForToken(token).singleOrNull()
 
@@ -590,11 +628,27 @@ class ChatRepository(
             )
         )
 
+        // The request picks the skill, not the model's willingness to open a file. Until now the
+        // app could only record a skill the model had read, so a turn that never read one ran with
+        // nothing in play while looking exactly like a turn that had - which is what three measured
+        // runs showed. The pick happens before the system prompt, the tool policy, the model
+        // override and the contract are read, so all four come from one decision.
+        if (_selected.value == null && skillToken == null && commandBody == null) {
+            autoPickSkill(prompt)?.let { picked ->
+                _selected.value = picked
+                persist()
+            }
+        }
         var systemPrompt = buildSystemPrompt(
             userText = prompt,
             mentionedSkill = skillToken,
             selectedSkill = _selected.value
         )
+        if (_selected.value == null) {
+            // Said out loud rather than implied: no skill was chosen, so no skill's rules are
+            // applied to this turn, and the model is not to behave as though one were.
+            systemPrompt += "\n\n" + NO_SKILL_RULE
+        }
         val autoFailover = settings.settings.value.autoFailover
         // Never let a slow connector delay the first token: tools are looked up with a short cap.
         // When the cap is hit with connectors configured, that is a fact about this turn, not an
@@ -1986,6 +2040,19 @@ class ChatRepository(
          * Said in the system prompt on the turn where the connectors did not answer, so the model
          * cannot answer as if it had checked them.
          */
+        /**
+         * What the model is told when no skill was picked for the turn.
+         *
+         * The point is that the absence is stated: a turn with no skill in play must not read as a
+         * turn with one, and if the request plainly wants a skill the model should name the one it
+         * would use and ask rather than silently answering as a plain chat.
+         */
+        const val NO_SKILL_RULE =
+            "No skill was selected for this turn, so no skill's rules, tools or workbook shape are " +
+                "in play. If the request is for one of the installed skills, say which one you " +
+                "would use and ask before doing the work; do not produce a skill's deliverable " +
+                "without one."
+
         const val TOOLS_UNAVAILABLE_RULE =
             "## Connector tools unavailable\n" +
                 "The user has connectors configured, but they did not answer in time, so none of " +
