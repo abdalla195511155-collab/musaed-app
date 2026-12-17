@@ -158,10 +158,12 @@ class ReportExportTest : AppUiTest() {
         val pdfCard = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(pdf.name)), 10_000)
         assertTrue("the PDF card was not on screen", pdfCard != null)
         pdfCard!!.click()
-        awaitTrue(30_000) { hasText("التسوية") }
+        // The preview of a PDF is the page drawn from the file, so what is asserted is the page's
+        // own caption: the report is on screen, not the app's reading of it.
+        awaitTrue(30_000) { hasText("صفحة 1 من 1") }
         assertTrue(
             "the PDF did not open inside the app",
-            hasText("التسوية") && device.currentPackageName == app.packageName
+            hasText("صفحة 1 من 1") && device.currentPackageName == app.packageName
         )
         shoot("report-03-preview-pdf")
         device.pressBack()

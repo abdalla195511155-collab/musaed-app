@@ -118,15 +118,23 @@ private fun ViewerScaffold(
     val context = LocalContext.current
     var note by remember { mutableStateOf<String?>(null) }
     val isImage = mime.startsWith("image/")
-    val preview = remember(key, stored) {
-        if (isImage) {
-            null
-        } else {
-            // What was read out of the file when it arrived, when there is such a copy: the
-            // whole point of keeping it is that opening a file does not read it again.
-            stored?.toPreview() ?: runCatching {
-                ArtifactPreviews.of(name, mime, sourceFile.readBytes())
-            }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
+    val isPdf = mime.equals("application/pdf", ignoreCase = true) ||
+        name.substringAfterLast('.', "").equals("pdf", ignoreCase = true)
+    // A report is a page, so it is shown as one: the page drawn from the file itself, not the text
+    // read back out of it. Text read back is laid out again by the screen, and a date in it comes
+    // out with its parts swapped; a page cannot disagree with itself. Null means the file could not
+    // be drawn, and then the text is what there is.
+    val pages = remember(key) { if (isPdf) PdfPreviewImages.render(sourceFile) else null }
+    val preview = remember(key, stored, pages) {
+        when {
+            isImage || pages != null -> null
+            else -> {
+                // What was read out of the file when it arrived, when there is such a copy: the
+                // whole point of keeping it is that opening a file does not read it again.
+                stored?.toPreview() ?: runCatching {
+                    ArtifactPreviews.of(name, mime, sourceFile.readBytes())
+                }.getOrElse { ArtifactPreview.Binary("مقدرتش أقرا الملف من المخزن.") }
+            }
         }
     }
     val copyable = when (preview) {
@@ -203,6 +211,8 @@ private fun ViewerScaffold(
                     BinaryPane("الصورة مش قابلة للعرض، بس الملف محفوظ على الجهاز.")
                 }
             }
+
+            pages != null && pages.images.isNotEmpty() -> PdfPagesPane(pages)
 
             preview is ArtifactPreview.Text -> {
                 // A report is prose, and Arabic prose in a monospace, left-to-right box is neither
@@ -286,6 +296,49 @@ private fun HtmlPane(html: String) {
             }
         }
     )
+}
+
+/**
+ * A PDF, as the pages it really is.
+ *
+ * The first pages are drawn from the file and shown one under the other, each with the page number
+ * it carries, so what the screen shows is what the document holds. The rest of a long document is
+ * not silently cut: the last line says how many pages there are.
+ */
+@Composable
+private fun PdfPagesPane(pages: PdfPreviewImages.Pages) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        pages.images.forEachIndexed { index, bitmap ->
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "صفحة ${index + 1}",
+                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (index == 0) 4.dp else 12.dp)
+            )
+            Text(
+                text = "صفحة ${index + 1} من ${pages.total}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        if (pages.total > pages.images.size) {
+            Text(
+                text = "دي أول ${pages.images.size} صفحات من ${pages.total}. احفظ الملف عشان تشوف الباقي.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp, bottom = 20.dp)
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
 }
 
 /** A workbook, as the sheets it really has: the name, the first rows, and how many there are. */
