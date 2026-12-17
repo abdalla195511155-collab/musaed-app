@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.ArtifactWriter
+import dev.musaed.app.data.workpaper.SourcePopulation
 import dev.musaed.app.data.workpaper.WorkpaperContracts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -241,6 +242,97 @@ class WorkpaperContractTest {
             contract = WorkpaperContracts.of("variance-analysis")
         )
         assertFalse("the decomposition is there: ${result.text}", result.isError)
+    }
+
+    /** A reconciliation with a chosen population on each side, and an optional filter note. */
+    private fun reconciliationBody(
+        ledgerRows: Int,
+        statementRows: Int,
+        filterNote: String? = null
+    ): String = buildString {
+        appendLine("## التسوية البنكية")
+        appendLine("@ الفترة: سبتمبر 2026")
+        appendLine("@ المصدر: كشف الراجحي ودفتر الأستاذ")
+        appendLine("البند,المبلغ")
+        appendLine("الرصيد حسب كشف البنك,383026.38")
+        appendLine("الرصيد حسب دفتر الأستاذ,383026.38")
+        appendLine("الفرق,0.00")
+        appendLine("## دفتر الأستاذ")
+        filterNote?.let { appendLine("@ $it") }
+        appendLine("التاريخ,البيان,مدين,دائن,الحالة")
+        repeat(ledgerRows) { appendLine("2026-09-01,قيد $it,100.00,0.00,غير مطابق") }
+        appendLine("## كشف البنك")
+        appendLine("التاريخ,البيان,مدين,دائن,الرصيد")
+        repeat(statementRows) { appendLine("2026-09-01,حركة $it,100.00,0.00,383026.38") }
+        appendLine("## المطابقة اليومية")
+        appendLine("التاريخ,فرق القبض,فرق الدفع,ملاحظة")
+        appendLine("2026-09-01,0.00,0.00,مطابق")
+        appendLine("2026-09-02,0.00,0.00,مطابق")
+        appendLine("2026-09-03,1200.00,0.00,غير مطابق: شيك معلق")
+    }
+
+    private fun sources(ledger: Int, statement: Int) = listOf(
+        SourcePopulation("gl-september.xlsx", SourcePopulation.Kind.LEDGER, ledger),
+        SourcePopulation("statement-september.pdf", SourcePopulation.Kind.STATEMENT, statement)
+    )
+
+    @Test
+    fun `a workbook that covers a tenth of the population is refused with both counts`() {
+        // The 1.58 failure: the model decided the ledger was one account, took 115 of the 1,350
+        // postings, and the statement side was whole, so every figure it reported was exact. The
+        // file looked finished. Shape alone cannot catch this, so the app counts the rows itself.
+        val store = store()
+        val result = ArtifactWriter.write(
+            store, "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(ledgerRows = 115, statementRows = 599),
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = sources(ledger = 1350, statement = 599)
+        )
+        assertTrue("a tenth of the ledger is not the reconciliation: ${result.text}", result.isError)
+        assertTrue("nothing reached the files list", store.artifacts.value.isEmpty())
+        assertTrue("it quotes what the sheet has: ${result.text}", result.text.contains("115"))
+        assertTrue("and what the source holds: ${result.text}", result.text.contains("1350"))
+        assertTrue("and names the source: ${result.text}", result.text.contains("gl-september.xlsx"))
+    }
+
+    @Test
+    fun `the whole population passes`() {
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(ledgerRows = 1350, statementRows = 599),
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = sources(ledger = 1350, statement = 599)
+        )
+        assertFalse("every posting is there: ${result.text}", result.isError)
+    }
+
+    @Test
+    fun `a population that was narrowed on purpose is accepted when the sheet says so`() {
+        // A user may ask for one account. Then the filter and its count are on the sheet, and the
+        // workbook states what it covers instead of leaving the reader to assume it is everything.
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(
+                ledgerRows = 115,
+                statementRows = 599,
+                filterNote = "تصفية: الحساب 1102 فقط، 115 حركة"
+            ),
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = sources(ledger = 1350, statement = 599)
+        )
+        assertFalse("a declared filter is not a silent slice: ${result.text}", result.isError)
+    }
+
+    @Test
+    fun `a population mismatch is not checked when the source is not in hand`() {
+        // Without the source there is nothing to count, and the shape check stands alone: the app
+        // does not invent a population it cannot see.
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(ledgerRows = 115, statementRows = 599),
+            contract = WorkpaperContracts.of("reconciliation")
+        )
+        assertFalse("no source, no population claim: ${result.text}", result.isError)
     }
 
     @Test

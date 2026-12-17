@@ -39,6 +39,7 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import dev.musaed.app.data.search.FileWorkspace
 import dev.musaed.app.data.search.SearchFilesTool
+import dev.musaed.app.data.workpaper.SourceCounts
 import dev.musaed.app.data.workpaper.WorkpaperContracts
 
 /** What the chat screen shows above the composer. */
@@ -1466,7 +1467,15 @@ class ChatRepository(
                             callId,
                             // The skill in play decides what the workbook has to contain: a
                             // measured shape, refused rather than tidied when the body falls short.
-                            contract = WorkpaperContracts.of(_selected.value?.name)
+                            contract = WorkpaperContracts.of(_selected.value?.name),
+                            // Where the source is in hand the population is counted here rather
+                            // than trusted from the body: a workbook that covers a tenth of the
+                            // rows and still adds up is the failure that costs the user most,
+                            // because it looks finished.
+                            sources = SourceCounts.forSkill(
+                                _selected.value?.name,
+                                fileRecords.all()
+                            )
                         )
                     } else {
                         ReconcileTool.run(

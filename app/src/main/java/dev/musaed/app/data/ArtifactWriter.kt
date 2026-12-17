@@ -195,7 +195,13 @@ object ArtifactWriter {
          * What this skill's workpaper has to contain. Null for a file that is not a skill's
          * workpaper, and for a skill whose reference has not been measured.
          */
-        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null,
+        /**
+         * What the source documents hold, counted by the app. Empty when the skill has no
+         * population to cover, or when the source is not in hand - in which case the population
+         * check cannot run and the shape check stands alone.
+         */
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList()
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX &&
@@ -256,7 +262,7 @@ object ArtifactWriter {
         // to hand over one sheet of thirteen rows where the reference has four sheets and
         // ninety-nine, and the polish pass made the thirteen rows look finished.
         if (contract != null) {
-            val problems = contract.problems(sheets)
+            val problems = contract.problems(sheets, sources)
             if (problems.isNotEmpty()) {
                 return McpToolResult(
                     "No file was written: this is not the ${contract.skill} workpaper yet.\n" +
@@ -657,7 +663,13 @@ object ArtifactWriter {
         conversationId: String?,
         argumentsJson: String,
         callId: String = "",
-        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract? = null,
+        /**
+         * What the source documents hold, counted by the app. Empty when the skill has no
+         * population to cover, or when the source is not in hand - in which case the population
+         * check cannot run and the shape check stands alone.
+         */
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation> = emptyList()
     ): McpToolResult {
         val name = argument(argumentsJson, "name")
         val format = argument(argumentsJson, "format")
@@ -665,7 +677,10 @@ object ArtifactWriter {
         if (name.isNullOrBlank() || format.isNullOrBlank() || content == null) {
             return McpToolResult("write_file needs name, format and content.", true)
         }
-        return write(store, conversationId, name, format, content, callId, contract = contract)
+        return write(
+            store, conversationId, name, format, content, callId,
+            contract = contract, sources = sources
+        )
     }
 
     // A cancelled generation may finish computing, but should not start saving a new file.

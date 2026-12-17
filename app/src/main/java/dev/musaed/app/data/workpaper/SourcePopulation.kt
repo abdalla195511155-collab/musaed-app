@@ -1,0 +1,118 @@
+package dev.musaed.app.data.workpaper
+
+import dev.musaed.app.data.FileRecord
+import dev.musaed.app.data.FileStatus
+import dev.musaed.app.data.extract.TextExtraction
+import dev.musaed.app.data.reconcile.LedgerTableBuilder
+import dev.musaed.app.data.reconcile.PdfStatement
+import dev.musaed.app.data.reconcile.SpreadsheetStatement
+import java.io.File
+
+/**
+ * How many rows the source documents actually hold, counted by the app rather than read off a
+ * summary cell the model wrote.
+ *
+ * This exists because of a run that produced a workbook which looked finished and was wrong: the
+ * model decided the ledger was one account, took 115 of the 1,350 postings in the period, and the
+ * statement totals came out exact because the statement side was whole. Nothing in the shape
+ * contract could see it - the four sheets were there, the rows added up, the check row was there -
+ * because a shape says how a workpaper is arranged, not that it covers the population it claims.
+ *
+ * So the population is counted here, from the same extractors the reconciliation tool uses, and a
+ * workbook whose population sheet is short is refused with both numbers quoted back to the model.
+ */
+data class SourcePopulation(
+    /** The file the rows were counted in, as the user attached it. */
+    val name: String,
+    /** What the rows are. */
+    val kind: Kind,
+    /** How many rows the app itself counted. */
+    val rows: Int
+) {
+    enum class Kind {
+        /** The postings of a ledger or GL export. */
+        LEDGER,
+
+        /** The movements of a bank statement. */
+        STATEMENT,
+
+        /** The lines of an expense or budget sheet. */
+        EXPENSE
+    }
+}
+
+/**
+ * Reads the conversation's files and counts what they hold, for the skills whose workbook claims to
+ * cover a population.
+ *
+ * Only the two skills whose source is a table are counted. A skill whose deliverable is a memo, a
+ * matrix or a dashboard has no population to be short of, and pretending otherwise would refuse
+ * correct work - so those get no rule at all rather than a rule that always passes.
+ */
+object SourceCounts {
+
+    /** The same ceiling the extractors work to: nothing larger is parsed in memory. */
+    private const val MAX_BYTES = 25L * 1024 * 1024
+
+    /**
+     * The populations the app can count for a skill.
+     *
+     * Reconciliation reads a statement and a ledger, so each document is counted as what it is: a
+     * PDF is the statement, a workbook is the ledger. Variance analysis reads one table, the
+     * expense sheet. Everything else returns nothing, and the contract says so per skill.
+     */
+    fun forSkill(skill: String?, records: List<FileRecord>): List<SourcePopulation> {
+        val name = skill?.trim()?.lowercase().orEmpty()
+        if (name.isEmpty()) return emptyList()
+        val reconciliation = "reconcil" in name || "تسوية" in name || "مطابق" in name
+        val variance = "variance" in name || "تباين" in name || "انحراف" in name
+        if (!reconciliation && !variance) return emptyList()
+        val counted = ArrayList<SourcePopulation>()
+        for (record in records) {
+            if (record.status != FileStatus.READY) continue
+            val bytes = bytesOf(record) ?: continue
+            val extraction = runCatching {
+                TextExtraction.extract(bytes, record.mime, record.originalName)
+            }.getOrNull() ?: continue
+            if (!extraction.isUsable) continue
+            val isPdf = record.mime.contains("pdf", ignoreCase = true) ||
+                record.originalName.endsWith(".pdf", ignoreCase = true)
+            if (reconciliation && isPdf) {
+                val rows = runCatching { PdfStatement.build(extraction)?.rows?.size }.getOrNull()
+                if (rows != null && rows > 0) {
+                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, rows)
+                }
+                continue
+            }
+            if (reconciliation) {
+                // A workbook of postings: the ledger. A spreadsheet statement is the other side of
+                // the same reconciliation, so it is counted as a statement instead.
+                val statement = runCatching { SpreadsheetStatement.build(extraction)?.rows?.size }.getOrNull()
+                if (statement != null && statement > 0) {
+                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.STATEMENT, statement)
+                    continue
+                }
+                val ledger = runCatching { LedgerTableBuilder.build(extraction).rows.size }.getOrNull()
+                if (ledger != null && ledger > 0) {
+                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.LEDGER, ledger)
+                }
+                continue
+            }
+            if (variance) {
+                val table = extraction.tables.firstOrNull() ?: continue
+                if (table.rowCount > 0) {
+                    counted += SourcePopulation(record.originalName, SourcePopulation.Kind.EXPENSE, table.rowCount)
+                }
+            }
+        }
+        return counted
+    }
+
+    private fun bytesOf(record: FileRecord): ByteArray? {
+        if (record.storagePath.isBlank()) return null
+        val file = File(record.storagePath)
+        if (!file.isFile) return null
+        if (file.length() > MAX_BYTES) return null
+        return runCatching { file.readBytes() }.getOrNull()
+    }
+}

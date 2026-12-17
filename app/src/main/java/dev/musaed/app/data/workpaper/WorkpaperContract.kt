@@ -57,8 +57,33 @@ data class WorkpaperContract(
      * the answer. A step left to the model's judgement is a step that goes missing, so it is a
      * requirement here like the sheets are.
      */
-    val analyses: List<AnalysisRule> = emptyList()
+    val analyses: List<AnalysisRule> = emptyList(),
+    /**
+     * The populations this workpaper has to cover, counted from the source by the app.
+     *
+     * Shape is not population. A workbook can have every sheet, every column and a check row that
+     * adds up and still cover a tenth of the rows it claims to: one run took 115 of the 1,350
+     * postings in the period because the model decided the ledger was a single account, and the
+     * statement totals came out exact, so nothing in the shape could see it. Where the app holds
+     * the source, it counts the rows itself and compares.
+     */
+    val populations: List<PopulationRule> = emptyList()
 ) {
+
+    /**
+     * One population, and the sheets that have to carry all of it.
+     *
+     * [kind] says which source is counted - the ledger, the statement, the expense sheet - because
+     * a reconciliation has two populations and comparing either one to the wrong count is worse
+     * than not checking at all.
+     */
+    data class PopulationRule(
+        val kind: SourcePopulation.Kind,
+        /** The sheets that carry the population. */
+        val sheetNames: List<String>,
+        /** What one row is, in the words of the refusal: "postings", "movements". */
+        val label: String
+    )
 
     /**
      * One analytical step, and what the workpaper has to show for having done it.
@@ -165,7 +190,10 @@ data class WorkpaperContract(
      * Internal because the sheet type it reads is: a caller outside this module has no business
      * holding one, and the compiler refuses to expose it through a public function.
      */
-    internal fun problems(sheets: List<WorkbookWriter.Sheet>): List<String> {
+    internal fun problems(
+        sheets: List<WorkbookWriter.Sheet>,
+        sources: List<SourcePopulation> = emptyList()
+    ): List<String> {
         val problems = ArrayList<String>()
         if (sheets.isEmpty()) return listOf("the workbook has no sheets")
         for (rule in this.sheets) {
@@ -259,6 +287,21 @@ data class WorkpaperContract(
             problems += "there is no check row: a total row that proves the parts add up to the " +
                 "summary figure"
         }
+        for (rule in populations) {
+            val source = sources.firstOrNull { it.kind == rule.kind } ?: continue
+            val sheet = sheets.firstOrNull { candidate ->
+                rule.sheetNames.any { candidate.name.contains(it) }
+            } ?: continue // a missing sheet is already a problem of its own
+            val got = dataRows(sheet)
+            // One row either way is the header: the source's row count may or may not include it,
+            // and a header is not a posting. Anything further apart is a population that was cut.
+            if (got >= source.rows - 1 && got <= source.rows + 1) continue
+            if (declaresNarrowing(sheet, got)) continue
+            problems += "«${sheet.name}» has $got ${rule.label} rows and the source " +
+                "«${source.name}» holds ${source.rows}: this workbook covers part of the " +
+                "population. Write every row out. If the user asked for a narrower population, " +
+                "say on the sheet which filter was used and how many rows it left ($got)"
+        }
         return problems
     }
 
@@ -282,6 +325,26 @@ data class WorkpaperContract(
         return words.any { lower.contains(it) }
     }
 
+    /**
+     * True when the sheet itself says the population was narrowed, and with how many rows.
+     *
+     * A filter is allowed - a user may ask for one account - but it has to be on the sheet, with
+     * its count, so the workbook states what it covers instead of leaving the reader to assume it
+     * is everything. A number that happens to appear on the sheet is not a declaration: the words
+     * that say "this was filtered" have to be there too.
+     */
+    private fun declaresNarrowing(sheet: WorkbookWriter.Sheet, rows: Int): Boolean {
+        val text = sheet.title.entries.joinToString(" ") { "${it.key} ${it.value}" } + " " +
+            sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
+        val lower = text.lowercase()
+        if (NARROWING_WORDS.none { lower.contains(it) }) return false
+        // The count the sheet states may be its data rows or include the header row, so either
+        // number counts as declaring the same population.
+        return listOf(rows - 1, rows, rows + 1).any { stated ->
+            stated > 0 && Regex("(?<![0-9])$stated(?![0-9])").containsMatchIn(text)
+        }
+    }
+
     private fun hasCheckRow(sheets: List<WorkbookWriter.Sheet>): Boolean =
         sheets.any { sheet ->
             sheet.rows.any { row ->
@@ -298,6 +361,9 @@ data class WorkpaperContract(
         private val SOURCE_WORDS =
             listOf("المصدر", "مصدر", "source", "من ملف", "من كشف", "based on")
         private val CHECK_WORDS = listOf("فحص", "الفرق", "check", "difference", "balance check", "مطابق")
+        private val NARROWING_WORDS = listOf(
+            "تصفية", "فلتر", "filter", "مقصور", "restricted to", "حساب واحد", "single account"
+        )
     }
 }
 
@@ -457,6 +523,13 @@ object WorkpaperContracts {
         needsPeriod = false,
         needsSource = false,
         needsCheckRow = false,
+        populations = listOf(
+            WorkpaperContract.PopulationRule(
+                kind = SourcePopulation.Kind.EXPENSE,
+                sheetNames = listOf("المصروفات", "expenses"),
+                label = "expense"
+            )
+        ),
         analyses = listOf(
             WorkpaperContract.AnalysisRule(
                 id = "three-way decomposition",
@@ -513,6 +586,18 @@ object WorkpaperContracts {
         needsPeriod = false,
         needsSource = false,
         needsCheckRow = false,
+        populations = listOf(
+            WorkpaperContract.PopulationRule(
+                kind = SourcePopulation.Kind.LEDGER,
+                sheetNames = listOf("دفتر الأستاذ", "ledger", "gl"),
+                label = "posting"
+            ),
+            WorkpaperContract.PopulationRule(
+                kind = SourcePopulation.Kind.STATEMENT,
+                sheetNames = listOf("كشف البنك", "statement"),
+                label = "statement"
+            )
+        ),
         analyses = listOf(
             WorkpaperContract.AnalysisRule(
                 id = "unmatched classification",
