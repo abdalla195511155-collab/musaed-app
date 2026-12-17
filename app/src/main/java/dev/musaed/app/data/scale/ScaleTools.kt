@@ -174,7 +174,15 @@ object ScaleTools {
         tool: String,
         argumentsJson: String,
         lookup: (String) -> SourceFile?,
-        artifacts: (name: String, bytes: File, mime: String) -> String
+        artifacts: (name: String, bytes: File, mime: String) -> String,
+        /**
+         * What is wrong with a file this tool wrote, measured from the file itself.
+         *
+         * write_query is the route for large results, which is exactly where a wrong workbook is
+         * hardest to spot, so it is measured like every other route rather than exempted for being
+         * convenient. Empty means nothing to answer for; a list means the file is not handed over.
+         */
+        gate: (File, String) -> List<String> = { _, _ -> emptyList() }
     ): Answer = try {
         when (tool) {
             PROFILE -> profile(argumentsJson, lookup)
@@ -182,7 +190,7 @@ object ScaleTools {
             QUERY_ROWS -> query(argumentsJson, lookup)
             AGGREGATE -> aggregate(argumentsJson, lookup)
             JOIN -> join(argumentsJson, lookup)
-            WRITE_QUERY -> writeQuery(argumentsJson, lookup, artifacts)
+            WRITE_QUERY -> writeQuery(argumentsJson, lookup, artifacts, gate)
             PDF_PAGES -> pdfPages(argumentsJson, lookup)
             else -> Answer("Unknown tool $tool.", true)
         }
@@ -389,7 +397,8 @@ object ScaleTools {
     private fun writeQuery(
         arguments: String,
         lookup: (String) -> SourceFile?,
-        artifacts: (name: String, bytes: File, mime: String) -> String
+        artifacts: (name: String, bytes: File, mime: String) -> String,
+        gate: (File, String) -> List<String>
     ): Answer {
         val name = Args.string(arguments, "file") ?: return missing("file")
         val outName = Args.string(arguments, "name") ?: return missing("name")
@@ -450,6 +459,16 @@ object ScaleTools {
                 }
                 val mime = if (format == "csv") "text/csv"
                 else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                // Measured before it is stored, so a file that does not meet the skill's shape or
+                // population never reaches the Files screen and the model is told what is wrong.
+                val problems = gate(temp, format)
+                if (problems.isNotEmpty()) {
+                    return Answer(
+                        "No file was written: this is not the workpaper the skill asks for yet.\n" +
+                            problems.joinToString("\n") { "- $it" },
+                        true
+                    )
+                }
                 val stored = artifacts(outName, temp, mime)
                 val millis = System.currentTimeMillis() - started
                 Answer(

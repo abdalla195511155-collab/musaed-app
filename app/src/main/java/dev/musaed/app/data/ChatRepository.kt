@@ -40,6 +40,7 @@ import java.io.File
 import dev.musaed.app.data.search.FileWorkspace
 import dev.musaed.app.data.search.SearchFilesTool
 import dev.musaed.app.data.workpaper.SourceCounts
+import dev.musaed.app.data.workpaper.WorkpaperFileGate
 import dev.musaed.app.data.workpaper.WorkpaperContracts
 
 /** What the chat screen shows above the composer. */
@@ -1211,7 +1212,19 @@ class ChatRepository(
             tool = tool,
             argumentsJson = argumentsJson,
             lookup = { name -> sourceFile(name) },
-            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) }
+            artifacts = { name, written, mime -> saveWritten(name, written, mime, callId) },
+            // write_query is the route for large results, so it is measured like every other
+            // route: the file it wrote is read back and held to the skill's shape and population
+            // before it is stored. A CSV is measured as the single table it is.
+            gate = { written, format ->
+                val contract = WorkpaperContracts.of(_selected.value?.name)
+                val sources = SourceCounts.forSkill(_selected.value?.name, fileRecords.all())
+                if (format == "csv") {
+                    WorkpaperFileGate.problemsCsv(contract, written, sources)
+                } else {
+                    WorkpaperFileGate.problems(contract, written, sources)
+                }
+            }
         )
         return McpToolResult(answer.text, answer.isError)
     }

@@ -50,6 +50,39 @@ object WorkpaperFileGate {
     }
 
     /**
+     * The same rules applied to a CSV.
+     *
+     * A CSV is a single table: one header row and the rows under it, with no sheets and no
+     * formatting. That is not an exemption - a skill whose workpaper is four sheets cannot be
+     * delivered as one flat file by any route, so a CSV written for such a skill is refused here
+     * for the same reason a one-sheet workbook is. What a CSV cannot be held to is formulas and
+     * number formats, because it has none; those rules simply find nothing to check, which is the
+     * truth rather than a pass.
+     */
+    fun problemsCsv(
+        contract: WorkpaperContract?,
+        file: File,
+        sources: List<SourcePopulation> = emptyList()
+    ): List<String> {
+        if (contract == null) return emptyList()
+        if (!file.isFile || file.length() > MAX_BYTES) return emptyList()
+        val lines = runCatching { file.readLines() }.getOrNull() ?: return emptyList()
+        if (lines.isEmpty()) return listOf("the file «${file.name}» is empty, so it holds no table")
+        val header = lines.first().split(',').map { it.trim().trim('"') }
+        val rows = lines.drop(1).filter { it.isNotBlank() }
+        val facts = SheetFacts(
+            name = file.nameWithoutExtension,
+            rows = rows.size,
+            headers = header,
+            text = lines.joinToString(" "),
+            hasCheckRow = lines.any { line ->
+                listOf("فحص", "الفرق", "check", "difference").any { line.contains(it, ignoreCase = true) }
+            }
+        )
+        return WorkpaperGate.problems(contract, listOf(facts), sources)
+    }
+
+    /**
      * One sheet of the file, in the shape the rules read.
      *
      * The first row of the table is taken as the header, because that is what a workbook written
