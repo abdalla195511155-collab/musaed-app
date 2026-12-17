@@ -536,13 +536,112 @@ def _cached_values(sheet_xml, values_by_coord, sheet_title):
     return out, written
 
 
+# A workpaper a client reads is in one language. The model writes the content in the language it
+# was asked in and leaves the header row in English often enough that it has happened twice: the
+# audit-support control matrix came out with «Testing Steps» and «Sample Size» over Arabic cells.
+# The header is carried into the language the content is written in, and only the headers whose
+# term is known are touched - a guessed translation is worse than an English word.
+ARABIC_HEADERS = {
+    "control id": "رقم الضابط",
+    "control code": "رقم الضابط",
+    "control_id": "رقم الضابط",
+    "control_code": "رقم الضابط",
+    "code": "الرمز",
+    "description": "الوصف",
+    "type": "النوع",
+    "control type": "نوع الضابط",
+    "frequency": "التكرار",
+    "risk": "المخاطر",
+    "risk level": "مستوى المخاطر",
+    "confirmation": "التأكيد",
+    "assertion": "التأكيد",
+    "sample size": "حجم العينة",
+    "testing steps": "خطوات الاختبار",
+    "test steps": "خطوات الاختبار",
+    "test procedure": "إجراء الاختبار",
+    "test procedures": "إجراءات الاختبار",
+    "phase": "المرحلة",
+    "evidence expected": "الأدلة المتوقعة",
+    "expected population": "حجم المجتمع المتوقع",
+    "low risk sample": "عينة المخاطر المنخفضة",
+    "moderate risk sample": "عينة المخاطر المتوسطة",
+    "high risk sample": "عينة المخاطر المرتفعة",
+    "standard steps": "الخطوات القياسية",
+    "metric": "المؤشر",
+    "value": "القيمة",
+    "amount": "المبلغ",
+    "date": "التاريخ",
+    "account": "الحساب",
+    "account name": "اسم الحساب",
+    "debit": "مدين",
+    "credit": "دائن",
+    "balance": "الرصيد",
+    "reference": "المرجع",
+    "notes": "ملاحظات",
+    "note": "ملاحظة",
+    "status": "الحالة",
+    "owner": "المسؤول",
+    "due date": "تاريخ الاستحقاق",
+    "category": "الفئة",
+    "item": "البند",
+    "line item": "البند",
+    "quantity": "الكمية",
+    "price": "السعر",
+    "total": "الإجمالي",
+    "period": "الفترة",
+    "month": "الشهر",
+    "year": "السنة",
+    "department": "الإدارة",
+    "variance": "الفرق",
+    "comment": "التعليق",
+    "comments": "التعليقات",
+    "task": "المهمة",
+    "tasks": "المهام",
+    "responsible": "المسؤول",
+    "deadline": "الموعد النهائي",
+}
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+
+
+def _arabic_share(texts):
+    if not texts:
+        return 0.0
+    arabic = sum(1 for text in texts if _ARABIC.search(text))
+    return arabic / len(texts)
+
+
+def _headers(workbook):
+    """Carries a header row written in English into the language the cells below it are in."""
+    changed = 0
+    for sheet in workbook.worksheets:
+        header = [cell for cell in next(sheet.iter_rows(min_row=1, max_row=1), []) if cell.value]
+        if not header:
+            continue
+        body = [
+            str(cell.value) for row in sheet.iter_rows(min_row=2)
+            for cell in row if isinstance(cell.value, str) and cell.value.strip()
+        ]
+        if _arabic_share(body) < 0.5:
+            continue
+        for cell in header:
+            text = str(cell.value).strip()
+            if _ARABIC.search(text):
+                continue
+            key = text.lower().replace("_", " ").strip()
+            arabic = ARABIC_HEADERS.get(key) or ARABIC_HEADERS.get(text.lower().strip())
+            if arabic:
+                cell.value = arabic
+                changed += 1
+    return changed
+
+
 # A workpaper reads as a workpaper when every cell sits at the top of its row and a column of
 # sentences is wide enough to be read as sentences. The audit-support control matrix rendered its
 # sample sizes at the bottom of tall rows and its Arabic test steps as a dense block eight
 # characters wide per line, which is the difference between a file a person nods at and one they
 # send back.
 TOP_ALIGNED = Alignment(vertical="top", wrap_text=True)
-LINE_HEIGHT = 15.0
+LINE_HEIGHT = 16.0
 MAX_WIDTH = 60.0
 WIDE_TEXT = 45
 
@@ -551,7 +650,11 @@ def _text_lines(text, width):
     """How many lines a wrapped cell needs at a column width, counted the way a reader sees it."""
     if not isinstance(text, str) or not text.strip():
         return 1
-    per_line = max(8, int(width * 1.05))
+    # Arabic glyphs are wider than the Latin average a column width is counted in, so a header of
+    # fourteen Arabic characters wraps at a width of twelve: counting it as one line left the
+    # second line hanging outside the row.
+    factor = 0.8 if _ARABIC.search(text) else 1.05
+    per_line = max(8, int(width * factor))
     lines = 0
     for paragraph in text.split("\n"):
         lines += max(1, -(-len(paragraph) // per_line))
@@ -588,6 +691,17 @@ def _layout(workbook):
                     longest = max((len(line) for line in str(cell.value).split("\n")), default=0)
                     if longest > widest.get(cell.column, 0):
                         widest[cell.column] = longest
+        # A header that does not fit its column is the first thing a reader sees cut in half, so a
+        # header is given the width it needs before any data column is widened.
+        for cell in next(sheet.iter_rows(min_row=1, max_row=1), []):
+            if not isinstance(cell.value, str) or not cell.value.strip():
+                continue
+            letter = get_column_letter(cell.column)
+            dimension = sheet.column_dimensions.get(letter)
+            current = (dimension.width if dimension is not None else None) or 10
+            needed_width = len(cell.value) * (1.1 if _ARABIC.search(cell.value) else 1.0)
+            if needed_width > current:
+                sheet.column_dimensions[letter].width = min(MAX_WIDTH, needed_width)
         for column, longest in widest.items():
             letter = get_column_letter(column)
             dimension = sheet.column_dimensions.get(letter)
@@ -605,8 +719,8 @@ def _layout(workbook):
                 needed = max(needed, _text_lines(cell.value, width))
             if needed > 1:
                 current = sheet.row_dimensions[row[0].row].height or LINE_HEIGHT
-                if needed * LINE_HEIGHT > current:
-                    sheet.row_dimensions[row[0].row].height = min(240.0, needed * LINE_HEIGHT)
+                if needed * LINE_HEIGHT + 6 > current:
+                    sheet.row_dimensions[row[0].row].height = min(240.0, needed * LINE_HEIGHT + 6)
     return changed
 
 
@@ -616,7 +730,7 @@ def polish(path, keep_original=False):
     Returns a small report; never raises, and never leaves a damaged file behind: the polished
     workbook is written to a temporary file and only replaces the original when it reopens.
     """
-    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "aligned": 0, "reason": ""}
+    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "headers": 0, "aligned": 0, "reason": ""}
     if openpyxl is None:
         report["reason"] = "openpyxl is not available"
         return report
@@ -636,6 +750,7 @@ def polish(path, keep_original=False):
         rounded, formatted = _round_and_format(workbook)
         report["rounded"] = rounded
         report["formatted"] = formatted
+        report["headers"] = _headers(workbook)
         report["aligned"] = _layout(workbook)
         workbook.calculation.fullCalcOnLoad = True
         handle, temporary = tempfile.mkstemp(suffix=".xlsx")

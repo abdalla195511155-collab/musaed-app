@@ -60,6 +60,15 @@ def build(path):
         "3. مراجعة توقيع المدير المالي. 4. اختيار عينة من أربع عمليات شهرية ومراجعتها."
     )
     sheet.column_dimensions["D"].width = 10
+    # A header row in English over Arabic content: the audit-support control matrix came out with
+    # «Testing Steps» and «Sample Size» over Arabic cells, which is not a workpaper a client reads.
+    controls = workbook.create_sheet("الضوابط")
+    controls["A1"] = "Control Code"
+    controls["B1"] = "Description"
+    controls["C1"] = "Sample Size"
+    controls["A2"] = "C-01"
+    controls["B2"] = "مراجعة وتسوية حساب البنك شهرياً"
+    controls["C2"] = 4
     workbook.save(path)
 
 
@@ -136,6 +145,13 @@ def main():
         width = formulas.column_dimensions["D"].width or 0
         if width <= 10:
             failures.append("the column of sentences was not widened: %r" % (width,))
+        controls = openpyxl.load_workbook(book)["الضوابط"]
+        expected_headers = ["رقم الضابط", "الوصف", "حجم العينة"]
+        got_headers = [controls.cell(row=1, column=index + 1).value for index in range(3)]
+        if got_headers != expected_headers:
+            failures.append("the English header row stayed English over Arabic content: %r" % (got_headers,))
+        if not report.get("headers"):
+            failures.append("no header was carried into the content's language: %s" % report)
         book_again = openpyxl.load_workbook(book)
         if book_again.calculation is None or not book_again.calculation.fullCalcOnLoad:
             failures.append("the workbook does not ask for a recalculation on load")
