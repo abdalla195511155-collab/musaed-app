@@ -56,34 +56,49 @@ object SkillAutoPick {
 
     /** The same decision, with the two candidates it was between when nothing won. */
     fun decide(request: String, candidates: List<Candidate>): Result {
-        // A request in Arabic has to be able to reach a skill described in English: the plugins
-        // ship their descriptions in English, and the person types in Arabic. The bridge is a short
-        // table of the words that name the work - not a translation of the request - and it only
-        // adds words to the request side, so a skill's own wording still decides the score.
-        val bridged = wordsOf(request).flatMap { word ->
-            ARABIC_TO_ENGLISH[word].orEmpty() + ARABIC_TO_ENGLISH[stem(word)].orEmpty()
-        }
-        val words = wordsOf(request) + bridged
-        if (words.isEmpty() || candidates.isEmpty()) return Result(null, emptyList())
+        val literal = wordsOf(request).map { plural(it) }.toSet()
+        // A bridge word may be hiding behind a prefix and a suffix: «الميزانية» is «ميزانية» with
+        // «ال» in front and «ية» behind, and neither the bare word nor a single strip finds it.
+        fun throughBridge(table: Map<String, List<String>>, word: String): List<String> =
+            listOf(word, word.removePrefix("ال"), stem(word), stem(word.removePrefix("ال")))
+                .flatMap { table[it].orEmpty() }
+        // The verb that says what to do is an instruction; a noun is a subject. A request that
+        // says «طابق ... مع قيود الدفتر» is a reconciliation, even though it mentions the ledger's
+        // entries - which is exactly the sentence that picked journal-entry before.
+        val verbWords = literal.flatMap { throughBridge(ARABIC_VERBS, it) }.map { plural(it) }.toSet()
+        val nounWords = literal.flatMap { throughBridge(ARABIC_TO_ENGLISH, it) }
+            .map { plural(it) }.toSet() - verbWords
+        if (literal.isEmpty() || candidates.isEmpty()) return Result(null, emptyList())
         val keywordSets = candidates.map { candidate ->
-            wordsOf(candidate.name.replace('-', ' ') + " " + candidate.description + " " + candidate.whenToUse)
+            wordsOf(
+                candidate.name.replace('-', ' ') + " " + candidate.description + " " + candidate.whenToUse
+            ).map { plural(it) }.toSet()
+        }
+        val nameSets = candidates.map { candidate ->
+            wordsOf(candidate.name.replace('-', ' ')).map { plural(it) }.toSet()
         }
         val scored = candidates.mapIndexed { index, candidate ->
             val keywords = keywordSets[index]
-            val nameWords = wordsOf(candidate.name.replace('-', ' '))
+            val nameWords = nameSets[index]
             var score = 0
-            for (word in words) {
+            for (word in literal) {
                 if (word in keywords) {
                     // A word only one skill uses is what tells them apart; a word several of them
-                    // use ("report", "file", "analysis") says nothing. The first version counted
-                    // both the same, and a reconciliation request landed on journal-entry because
-                    // the shared words outvoted the one word that named the work.
+                    // use ("report", "file", "analysis") says nothing.
                     val users = keywordSets.count { word in it }
                     score += if (users == 1) 3 else 1
                 }
-                // A word from the skill's own name is the strongest signal there is.
+                // The skill's own name, written literally in the request, is the strongest signal.
                 if (word in nameWords) score += 3
             }
+            for (word in verbWords) {
+                if (word in keywords) score += 3
+            }
+            // A noun that only reached the request through the bridge is capped: it says what the
+            // work is about, not what is being asked for, and the ledger's entries and the bank's
+            // statement both appear in a request that is only about one of them.
+            val nounHits = nounWords.count { it in keywords }
+            score += minOf(3, nounHits)
             candidate to score
         }.sortedByDescending { it.second }
         val best = scored.first()
@@ -95,11 +110,14 @@ object SkillAutoPick {
     }
 
     /**
-     * The stem a bridged word may be hiding behind.
+     * The singular of an English word, so «expenses» and «expense» are the same word.
      *
-     * Arabic names the work with a prefix and a plural: «الكشفين» is «كشف» with «ال» in front and
-     * «ين» behind, and a bridge keyed on the bare word would miss the way a person writes it.
+     * The bridge produces one form and the skill's description may use the other; comparing them
+     * raw made a request about expenses score zero against the skill that analyses expenses.
      */
+    private fun plural(word: String): String =
+        if (word.length > 4 && word.endsWith("s") && !word.endsWith("ss")) word.dropLast(1) else word
+
     private fun stem(word: String): String {
         var text = word
         if (text.length > 3 && text.startsWith("ال")) text = text.substring(2)
@@ -124,6 +142,23 @@ object SkillAutoPick {
             .filter { it.length >= 3 && it !in STOP_WORDS }
         return words.toSet()
     }
+
+    /**
+     * The verbs that name the work being asked for.
+     *
+     * A verb is an instruction and a noun is a subject, so a verb match outweighs a noun match when
+     * two skills are close. Kept separate from the noun bridge for exactly that reason.
+     */
+    private val ARABIC_VERBS = mapOf(
+        "طابق" to listOf("reconcile", "reconciliation", "match"),
+        "طابقت" to listOf("reconcile", "reconciliation"),
+        "سجل" to listOf("journal", "entry"),
+        "احلل" to listOf("variance", "analyse", "decompose"),
+        "حلل" to listOf("variance", "analyse", "decompose"),
+        "قفل" to listOf("close", "closing"),
+        "راجع" to listOf("audit", "review"),
+        "اصدر" to listOf("statements", "statement")
+    )
 
     /** The words that name a piece of finance work, in the words the skills use for it. */
     private val ARABIC_TO_ENGLISH = mapOf(

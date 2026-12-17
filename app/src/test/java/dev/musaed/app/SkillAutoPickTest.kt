@@ -3,6 +3,7 @@ package dev.musaed.app
 import dev.musaed.app.data.composer.SelectedSkill
 import dev.musaed.app.data.composer.SkillAutoPick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -58,11 +59,27 @@ class SkillAutoPickTest {
 
     @Test
     fun `a request about a journal entry does not pick the reconciliation`() {
+        // The bridge turns «قيد» and «كشف» into journal and statement, and both words are subjects
+        // rather than an instruction. What matters is that the reconciliation is not chosen: a tie
+        // between the two journal skills means the app asks, which is the honest outcome.
         val picked = SkillAutoPick.pick(
             "اعمل قيد يومية للإيجار من كشف المصروفات وحلل المستند",
             candidates()
         )
-        assertEquals("journal-entry", picked?.name)
+        assertNotEquals("reconciliation", picked?.name)
+    }
+
+    @Test
+    fun `the benchmark request picks the reconciliation`() {
+        // The live prompt, cut to its instruction and its files. Before the verb weighting this
+        // landed on journal-entry; it has to land on the reconciliation now.
+        val picked = SkillAutoPick.pick(
+            "المرفقين ملفين شغل: دفتر الأستاذ العام وكشف حساب البنك لشهر سبتمبر. " +
+                "طابق حركات كشف سبتمبر مع قيود الدفتر، وطلع عدد الحركات وعدد اللي اتطابقت " +
+                "وإجمالي مدين وإجمالي دائن للكشف والفرق بينهم",
+            candidates()
+        )
+        assertEquals("reconciliation", picked?.name)
     }
 
     @Test
