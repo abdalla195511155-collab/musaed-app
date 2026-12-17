@@ -66,6 +66,11 @@ jobs:
       - name: Check the reconciliation workbook checks
         run: python3 .github/scripts/check-workbook.py --selftest
 
+      # The analytical step Claude performed and ours skipped: accumulated depreciation recalculated
+      # from months in service, the assets that disagree, and a total that is the sum of the rows.
+      - name: Check the depreciation analysis check
+        run: python3 .github/scripts/check-depreciation.py --selftest
+
       # A fixed sleep in a device test is a guess at how long something takes, and that class of
       # guess has already cost four runs. Only the poll interval inside UiTest.pollPause may sleep.
       - name: No device test guesses with a sleep

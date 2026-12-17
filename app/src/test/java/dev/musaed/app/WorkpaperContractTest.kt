@@ -91,6 +91,36 @@ class WorkpaperContractTest {
     }
 
     @Test
+    fun `a prep workpaper that skips the depreciation test is refused`() {
+        val store = store()
+        val result = ArtifactWriter.write(
+            store, "conv-1", "je-prep.xlsx", "xlsx", fullBody(),
+            contract = WorkpaperContracts.of("journal-entry-prep")
+        )
+        assertTrue("the posting alone is not the work: ${result.text}", result.isError)
+        assertTrue(result.text.contains("accumulated depreciation"))
+        assertTrue("nothing reached the files list", store.artifacts.value.isEmpty())
+    }
+
+    @Test
+    fun `a prep workpaper that performs it is written`() {
+        val store = store()
+        val withTest = fullBody().trimEnd() + "\n" + listOf(
+            "## فحص الاستهلاك",
+            "كود الأصل,الاستهلاك المتراكم بالدفاتر,المحتسب حتى 31 أغسطس,الفرق",
+            "FA-1001,36000,108000,72000",
+            "FA-1002,32000,38000,6000",
+            "FA-1003,81000,90000,9000",
+            "!!الإجمالي,,,87000"
+        ).joinToString("\n") + "\n"
+        val result = ArtifactWriter.write(
+            store, "conv-1", "je-prep.xlsx", "xlsx", withTest,
+            contract = WorkpaperContracts.of("journal-entry-prep")
+        )
+        assertFalse("the test is there and the workpaper passes: ${result.text}", result.isError)
+    }
+
+    @Test
     fun `a skill with no measured shape writes as before`() {
         val store = store()
         val result = ArtifactWriter.write(

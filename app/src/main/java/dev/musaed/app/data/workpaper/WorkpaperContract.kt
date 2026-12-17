@@ -38,8 +38,32 @@ data class WorkpaperContract(
      * The reference's own words: change a line in the analysis and the entry updates itself. It is
      * the most visible difference between a workpaper and a table of numbers.
      */
-    val needsFormulas: Boolean = false
+    val needsFormulas: Boolean = false,
+    /**
+     * The analytical steps the workpaper must have performed.
+     *
+     * Shape is not the whole of the work. Claude recalculated accumulated depreciation from each
+     * asset's in-service date and reported the three assets that do not agree, 87,000 in total; our
+     * run posted a correct journal and never performed that test, so the finding was missing from
+     * the answer. A step left to the model's judgement is a step that goes missing, so it is a
+     * requirement here like the sheets are.
+     */
+    val analyses: List<AnalysisRule> = emptyList()
 ) {
+
+    /**
+     * One analytical step, and what the workpaper has to show for having done it.
+     *
+     * [comparedRows] is the number of rows that must carry two numbers side by side: a table of the
+     * figures the step compared, not a sentence saying the step was done.
+     */
+    data class AnalysisRule(
+        val id: String,
+        val requirement: String,
+        val sheetNames: List<String>,
+        val words: List<String>,
+        val comparedRows: Int = 1
+    ) {
 
     /**
      * One sheet of the workpaper.
@@ -86,6 +110,10 @@ data class WorkpaperContract(
             append("Every line of the entry is a formula pointing at the analysis sheet ")
             append("(='تحليل الكشف'!B6), the totals are =SUM over those lines, and the check row ")
             append("must visibly break if a figure is typed wrong. ")
+        }
+        if (analyses.isNotEmpty()) {
+            append("The work is not only the posting: ")
+            analyses.forEach { rule -> append("${rule.requirement} ") }
         }
         append("Write the whole population out, row by row, not a summary of it.")
     }
@@ -137,6 +165,29 @@ data class WorkpaperContract(
                 problems += "the entry is pasted values: $typed of ${lines.size} lines carry no " +
                     "formula, and every line must point at the analysis sheet (='تحليل الكشف'!B6) " +
                     "with the totals as SUM formulas over those lines"
+            }
+        }
+        for (rule in analyses) {
+            val sheet = sheets.firstOrNull { candidate ->
+                rule.sheetNames.any { candidate.name.contains(it) }
+            }
+            if (sheet == null) {
+                problems += "the ${rule.id} step is missing: ${rule.requirement}"
+                continue
+            }
+            val body = sheet.rows.joinToString(" ") { row -> row.cells.joinToString(" ") }
+            val missing = rule.words.filterNot { body.contains(it) }
+            if (missing.isNotEmpty()) {
+                problems += "the ${rule.id} step does not show ${missing.joinToString("، ")}: " +
+                    rule.requirement
+            }
+            val compared = sheet.rows.count { row ->
+                row.cells.count { it.trim().toDoubleOrNull() != null } >= 2
+            }
+            if (compared < rule.comparedRows) {
+                problems += "the ${rule.id} step compares no figures: it needs ${
+                    rule.comparedRows
+                } rows carrying the two figures side by side"
             }
         }
         if (needsCheckRow && !hasCheckRow(sheets)) {
@@ -222,7 +273,34 @@ object WorkpaperContracts {
         needsFormulas = true
     )
 
-    private val ALL = listOf(JOURNAL_ENTRY)
+    /**
+     * journal-entry-prep, the skill Claude actually ran for this work, and the same four sheets.
+     *
+     * Its extra requirement is the one that separates a posting from an audit: the accumulated
+     * depreciation recalculated from each asset's months in service, the assets that do not agree,
+     * and the total. Claude found three and 87,000 understated; a run that posts a correct journal
+     * and skips the test answers a smaller question than the one asked.
+     */
+    val JOURNAL_ENTRY_PREP = WorkpaperContract(
+        skill = "journal-entry-prep",
+        aliases = listOf("قيد اليومية"),
+        sheets = JOURNAL_ENTRY.sheets,
+        minRows = JOURNAL_ENTRY.minRows,
+        needsFormulas = true,
+        analyses = listOf(
+            WorkpaperContract.AnalysisRule(
+                id = "accumulated depreciation",
+                requirement = "recalculate accumulated depreciation at the period end from each " +
+                    "asset's in-service date, name every asset whose book figure does not agree, " +
+                    "and give the total difference",
+                sheetNames = listOf("استهلاك", "الإهلاك", "depreciation"),
+                words = listOf("الدفاتر", "المحتسب", "الفرق"),
+                comparedRows = 1
+            )
+        )
+    )
+
+    private val ALL = listOf(JOURNAL_ENTRY_PREP, JOURNAL_ENTRY)
 
     /** The contract for a skill, by the name the model sees, or null when it has no measured shape. */
     fun of(skill: String?): WorkpaperContract? {
