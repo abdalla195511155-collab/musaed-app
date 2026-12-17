@@ -5,6 +5,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.uiautomator.Until
 import dev.musaed.app.data.ChatMessage
 import dev.musaed.app.data.ChatStatus
@@ -72,11 +77,90 @@ class BenchPerfTest : AppUiTest() {
         measuredTurn("bench-gl-2026.xlsx", "bench-statement-sep-2026.xlsx", PROMPT, "xlsx-statement")
     }
 
-    /** Variant B: the statement is the PDF a bank prints, which is the shape the app was built for. */
+    /**
+     * Variant B: the statement is the PDF a bank prints, which is the shape the app was built for.
+     *
+     * The finance plugin is installed first, because a skill can only be chosen from a catalog that
+     * exists: the xlsx variant stays as it was so it keeps comparing with the earlier runs, and this
+     * one answers the different question of whether the app picks the skill and follows it.
+     */
     @Test
     fun oneMeasuredTurnWithPdfStatement() {
         assumeTrue("no musaedApiKey was passed to the runner", apiKey != null)
+        installFinancePlugin()
         measuredTurn("bench-gl-2026.xlsx", "bench-statement-sep-2026.pdf", PROMPT_PDF, "pdf-statement")
+    }
+
+    /** Whether the finance plugin was installed before this turn, recorded in the report. */
+    private var financeInstalled = false
+
+    /**
+     * The finance plugin, imported from github.com over the real network, the way the live
+     * reconciliation test does it. Nothing about the turn is measured until it has landed.
+     */
+    private fun installFinancePlugin() {
+        step("install the finance plugin")
+        openImportScreen()
+        awaitTrue(15_000) { fieldCount() > 0 }
+        typeIntoField(0, "https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        var scanned = false
+        for (attempt in 1..2) {
+            step("scan the repository: attempt $attempt")
+            tap("افحص")
+            scanned = runCatching {
+                awaitTrue(120_000) { hasText("تثبيت") || hasText("GitHub رفض الطلب") }
+            }.isSuccess
+            step("scan attempt $attempt finished=$scanned refused=${hasText("GitHub رفض الطلب")}")
+            if (scanned) break
+        }
+        assertTrue(
+            "the scan did not reach the review screen in two attempts; the app says: " +
+                (if (hasText("GitHub رفض الطلب")) "GitHub refused the request" else "nothing"),
+            scanned && hasText("تثبيت")
+        )
+        scrollToExactText("تثبيت")
+        if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onAllNodesWithText("تثبيت", substring = false).onFirst().performClick()
+        step("install tapped")
+        var landed = runCatching {
+            awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+        }.isSuccess
+        if (!landed) {
+            compose.onAllNodesWithText("تثبيت", substring = false).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            landed = runCatching {
+                awaitTrue(45_000) { Graph.extensions.records.value.any { it.name == "finance" } }
+            }.isSuccess
+        }
+        financeInstalled = landed
+        step("finance installed=$landed: " + Graph.extensions.records.value.joinToString(",") { it.name })
+        assertTrue("the finance plugin did not install, so no skill could be chosen", landed)
+        goToNewChat()
+    }
+
+    /** The import screen, reached the way a person reaches it: the drawer, then the row. */
+    private fun openImportScreen() {
+        val hint = "الصق لينك ريبو GitHub"
+        for (attempt in 1..3) {
+            if (hasText(hint)) return
+            step("import screen: attempt $attempt")
+            if (hasText("تسجيل الخروج") || hasText("بحث في المحادثات")) {
+                back()
+                if (manualClock) compose.mainClock.advanceTimeBy(600)
+                compose.waitForIdle()
+            }
+            openDrawer()
+            if (manualClock) compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            tapLast("استيراد من GitHub")
+            if (manualClock) compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            val up = runCatching { awaitTrue(20_000) { hasText(hint) } }.isSuccess
+            step("import screen attempt $attempt up=$up")
+            if (up) return
+        }
+        throw AssertionError("the import screen never came up; on screen: " + screenText())
     }
 
     private fun measuredTurn(glFile: String, statementFile: String, prompt: String, variant: String) {
@@ -179,6 +263,7 @@ class BenchPerfTest : AppUiTest() {
         val report = JSONObject()
         report.put("prompt", prompt)
         report.put("variant", variant)
+        report.put("financeInstalled", financeInstalled)
         report.put("statementFile", statementFile)
         report.put("baseUrl", baseUrl)
         report.put("model", model)
