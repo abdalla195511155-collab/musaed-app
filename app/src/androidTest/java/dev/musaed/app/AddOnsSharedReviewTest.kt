@@ -47,11 +47,13 @@ class AddOnsSharedReviewTest : AppUiTest() {
                 if (ready()) return
                 status = serverError()
                 if (status != null) break
-                Thread.sleep(500)
+                pollPause(500)
             }
             if (status == null) return
             if (tried < attempts) {
-                Thread.sleep(5_000L * tried)
+                // The wait before a retry is a poll pause, not a sleep: the repo's own rule, and
+                // the same helper every other wait in this suite uses.
+                pollPause(5_000L * tried)
                 runCatching { tapExact("افحص") }
                 status = null
             }
