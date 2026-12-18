@@ -40,7 +40,7 @@ concurrency:
 jobs:
   # The shard list is computed here because a job cannot read matrix values in its own `if`.
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.set.outputs.shards }}
@@ -58,7 +58,7 @@ jobs:
 
   instrumented:
     needs: plan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -416,7 +416,7 @@ jobs:
   verdict:
     needs: instrumented
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
       - name: Checkout

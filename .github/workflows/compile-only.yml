@@ -26,7 +26,7 @@ on:
 
 jobs:
   compile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -44,8 +44,20 @@ jobs:
       # Both halves of the Kotlin tree: the app, and the instrumented tests. The instrumented
       # sources were the gap - a break in androidTest was invisible here and then cost a whole
       # emulator gate, which is the thing this job exists to prevent.
+      # The JVM the build runs on, printed so the next image change is visible here instead of
+      # as a parse error in the middle of a compile.
+      - name: Print the toolchain the build will use
+        run: |
+          java -version
+          echo "JAVA_HOME=$JAVA_HOME"
+
+      # -Dorg.gradle.java.home pins the daemon to the JDK set up above rather than whichever one
+      # the image puts on PATH: on 18 December 2026 the image started handing the build JDK 25 and
+      # Kotlin 1.9 could not parse its version string (java.lang.IllegalArgumentException: 25.0.5.1),
+      # which failed a compile before it compiled a line.
       - name: Compile the Kotlin sources
         run: |
           set -euo pipefail
           ./gradlew :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin \
+            -Dorg.gradle.java.home="$JAVA_HOME" \
             --no-daemon --stacktrace --console=plain

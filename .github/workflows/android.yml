@@ -29,7 +29,7 @@ jobs:
   # Fast gate: JVM unit tests and a debug APK in about two minutes, so a red build says why
   # long before the emulator has booted.
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -173,7 +173,7 @@ jobs:
   # arm64 only, prints the artifact's exact byte size, and uploads the artifact itself.
   release-size:
     if: ${{ github.event.inputs.release_arm64 == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
       # One place the version is written, read by the guard and by the build below it. On

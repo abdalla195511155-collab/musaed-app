@@ -9,11 +9,29 @@
 # this script let the second one through as a real failure: the emulator gate went red on a
 # plugin that simply had not downloaded, with no test having run at all.
 set -uo pipefail
+
+# Pin the JVM the build actually runs on, not the one on PATH.
+#
+# On 18 December 2026 a green build went red on identical code: the runner image started
+# handing the build a JDK 25, and Kotlin 1.9 cannot parse its version string - the compile
+# died with `java.lang.IllegalArgumentException: 25.0.5.1` from JavaVersion.parse before it
+# compiled a line. Pinning the runner image stops the image moving; pinning the JVM here
+# stops the build depending on whichever JDK the image happens to put on PATH. JAVA_HOME is
+# the JDK the workflow set up, so the two are the same thing by construction.
+GRADLE_JVM=()
+if [ -n "${JAVA_HOME:-}" ]; then
+  GRADLE_JVM=("-Dorg.gradle.java.home=$JAVA_HOME")
+fi
 max=${GRADLE_ATTEMPTS:-3}
 attempt=1
 while [ "$attempt" -le "$max" ]; do
   log=$(mktemp)
-  "$@" 2>&1 | tee "$log"
+  # The gradle call carries the pinned JVM; anything else runs exactly as given.
+  if [ "${1##*/}" = "gradlew" ]; then
+    ./gradlew "${GRADLE_JVM[@]}" "${@:2}" 2>&1 | tee "$log"
+  else
+    "$@" 2>&1 | tee "$log"
+  fi
   status=${PIPESTATUS[0]}
   if [ "$status" -eq 0 ]; then
     rm -f "$log"
