@@ -401,15 +401,18 @@ object ReconcileReport {
         // window it covers and, row by row, whether the posting is inside the statement's period.
         // A reader who adds up this sheet gets the whole file, and now the sheet tells them so
         // instead of leaving them to compare it with a one-month statement and wonder.
+        // The window goes in the column header, not on a line of its own: this sheet has to hold
+        // exactly one row per posting - the population gate counts them - and a title line would
+        // have made 3,000 postings read as 3,001.
+        val statementWindow = if (result.periodFrom != null && result.periodTo != null) {
+            Dates.printed(result.periodFrom) + " - " + Dates.printed(result.periodTo)
+        } else {
+            "غير مذكورة"
+        }
         blocks += "## دفتر الأستاذ\n" +
-            "الفترة: كل الملف من " +
-            (ledger.rows.minOfOrNull { it.date } ?: "غير مذكور") + " إلى " +
-            (ledger.rows.maxOfOrNull { it.date } ?: "غير مذكور") +
-            " (فترة الكشف: " + (result.periodFrom ?: "غير مذكورة") + " إلى " +
-            (result.periodTo ?: "غير مذكورة") + ")\n" +
             "م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع,البيان,مدين (قبض)," +
             "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)," +
-            "داخل فترة الكشف\n" +
+            "داخل فترة الكشف (" + statementWindow + ")\n" +
             ledger.rows.joinToString("\n") { posting ->
                 val pair = pairsByLedger[posting.index]
                 row(
@@ -631,7 +634,7 @@ object ReconcileReport {
         // number it lists is a field of a row that is already written, read back out of that row.
         // That is what keeps it from drifting - there is no second list of figures to keep in step,
         // and a row added to a sheet is documented the moment it exists.
-        ordered += sources(ordered)
+        ordered += sources(ordered, statementWindow)
 
         for (block in ordered) {
             if (out.length + block.length + 2 > maxChars) {
@@ -656,7 +659,7 @@ object ReconcileReport {
      * sheet covers. All of it is read back from the blocks that were just built, so a figure cannot
      * be documented as something it is not, and a row cannot exist without being listed.
      */
-    private fun sources(blocks: List<String>): String {
+    private fun sources(blocks: List<String>, window: String): String {
         val out = StringBuilder()
         out.append("## مصادر الأرقام والمعادلات\n")
         out.append(
@@ -693,7 +696,7 @@ object ReconcileReport {
                             field,
                             kind,
                             fields.getOrNull(2).orEmpty(),
-                            window.ifBlank { "الفترة في أعلى الشيت" },
+                            window.ifBlank { "غير مذكورة في هذا الشيت" },
                             if (field == "غير متاح") "غير متاح" else "مذكور"
                         )
                     ).append('\n')
