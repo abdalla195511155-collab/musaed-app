@@ -291,7 +291,18 @@ jobs:
         run: |
           set -uo pipefail
           shopt -s nullglob
-          books=(exports/*.xlsx)
+          # Only the reconciliation's workbook. The exports folder also holds the other skills'
+          # workbooks from the same session - audit support, close management, financial
+          # statements, journal entry - and judging those against the reconciliation's shape
+          # failed four files that were exactly what their own skills asked for. Their presence
+          # here is not a defect and this check is not their gate.
+          books=()
+          for candidate in exports/*.xlsx; do
+            case "$(basename "$candidate")" in
+              reconciliation-*) books+=("$candidate") ;;
+            esac
+          done
+          echo "reconciliation workbooks in this shard's exports: ${books[*]:-none}" 
           # This check belongs to the live reconciliation run, whose workbook has known figures.
           # A different class was asked for here, and its workbooks are checked against its own
           # ground truth outside the app rather than against the reconciliation's numbers.
@@ -321,8 +332,8 @@ jobs:
               echo "shard ${SHARD:-?} does not own the workbook; nothing to check here"
               exit 0
             fi
-            echo "shard ${SHARD:-?} ran the live test and wrote no workbook" >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::shard ${SHARD:-?} ran the live test and wrote no workbook"
+            echo "shard ${SHARD:-?} ran the live test and wrote no reconciliation workbook (exports holds: $(ls exports 2>/dev/null | tr '\n' ' '))" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::shard ${SHARD:-?} ran the live test and wrote no reconciliation workbook"
             exit 1
           fi
           echo "shard ${SHARD:-?} owns the workbook: $(printf '%s ' "${books[@]}")" >> "$GITHUB_STEP_SUMMARY"
