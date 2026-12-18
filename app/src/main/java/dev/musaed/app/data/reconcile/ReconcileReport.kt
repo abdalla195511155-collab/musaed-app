@@ -397,9 +397,19 @@ object ReconcileReport {
         // 2. All posted ledger lines, in source order. Match metadata is present only when a
         // pair actually exists. The summary sums this complete ledger, not just matched lines.
         val pairsByLedger = result.pairs.associateBy { it.ledger.index }
+        // The ledger sheet keeps every posting - that is what earns it its place - but it says which
+        // window it covers and, row by row, whether the posting is inside the statement's period.
+        // A reader who adds up this sheet gets the whole file, and now the sheet tells them so
+        // instead of leaving them to compare it with a one-month statement and wonder.
         blocks += "## دفتر الأستاذ\n" +
+            "الفترة: كل الملف من " +
+            (ledger.rows.minOfOrNull { it.date } ?: "غير مذكور") + " إلى " +
+            (ledger.rows.maxOfOrNull { it.date } ?: "غير مذكور") +
+            " (فترة الكشف: " + (result.periodFrom ?: "غير مذكورة") + " إلى " +
+            (result.periodTo ?: "غير مذكورة") + ")\n" +
             "م,رقم الصف بالملف,التاريخ,رقم القيد,رقم المستند,النوع,البيان,مدين (قبض)," +
-            "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)\n" +
+            "دائن (دفع),الصافي,حالة المطابقة,رقم حركة الكشف,فرق التاريخ (يوم)," +
+            "داخل فترة الكشف\n" +
             ledger.rows.joinToString("\n") { posting ->
                 val pair = pairsByLedger[posting.index]
                 row(
@@ -415,7 +425,8 @@ object ReconcileReport {
                     Money.format(posting.signed),
                     if (pair == null) "غير مطابق" else "مطابق 1:1",
                     pair?.bank?.index?.toString().orEmpty(),
-                    pair?.dayGap?.toString().orEmpty()
+                    pair?.dayGap?.toString().orEmpty(),
+                    if (result.inPeriod(posting.date)) "نعم" else "لا"
                 )
             } + "\n"
 
