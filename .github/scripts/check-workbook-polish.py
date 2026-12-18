@@ -37,6 +37,10 @@ def build(path):
     sheet["B3"] = 100.10
     sheet["A4"] = "الرصيد"
     sheet["B4"] = "=SUM(B2:B3)"
+    # A money value openpyxl writes with sixteen significant digits: 613843.07 is saved as
+    # 613843.0699999999, and it is the same double, so only the digits on disk show it.
+    sheet["A11"] = "رصيد افتتاحي"
+    sheet["B11"] = 613843.07
     sheet["A5"] = "الفرق"
     # 3063.37000000011 is what 3063.37 + 1e-11 looks like once binary floats have had it.
     sheet["B5"] = "=B4-B3+0.00000000001"
@@ -104,8 +108,26 @@ def main():
             failures.append("residue was not rounded: %s" % report)
         if report.get("labels", 0) < 1:
             failures.append("the leading sign was left in the Arabic label: %s" % report)
+        if report.get("cleaned", 0) < 1:
+            failures.append("no serialized residue was cleaned: %s" % report)
         if report.get("errors_fixed", 0) < 2:
             failures.append("an error value was left in the workbook: %s" % report)
+
+        # The residue has to be gone from the digits on disk, not only from the value openpyxl
+        # hands back: 613843.07 and 613843.0699999999 are the same double, so a value comparison
+        # cannot tell them apart, and openpyxl writes every float with sixteen significant digits.
+        import re
+        import zipfile
+
+        noisy = []
+        with zipfile.ZipFile(book) as archive:
+            for name in sorted(archive.namelist()):
+                if not (name.startswith("xl/worksheets/sheet") and name.endswith(".xml")):
+                    continue
+                for found in re.findall(rb"<v>(-?\d+\.\d{3,})</v>", archive.read(name)):
+                    noisy.append((name, found.decode("ascii")))
+        if noisy:
+            failures.append("numbers are still written with residue: %s" % (noisy[:4],))
 
         values = openpyxl.load_workbook(book, data_only=True)["التسوية البنكية"]
         formulas = openpyxl.load_workbook(book)["التسوية البنكية"]

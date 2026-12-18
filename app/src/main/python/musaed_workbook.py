@@ -802,13 +802,68 @@ def _layout(workbook):
     return changed
 
 
+
+# A number written with more decimals than a two-decimal value needs, in a saved sheet part.
+_SERIALIZED = re.compile(rb"(<v>)(-?\d+\.\d{3,})(</v>)")
+
+
+def _clean_serialized_numbers(path):
+    """Round the residue out of the numbers as they are written, not just as they are held.
+
+    openpyxl serialises every float with sixteen significant digits, so a money cell of 613843.07
+    lands in the file as 613843.0699999999. The cell's format still shows two decimals, which is
+    why this survived: it is invisible in Excel and plain in every other reader. The rule is the
+    one the rest of this module uses - a value within a millionth of a two-decimal number was
+    rounded by binary arithmetic, anything further away was authored with its precision and stays.
+    """
+    cleaned = 0
+    try:
+        with zipfile.ZipFile(path) as archive:
+            parts = [(item, archive.read(item.filename)) for item in archive.infolist()]
+    except Exception:
+        return 0
+
+    def fix(match):
+        nonlocal cleaned
+        text = match.group(2).decode("ascii")
+        try:
+            value = float(text)
+        except ValueError:
+            return match.group(0)
+        rounded = round(value, 2)
+        # The residue and the money it stands for are the same double, so "rounded == value" is
+        # true here and cannot be the test. What marks residue is the digits on disk: more of them
+        # than a two-decimal number needs, within a millionth of one.
+        if abs(value - rounded) > RESIDUE:
+            return match.group(0)
+        cleaned += 1
+        out = ("%.2f" % rounded).rstrip("0").rstrip(".")
+        return match.group(1) + out.encode("ascii") + match.group(3)
+
+    handle, temporary = tempfile.mkstemp(suffix=".xlsx")
+    os.close(handle)
+    try:
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as out:
+            for item, body in parts:
+                if item.filename.startswith("xl/worksheets/sheet") and item.filename.endswith(".xml"):
+                    body = _SERIALIZED.sub(fix, body)
+                out.writestr(item, body)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        return 0
+    return cleaned
+
 def polish(path, keep_original=False):
     """Fixes residue, formats and cached formula values on an xlsx in place.
 
     Returns a small report; never raises, and never leaves a damaged file behind: the polished
     workbook is written to a temporary file and only replaces the original when it reopens.
     """
-    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "headers": 0, "styled": 0, "aligned": 0, "reason": ""}
+    report = {"ok": False, "rounded": 0, "formatted": 0, "formulas": 0, "cached": 0, "labels": 0, "errors_fixed": 0, "headers": 0, "styled": 0, "aligned": 0, "cleaned": 0, "reason": ""}
     if openpyxl is None:
         report["reason"] = "openpyxl is not available"
         return report
@@ -837,6 +892,12 @@ def polish(path, keep_original=False):
         workbook.save(temporary)
         cached = _write_cached_values(temporary, computed, path, workbook)
         report["cached"] = cached
+        # openpyxl writes a number with sixteen significant digits, so the value 613843.07 is
+        # saved as 613843.0699999999. Excel shows the cell's format and nobody notices, but the
+        # number in the file is not the money it stands for: every reader that takes the value
+        # gets the residue, and a sum of them drifts. This is the same residue rule as
+        # _round_and_format, applied where it survives - the digits on disk.
+        report["cleaned"] = _clean_serialized_numbers(temporary)
         if cached == 0 and report["formulas"] > 0:
             sample = _formula_sample(path)
             report["reason"] = "no formula cell matched its sheet part; first formula cell: %s" % sample
