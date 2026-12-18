@@ -256,10 +256,14 @@ class FinanceChatFlowTest : AppUiTest() {
             val names = Regex("<sheet name=\"([^\"]+)\"").findAll(workbook)
                 .map { it.groupValues[1] }.toList()
             assertEquals(
-                "the request's three sheets, then the contract's four, in that order",
+                // The owner approved an eighth sheet after this test was written: the one that
+                // says where every number came from. It comes last, so the seven keep the order a
+                // reader of the earlier workbooks expects.
+                "the request's three sheets, the contract's four, then the documentation",
                 listOf(
                     "المطابقة", "ملخص", "شهري",
-                    "التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"
+                    "التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية",
+                    "مصادر الأرقام والمعادلات"
                 ),
                 names
             )
