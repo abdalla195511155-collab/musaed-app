@@ -79,13 +79,35 @@ class WorkbookStyleTest {
      * workbook held the contract's four sheets in that order. It now opens with the three the
      * request names - «المطابقة»، «ملخص»، «شهري» - and the contract's sheets follow, so a position
      * says nothing about which sheet is which. The name does.
+     *
+     * [marker] is either markup the sheet carries itself (a merged range) or a word a cell prints
+     * (a column header). A word is not in the sheet part at all: this writer, like Excel, keeps
+     * every text cell in `xl/sharedStrings.xml` and puts only its index in the cell, so a search of
+     * the sheet body for the word finds nothing and a search of the shared table for the index
+     * finds the sheet. Both are accepted here, and a word is looked up both ways.
      */
     private fun sheetPart(marker: String): String {
         val all = parts(report())
+        val index = sharedStrings(all).indexOf(marker)
+        val cell = if (index < 0) null else "t=\"s\"><v>$index</v>"
         val found = all.entries.firstOrNull { (path, body) ->
-            path.startsWith("xl/worksheets/sheet") && body.contains(marker)
+            path.startsWith("xl/worksheets/sheet") &&
+                (body.contains(marker) || (cell != null && body.contains(cell)))
         }
         return found?.value ?: error("no worksheet holds «$marker»")
+    }
+
+    /** The workbook's shared string table, in the order the cells index into it. */
+    private fun sharedStrings(parts: Map<String, String>): List<String> {
+        val table = parts["xl/sharedStrings.xml"].orEmpty()
+        return Regex("<si>(.*?)</si>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(table)
+            .map { item ->
+                Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
+                    .findAll(item.groupValues[1])
+                    .joinToString("") { part -> part.groupValues[1] }
+            }
+            .toList()
     }
 
     /** The summary sheet, found by the merged note rows only it has. */

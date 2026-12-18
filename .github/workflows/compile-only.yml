@@ -41,9 +41,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Both halves of the Kotlin tree: the app, and the instrumented tests. The instrumented
-      # sources were the gap - a break in androidTest was invisible here and then cost a whole
-      # emulator gate, which is the thing this job exists to prevent.
+      # Every Kotlin source set the gates compile: the app, the instrumented tests, and the unit
+      # tests. Each was a gap in turn - a break in androidTest was invisible here and cost a whole
+      # emulator gate, and a break in the unit-test tree was invisible here and cost a whole unit
+      # gate, which is the thing this job exists to prevent. The unit-test tree is compiled and not
+      # run: running it here would make this a gate, and the gates stay the unit suite and the
+      # emulator suite.
       # The JVM the build runs on, printed so the next image change is visible here instead of
       # as a parse error in the middle of a compile.
       - name: Print the toolchain the build will use
@@ -59,5 +62,6 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin \
+            :app:compileDebugUnitTestKotlin \
             -Dorg.gradle.java.home="$JAVA_HOME" \
             --no-daemon --stacktrace --console=plain
