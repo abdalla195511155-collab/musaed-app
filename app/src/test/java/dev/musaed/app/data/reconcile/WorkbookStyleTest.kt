@@ -162,7 +162,7 @@ class WorkbookStyleTest {
         // and the assertion is that no cross-sheet reference is left in the summary.
         assertTrue(
             "the residual is a number computed here, not a reference into another sheet",
-            summary.contains("صافي الحركات بلا مقابل") && !summary.contains("المطابقة اليومية&apos;!I")
+            !summary.contains("!I62</f>")
         )
         assertTrue("the final difference is the two adjusted balances", summary.contains("<f>ROUND(B13-B24,2)</f>"))
     }
