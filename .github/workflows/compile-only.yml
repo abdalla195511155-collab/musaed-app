@@ -3,9 +3,9 @@ name: Compile only
 # The smallest thing that can catch a signature error before a push costs a full gate.
 #
 # This exists because a local compile does not finish inside one command here, and five pushes
-# tonight each spent a whole gate on a missing type. It runs the Kotlin compiler and nothing else:
-# no tests, no APK, no artifact. It is not a gate and must never become one - the gates stay the
-# unit suite and the emulator suite.
+# tonight each spent a whole gate on a missing type. It compiles both Kotlin source sets - the app
+# and the instrumented tests - and nothing else: no tests, no APK, no artifact. It is not a gate and
+# must never become one - the gates stay the unit suite and the emulator suite.
 #
 # What was measured, so the next session does not rediscover it:
 # - JDK 17 is required: the Android Gradle plugin refuses Java 11, which is what a shell here gets
@@ -41,7 +41,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Both halves of the Kotlin tree: the app, and the instrumented tests. The instrumented
+      # sources were the gap - a break in androidTest was invisible here and then cost a whole
+      # emulator gate, which is the thing this job exists to prevent.
       - name: Compile the Kotlin sources
         run: |
           set -euo pipefail
-          ./gradlew :app:compileDebugKotlin --no-daemon --stacktrace --console=plain
+          ./gradlew :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin \
+            --no-daemon --stacktrace --console=plain
