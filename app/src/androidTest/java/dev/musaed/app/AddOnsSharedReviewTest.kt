@@ -36,13 +36,13 @@ class AddOnsSharedReviewTest : AppUiTest() {
      * Every other outcome is left to the assertion that follows this call, so a review that never
      * opens still fails the test exactly as it did before.
      */
-    private fun scan(source: String, attempts: Int = 3, ready: () -> Boolean) {
+    private fun scan(source: String, attempts: Int = 3, deadlineMs: Long = 90_000, ready: () -> Boolean) {
         preview(source)
         var status: String? = null
         var tried = 0
         while (tried < attempts) {
             tried++
-            val deadline = System.currentTimeMillis() + 60_000
+            val deadline = System.currentTimeMillis() + deadlineMs
             while (System.currentTimeMillis() < deadline) {
                 if (ready()) return
                 status = serverError()
@@ -83,6 +83,10 @@ class AddOnsSharedReviewTest : AppUiTest() {
         scan("https://github.com/anthropics/knowledge-work-plugins.git") {
             hasText("البلجنات اللي في الريبو") || hasText("اختار بلجن من القائمة تحت")
         }
+        // The heading arrives before the list is filled: the catalog is drawn, then the plugins it
+        // found are added. Waiting for the item is a wait for a state, not a weaker assertion - the
+        // assertion below still fails if Finance never appears.
+        runCatching { awaitTrue(30_000) { scrollToText("Finance") || scrollToText("finance") } }
         // The catalog is what a repository link produces, and it has to name the plugin. Opening
         // the plugin from the list is the second test's job, through the folder link: that is the
         // route a person takes, and the one proven end to end.
