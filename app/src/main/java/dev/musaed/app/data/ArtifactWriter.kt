@@ -185,17 +185,6 @@ object ArtifactWriter {
         format: String,
         content: String,
         /**
-         * How many characters of content one file may carry.
-         *
-         * MAX_CHARS is the limit for a body the model typed: it is prose, and a model that pastes
-         * half a million characters into a tool call is doing the work in the wrong place. It is
-         * not a limit on rows the app itself produced. The reconciliation workbook is built from
-         * the parsers, and a real one is 464,229 characters - 3,000 ledger postings, 1,500 statement
-         * rows and a daily sheet - so holding it to the prose limit refused the app's own correct
-         * workpaper with "split it into more than one file".
-         */
-        maxChars: Int = MAX_CHARS,
-        /**
          * The tool call that is writing this file. The store stamps it on the record, so the turn
          * that ran the call can show the exact file it produced, not one of the same name.
          */
@@ -226,7 +215,19 @@ object ArtifactWriter {
          * while the other three already asked: the permission is checked here, where the file is
          * actually written, so no caller can forget to pass it on.
          */
-        allowCsv: Boolean = false
+        allowCsv: Boolean = false,
+        /**
+         * How many characters of content one file may carry.
+         *
+         * MAX_CHARS is the limit for a body the model typed: it is prose, and a model that pastes
+         * half a million characters into a tool call is doing the work in the wrong place. It is
+         * not a limit on rows the app itself produced. The reconciliation workbook is built from
+         * the parsers, and a real one is 464,229 characters - 3,000 ledger postings, 1,500 statement
+         * rows and a daily sheet - so holding it to the prose limit refused the app's own correct
+         * workpaper with "split it into more than one file". It sits last so every positional
+         * caller keeps its argument order.
+         */
+        maxChars: Int = MAX_CHARS
     ): McpToolResult {
         val cleanFormat = format.trim().lowercase()
         if (cleanFormat != FORMAT_CSV && cleanFormat != FORMAT_XLSX &&
