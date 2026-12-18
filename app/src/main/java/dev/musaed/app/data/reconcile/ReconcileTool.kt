@@ -30,6 +30,9 @@ import java.io.File
  */
 object ReconcileTool {
 
+    /** Enough for a year of statements: a month of 3,000 postings is 464,229 characters. */
+    private const val RECONCILIATION_MAX_CHARS = 4_000_000
+
     /** A tool of the app's own, sharing the built-in server name with [SkillFiles] and [ArtifactWriter]. */
     const val SERVER = "musaed"
     const val TOOL = "reconcile_files"
@@ -129,6 +132,9 @@ object ReconcileTool {
             name = name,
             format = ArtifactWriter.FORMAT_XLSX,
             content = content,
+            // Every row in this file came from the parsers, not from the model's output, so it is
+            // held to the size a real reconciliation needs rather than to the limit for prose.
+            maxChars = RECONCILIATION_MAX_CHARS,
             callId = callId,
             // This is the one workbook held to the reference a finance person reads: its widths and
             // its merged note lines are the reference's own, and the style is asked for by name
