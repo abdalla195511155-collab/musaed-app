@@ -170,10 +170,20 @@ object WorkpaperGate {
         val wanted = names.map { it.trim().lowercase() }
         val exact = sheets.indexOfFirst { it.name.trim().lowercase() in wanted }
         if (exact >= 0) return exact
-        return sheets.indexOfFirst { sheet ->
+        // No exact name: take the most specific name that matches. A short alias must never steal
+        // the sheet a long name describes - «المطابقة» is a prefix of «المطابقة اليومية», and
+        // matching it first put the request's sheet in the daily one's place.
+        var best = -1
+        var bestLength = 0
+        sheets.forEachIndexed { index, sheet ->
             val name = sheet.name.trim().lowercase()
-            wanted.any { name.contains(it) }
+            val longest = wanted.filter { name.contains(it) }.maxOfOrNull { it.length } ?: 0
+            if (longest > bestLength) {
+                bestLength = longest
+                best = index
+            }
         }
+        return best
     }
 
     private fun factsProblems(

@@ -76,13 +76,19 @@ class WorkbookStyleTest {
      * request names - «المطابقة»، «ملخص»، «شهري» - and the contract's sheets follow, so a position
      * says nothing about which sheet is which. The name does.
      */
-    private fun sheetPart(name: String): String {
+    private fun sheetPart(marker: String): String {
         val all = parts(report())
         val found = all.entries.firstOrNull { (path, body) ->
-            path.startsWith("xl/worksheets/sheet") && body.contains(name)
+            path.startsWith("xl/worksheets/sheet") && body.contains(marker)
         }
-        return found?.value ?: error("no worksheet holds «$name»")
+        return found?.value ?: error("no worksheet holds «$marker»")
     }
+
+    /** The summary sheet, found by the merged note rows only it has. */
+    private fun summarySheet(): String = sheetPart("<mergeCells")
+
+    /** The ledger sheet, found by its own status column, which no other sheet carries. */
+    private fun ledgerSheet(): String = sheetPart("حالة المطابقة")
 
     @Test
     fun `the fonts, the money format and the header fill are the reference's own`() {
@@ -99,7 +105,7 @@ class WorkbookStyleTest {
 
     @Test
     fun `the summary's note rows are merged across its three columns`() {
-        val summary = sheetPart("التسوية البنكية")
+        val summary = summarySheet()
         assertTrue("the sheet declares merged ranges", summary.contains("<mergeCells count=\"6\">"))
         for (row in 34..39) {
             assertTrue(
@@ -111,7 +117,7 @@ class WorkbookStyleTest {
 
     @Test
     fun `the derived figures are formulas that point at the right sheets, not answers`() {
-        val summary = sheetPart("التسوية البنكية")
+        val summary = summarySheet()
         assertTrue("the computed closing sums the statement side", summary.contains("<f>SUM(B5:B7)</f>"))
         assertTrue("the check subtracts the printed closing", summary.contains("<f>ROUND(B8-B9,2)</f>"))
         assertTrue("the adjusted bank balance uses the two transit rows", summary.contains("<f>B9+B11-B12</f>"))
@@ -133,7 +139,7 @@ class WorkbookStyleTest {
     @Test
     fun `ledger sheet includes matched and unmatched postings and agrees with the attached GL`() {
         val xml = parts(report())
-        val ledger = sheetPart("دفتر الأستاذ")
+        val ledger = ledgerSheet()
         fun sumColumn(col: String): java.math.BigDecimal = Regex(
             "<c r=\"" + col + "([0-9]+)\"(?![^>]*\\bt=)[^>]*><v>(-?[0-9.]+)</v></c>"
         ).findAll(ledger).filter { it.groupValues[1].toInt() > 1 }.fold(java.math.BigDecimal.ZERO) { sum, cell ->
