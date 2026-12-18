@@ -481,17 +481,30 @@ object ReconcileReport {
         fun figure(label: String, value: String) {
             figures.append(row(label, value)).append('\n')
         }
+        // Every count and total here is over the statement's own accounting period. The ledger
+        // file covers nine months and the statement covers one, and the summary used to print the
+        // ledger whole beside it: «قيود بلا حركة في الكشف 1800» was 3,000 - 1,200 across the year,
+        // and the two "difference" rows were the nine-month ledger against a one-month statement.
+        // The period, not the match window, decides membership - see Reconciliation.inPeriod.
+        val periodNote = listOfNotNull(result.periodFrom, result.periodTo).joinToString(" إلى ")
+        figure("فترة المطابقة (من الكشف)", periodNote.ifBlank { "غير مذكورة في الكشف" })
         figure("عدد حركات الكشف", statement.rows.size.toString())
         figure("حركات مطابقة", result.pairs.size.toString())
-        figure("حركات غير مطابقة", result.bankOnly.size.toString())
-        figure("قيود الدفتر", ledger.rows.size.toString())
-        figure("قيود بلا حركة في الكشف", result.ledgerOnly.size.toString())
+        figure("حركات غير مطابقة (بالكشف)", result.bankOnly.size.toString())
+        figure("قيود الدفتر في الفترة", result.ledgerInPeriod.size.toString())
+        figure("قيود بلا حركة في الكشف (في الفترة)", result.ledgerOnlyInPeriod.size.toString())
         figure("إجمالي مدين الكشف", Money.format(statement.outTotal))
         figure("إجمالي دائن الكشف", Money.format(statement.inTotal))
-        figure("إجمالي مدين الدفتر", Money.format(ledger.inTotal))
-        figure("إجمالي دائن الدفتر", Money.format(ledger.outTotal))
-        figure("الفرق في الحركة الداخلة", Money.format(ledger.inTotal - statement.inTotal))
-        figure("الفرق في الحركة الخارجة", Money.format(ledger.outTotal - statement.outTotal))
+        figure("إجمالي مدين الدفتر في الفترة", Money.format(result.ledgerInPeriodDebit))
+        figure("إجمالي دائن الدفتر في الفترة", Money.format(result.ledgerInPeriodCredit))
+        figure(
+            "الفرق في الحركة الداخلة (الفترة)",
+            Money.format(result.ledgerInPeriodDebit - statement.outTotal)
+        )
+        figure(
+            "الفرق في الحركة الخارجة (الفترة)",
+            Money.format(result.ledgerInPeriodCredit - statement.inTotal)
+        )
         figure("طريقة مقابلة الأعمدة", result.conventionEvidence)
 
         // January to September, the months the ledger covers, whether or not a month has postings:

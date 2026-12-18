@@ -59,6 +59,41 @@ data class Reconciliation(
 
     val matchedBankTotal: Double get() = Money.round2(pairs.sumOf { it.bank.amount })
     val matchedLedgerTotal: Double get() = Money.round2(pairs.sumOf { it.ledger.signed })
+
+    /**
+     * The statement's own accounting period: the earliest and latest date printed on it.
+     *
+     * This is the only thing that decides whether a posting belongs to the reconciliation. The
+     * ±N-day window is a search window - it proposes a counterpart on the other file - and using
+     * it for membership would pull August and October postings into September's totals, which is
+     * the defect this whole change exists to remove: a one-month statement compared with a
+     * nine-month ledger and the gap presented as the month's difference.
+     */
+    val periodFrom: String? get() = statement.periodFrom
+    val periodTo: String? get() = statement.periodTo
+
+    /** Whether a posting's own date falls inside the statement's accounting period. */
+    fun inPeriod(date: String): Boolean {
+        val from = periodFrom ?: return false
+        val to = periodTo ?: return false
+        if (date.length < 10) return false
+        return date >= from && date <= to
+    }
+
+    /** The ledger postings that belong to the reconciliation: their own date inside the period. */
+    val ledgerInPeriod: List<LedgerRow> get() = ledger.rows.filter { inPeriod(it.date) }
+
+    /** The unmatched postings that belong to it, on the same rule. */
+    val ledgerOnlyInPeriod: List<UnmatchedLedger> get() = ledgerOnly.filter { inPeriod(it.row.date) }
+
+    val ledgerInPeriodDebit: Double
+        get() = Money.round2(ledgerInPeriod.sumOf { it.debit })
+    val ledgerInPeriodCredit: Double
+        get() = Money.round2(ledgerInPeriod.sumOf { it.credit })
+    val ledgerOnlyInPeriodIn: Double
+        get() = Money.round2(ledgerOnlyInPeriod.filter { it.row.signed > 0 }.sumOf { it.row.signed })
+    val ledgerOnlyInPeriodOut: Double
+        get() = Money.round2(ledgerOnlyInPeriod.filter { it.row.signed < 0 }.sumOf { -it.row.signed })
 }
 
 object Reconciler {
