@@ -86,6 +86,21 @@ data class Reconciliation(
     /** The unmatched postings that belong to it, on the same rule. */
     val ledgerOnlyInPeriod: List<UnmatchedLedger> get() = ledgerOnly.filter { inPeriod(it.row.date) }
 
+    /**
+     * The postings the statement's period does not cover, counted by their own dates.
+     *
+     * This is the annual figure, and it is counted - every posting whose date falls outside the
+     * period - never derived as "the whole file minus what matched", because a derived figure
+     * cannot tell a posting outside the period from one that was dropped for having no date.
+     */
+    val ledgerOutsidePeriod: List<LedgerRow> get() = ledger.rows.filterNot { inPeriod(it.date) }
+    val ledgerOnlyOutsidePeriod: List<UnmatchedLedger>
+        get() = ledgerOnly.filterNot { inPeriod(it.row.date) }
+    val ledgerOutsidePeriodDebit: Double
+        get() = Money.round2(ledgerOutsidePeriod.sumOf { it.debit })
+    val ledgerOutsidePeriodCredit: Double
+        get() = Money.round2(ledgerOutsidePeriod.sumOf { it.credit })
+
     val ledgerInPeriodDebit: Double
         get() = Money.round2(ledgerInPeriod.sumOf { it.debit })
     val ledgerInPeriodCredit: Double

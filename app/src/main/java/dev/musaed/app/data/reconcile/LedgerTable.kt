@@ -61,7 +61,16 @@ data class LedgerTable(
     val layout: LedgerLayout?,
     val opening: Double?,
     val closing: Double?,
-    val problems: List<String>
+    val problems: List<String>,
+    /**
+     * Rows the file holds that carry money but no date the reader could parse.
+     *
+     * They are not postings, because a posting without a date cannot be placed in a period, and
+     * they are not nothing either: the workbook used to drop them before anything counted them, so
+     * every count in it could be short without a word. They are counted here and printed on their
+     * own line, in neither the period figure nor the annual one.
+     */
+    val undated: Int = 0
 ) {
     val inTotal: Double get() = Money.round2(rows.sumOf { it.debit })
     val outTotal: Double get() = Money.round2(rows.sumOf { it.credit })
@@ -133,8 +142,16 @@ object LedgerTableBuilder {
         val references = labelledColumns(table)
 
         val rows = ArrayList<LedgerRow>()
+        var undated = 0
         for (row in 0 until table.rowCount) {
-            val date = dateAt(table, dateColumn, row) ?: continue
+            val date = dateAt(table, dateColumn, row) ?: run {
+                // A row with money on it and no readable date is kept as a count, never dropped in
+                // silence: the workbook says how many there are and leaves them out of every total.
+                val d = table.cell(row, debitColumn)?.number ?: 0.0
+                val c = table.cell(row, creditColumn)?.number ?: 0.0
+                if (Money.cents(d) != 0L || Money.cents(c) != 0L) undated++
+                continue
+            }
             val debit = table.cell(row, debitColumn)?.number ?: 0.0
             val credit = table.cell(row, creditColumn)?.number ?: 0.0
             if (Money.cents(debit) == 0L && Money.cents(credit) == 0L) {
@@ -181,7 +198,8 @@ object LedgerTableBuilder {
             ),
             opening = openingAmount,
             closing = closing,
-            problems = problems
+            problems = problems,
+            undated = undated
         )
     }
 

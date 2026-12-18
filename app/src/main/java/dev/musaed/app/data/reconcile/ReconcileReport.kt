@@ -490,7 +490,7 @@ object ReconcileReport {
         figure("فترة المطابقة (من الكشف)", periodNote.ifBlank { "غير مذكورة في الكشف" })
         figure("عدد حركات الكشف", statement.rows.size.toString())
         figure("حركات مطابقة", result.pairs.size.toString())
-        figure("حركات غير مطابقة (بالكشف)", result.bankOnly.size.toString())
+        figure("حركات غير مطابقة (بالكشف، داخل الفترة)", result.bankOnly.size.toString())
         figure("قيود الدفتر في الفترة", result.ledgerInPeriod.size.toString())
         figure("قيود بلا حركة في الكشف (في الفترة)", result.ledgerOnlyInPeriod.size.toString())
         figure("إجمالي مدين الكشف", Money.format(statement.outTotal))
@@ -506,6 +506,37 @@ object ReconcileReport {
             Money.format(result.ledgerInPeriodCredit - statement.inTotal)
         )
         figure("طريقة مقابلة الأعمدة", result.conventionEvidence)
+
+        // Outside the reconciliation, on its own heading with its own basis, because a nine-month
+        // figure sitting among September's reads as part of September's result - which is exactly
+        // how 1,800 came to be read as the month's unmatched postings.
+        figures.append(row("", "")).append('\n')
+        figures.append(
+            row("نطاق سنوي - خارج المطابقة (يناير إلى سبتمبر 2026)", "ليس من نتيجة الشهر")
+        ).append('\n')
+        figures.append(
+            row(
+                "أساس الحساب",
+                "قيود الدفتر التي يقع تاريخها خارج فترة الكشف المذكورة أعلاه، معدودة قيداً قيداً"
+            )
+        ).append('\n')
+        figure("قيود الدفتر خارج الفترة (يناير-سبتمبر)", result.ledgerOutsidePeriod.size.toString())
+        figure(
+            "قيود بلا حركة في الكشف (خارج الفترة، يناير-سبتمبر)",
+            result.ledgerOnlyOutsidePeriod.size.toString()
+        )
+        figure("إجمالي مدين الدفتر خارج الفترة", Money.format(result.ledgerOutsidePeriodDebit))
+        figure("إجمالي دائن الدفتر خارج الفترة", Money.format(result.ledgerOutsidePeriodCredit))
+        figure(
+            "قيود بلا تاريخ مقروء",
+            if (ledger.undated == 0) "0" else ledger.undated.toString() + " (خارج كل من الفترتين)"
+        )
+        figures.append(
+            row(
+                "ملاحظة",
+                "الأرقام أعلاه لا تدخل في مطابقة الشهر ولا في أي فرق من فروقها"
+            )
+        ).append('\n')
 
         // January to September, the months the ledger covers, whether or not a month has postings:
         // a month missing from the table reads as a month with no money in it.
