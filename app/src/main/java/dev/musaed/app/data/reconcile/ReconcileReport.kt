@@ -185,6 +185,10 @@ object ReconcileReport {
         val dayLines = ArrayList<DayLine>()
         var runningGap = 0.0
         for (day in dayKeys.sorted()) {
+            // The daily sheet is the September reconciliation day by day, so a day the statement
+            // does not cover is not on it. Nine months of days beside a one-month statement is the
+            // same defect as the year-wide counts, one sheet over.
+            if (!result.inPeriod(day)) continue
             val ledgerIn = ledger.rows.filter { it.date == day }.sumOf { it.debit }
             val ledgerOut = ledger.rows.filter { it.date == day }.sumOf { it.credit }
             val bankIn = statement.rows.filter { it.date == day && it.amount > 0 }.sumOf { it.amount }
@@ -316,14 +320,16 @@ object ReconcileReport {
         summary.append(row("بنود تحتاج مراجعة", "", "")).append('\n')
         summary.append(
             row(
-                "قيود بالدفتر بلا حركة بالكشف",
-                result.ledgerOnly.size.toString(),
-                "بإجمالي " + Money.format(ledgerOnlyIn) + " قبض و" + Money.format(ledgerOnlyOut) + " دفع"
+                "قيود بالدفتر بلا حركة بالكشف (داخل فترة الكشف)",
+                result.ledgerOnlyInPeriod.size.toString(),
+                "بإجمالي " + Money.format(result.ledgerOnlyInPeriodIn) + " قبض و" +
+                    Money.format(result.ledgerOnlyInPeriodOut) + " دفع؛ " +
+                    "والعدد على كل الملف (" + result.ledgerOnly.size + ") في القسم السنوي بـ«ملخص»"
             )
         ).append('\n')
         summary.append(
             row(
-                "حركات بالكشف بلا قيد بالدفتر",
+                "حركات بالكشف بلا قيد بالدفتر (داخل فترة الكشف)",
                 result.bankOnly.size.toString(),
                 "بإجمالي " + Money.format(bankOnlyIn) + " قبض و" + Money.format(bankOnlyOut) + " دفع"
             )
@@ -369,8 +375,9 @@ object ReconcileReport {
         ).append('\n')
         summary.append(
             row(
-                "قيود الدفتر بلا حركة بالكشف بإجمالي " + Money.format(ledgerOnlyIn) + " قبض و" +
-                    Money.format(ledgerOnlyOut) + " دفع.",
+                "قيود الدفتر بلا حركة بالكشف داخل فترة الكشف بإجمالي " +
+                    Money.format(result.ledgerOnlyInPeriodIn) + " قبض و" +
+                    Money.format(result.ledgerOnlyInPeriodOut) + " دفع.",
                 "", ""
             )
         ).append('\n')
@@ -461,6 +468,10 @@ object ReconcileReport {
         // 4. The same day by day: how much of each day's activity matched, and how much did not.
         val daily = StringBuilder()
         daily.append("## المطابقة اليومية\n")
+        daily.append(
+            "الفترة: " + (result.periodFrom?.let { Dates.printed(it) } ?: "غير مذكورة") +
+                " - " + (result.periodTo?.let { Dates.printed(it) } ?: "غير مذكورة") + "\n"
+        )
         // His ten columns: what each side took in and paid out that day, the two differences, the
         // day's net, and the running total. The differences and the running total are computed
         // here, once, from the rows on the other two sheets - not left to the model and not left
