@@ -144,7 +144,8 @@ object LedgerTableBuilder {
         val rows = ArrayList<LedgerRow>()
         var undated = 0
         for (row in 0 until table.rowCount) {
-            val date = dateAt(table, dateColumn, row) ?: run {
+            val date = dateAt(table, dateColumn, row)
+            if (date == null) {
                 // A row with money on it and no readable date is kept as a count, never dropped in
                 // silence: the workbook says how many there are and leaves them out of every total.
                 val d = table.cell(row, debitColumn)?.number ?: 0.0
