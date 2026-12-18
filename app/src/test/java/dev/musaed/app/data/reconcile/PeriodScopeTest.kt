@@ -126,8 +126,7 @@ class PeriodScopeTest {
             ledger = lg,
             result = result
         )
-        val summary = text.substringAfter("## ملخص").substringBefore("
-## ")
+        val summary = text.substringAfter("## ملخص").substringBefore("\n## ")
         assertTrue("the summary names the period it is computed over: $summary",
             summary.contains("2026-09-10") && summary.contains("2026-09-30"))
         assertTrue("the ledger count is the period's: $summary",
