@@ -139,9 +139,7 @@ object WorkpaperGate {
         }
         // The reference has its sheets in an order, and the order is part of the shape.
         val placed = contract.sheets.mapNotNull { rule ->
-            val at = sheets.indexOfFirst { sheet ->
-                rule.names.any { sheet.name.trim().lowercase().contains(it.trim().lowercase()) }
-            }
+            val at = indexOfSheet(sheets, rule.names)
             if (at >= 0) rule to at else null
         }
         placed.zipWithNext().forEach { (first, second) ->
@@ -158,6 +156,26 @@ object WorkpaperGate {
      * The rules about the figures rather than the arrangement: population, totals, statement
      * integrity. They apply whether the shape came from the request or from the skill.
      */
+    /**
+     * The first sheet a rule names, preferring a name the file uses exactly.
+     *
+     * The reconciliation contract calls its daily sheet «المطابقة اليومية» and accepts the short
+     * «المطابقة» as well. A request is allowed to ask for a sheet called «المطابقة» of its own -
+     * one row per statement row - and when both are in the workbook the short name belongs to the
+     * request's sheet, not to the contract's daily one. Matching exactly first is what tells them
+     * apart; matching on "contains" alone made the workbook look like it had its sheets out of
+     * order when it had every one of them in the right place.
+     */
+    private fun indexOfSheet(sheets: List<SheetFacts>, names: List<String>): Int {
+        val wanted = names.map { it.trim().lowercase() }
+        val exact = sheets.indexOfFirst { it.name.trim().lowercase() in wanted }
+        if (exact >= 0) return exact
+        return sheets.indexOfFirst { sheet ->
+            val name = sheet.name.trim().lowercase()
+            wanted.any { name.contains(it) }
+        }
+    }
+
     private fun factsProblems(
         contract: WorkpaperContract,
         sheets: List<SheetFacts>,

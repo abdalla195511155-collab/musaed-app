@@ -124,7 +124,10 @@ class ReconcileTwoInputTest {
         // sheets the request named, and refused when one of them is not there.
         ingest("statement-september-2026.pdf")
         ingest("gl-september-2026.xlsx")
-        val declared = DeclaredShape.from("اعمل ملف فيه ورقة اسمها «المطابقة» وورقة «ملخص»")
+        // The workbook now carries «المطابقة» and «ملخص» itself, so naming those two no longer
+        // proves anything. The shape is asked for a sheet the workbook genuinely does not build,
+        // and the refusal has to name it: that is the route carrying the shape, not the sheets.
+        val declared = DeclaredShape.from("اعمل ملف فيه ورقة اسمها «المطابقة» وورقة «تباين»")
         assertNotNull("the request's shape was read", declared)
 
         val refused = ReconcileTool.run(
@@ -138,7 +141,7 @@ class ReconcileTwoInputTest {
         assertTrue("the request's shape reaches this route: ${refused.text.takeLast(900)}", refused.isError)
         assertTrue(
             "the refusal names the sheet the request asked for: ${refused.text.takeLast(900)}",
-            refused.text.contains("ملخص")
+            refused.text.contains("تباين")
         )
 
         // And with nothing declared the same call writes, so the refusal above is the shape and
