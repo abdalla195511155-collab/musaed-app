@@ -116,7 +116,8 @@ class SourcesSheetTest {
 
         // What the documentation says.
         val documented = HashMap<String, String>()
-        val rows = doc.lines().drop(1).filter { it.isNotBlank() }
+        // drop(1) is the title line; the column header under it names no cell either.
+        val rows = doc.lines().drop(1).filter { it.isNotBlank() && !it.startsWith("الشيت,") }
         for (line in rows) {
             val f = fields(line)
             if (f.size < 4) continue
