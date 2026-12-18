@@ -52,7 +52,11 @@ class WorkbookStyleTest {
     @Test
     fun `every sheet runs right to left, and the data sheets freeze their header`() {
         val xml = parts(report())
-        val sheets = (1..4).map { xml.getValue("xl/worksheets/sheet$it.xml") }
+        // Every worksheet the workbook holds, in order: the request's three and the contract's four.
+        val sheets = xml.keys
+            .filter { it.matches(Regex("xl/worksheets/sheet\\d+\\.xml")) }
+            .sortedBy { it.removePrefix("xl/worksheets/sheet").removeSuffix(".xml").toInt() }
+            .map { xml.getValue(it) }
         sheets.forEachIndexed { index, sheet ->
             assertTrue(
                 "sheet ${index + 1} is laid out right to left, like the reference",
@@ -61,9 +65,9 @@ class WorkbookStyleTest {
         }
         assertTrue(
             "the summary is a page of sections, so it is not frozen",
-            !sheets[0].contains("state=\"frozen\"")
+            !summarySheet().contains("state=\"frozen\"")
         )
-        sheets.drop(1).forEachIndexed { index, sheet ->
+        sheets.filter { it != summarySheet() }.forEachIndexed { index, sheet ->
             assertTrue("sheet ${index + 2} freezes its header row", sheet.contains("state=\"frozen\""))
         }
     }

@@ -168,18 +168,22 @@ object WorkpaperGate {
      */
     private fun indexOfSheet(sheets: List<SheetFacts>, names: List<String>): Int {
         val wanted = names.map { it.trim().lowercase() }
-        val exact = sheets.indexOfFirst { it.name.trim().lowercase() in wanted }
-        if (exact >= 0) return exact
-        // No exact name: take the most specific name that matches. A short alias must never steal
-        // the sheet a long name describes - «المطابقة» is a prefix of «المطابقة اليومية», and
-        // matching it first put the request's sheet in the daily one's place.
+        // Score every sheet by the most specific name it matches, and prefer an exact name over a
+        // name it merely contains. A short alias must never win over the long name it is a prefix
+        // of: «المطابقة» is one of the daily sheet's names, so an exact-match-first rule handed the
+        // request's own «المطابقة» sheet to the contract's daily rule and the workbook looked out
+        // of order with every sheet present.
         var best = -1
-        var bestLength = 0
+        var bestScore = 0
         sheets.forEachIndexed { index, sheet ->
             val name = sheet.name.trim().lowercase()
-            val longest = wanted.filter { name.contains(it) }.maxOfOrNull { it.length } ?: 0
-            if (longest > bestLength) {
-                bestLength = longest
+            var score = 0
+            for (word in wanted) {
+                if (name == word) score = maxOf(score, 10_000 + word.length)
+                else if (name.contains(word)) score = maxOf(score, word.length)
+            }
+            if (score > bestScore) {
+                bestScore = score
                 best = index
             }
         }
