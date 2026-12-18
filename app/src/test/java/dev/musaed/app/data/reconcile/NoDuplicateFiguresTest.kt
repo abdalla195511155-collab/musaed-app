@@ -48,6 +48,16 @@ class NoDuplicateFiguresTest {
         problems = emptyList()
     )
 
+
+    /** The same rule the report uses for a figure: money or an integer, never a date. */
+    private fun isFigure(field: String): Boolean {
+        if (field.startsWith("=")) return true
+        val bare = field.replace(",", "")
+        if (bare.isEmpty() || bare.count { it == '.' } > 1) return false
+        if (bare.indexOf('-') > 0) return false
+        return bare.all { it.isDigit() || it == '.' || it == '-' } && bare.any { it.isDigit() }
+    }
+
     @Test
     fun `no label carries two figures unless a window is named`() {
         // A ledger that runs outside the statement's period, so the same label really does have
@@ -68,8 +78,12 @@ class NoDuplicateFiguresTest {
                 if (fields.size < 2) continue
                 val label = fields[0].trim()
                 val figure = fields[1].trim()
+                // Only a row whose first cell is a label counts: in a data sheet the first cell is
+                // a row number or a date, and two different figures beside "1" say nothing about a
+                // duplicated label. This test is about labels, so it reads only label rows.
                 if (label.isEmpty() || figure.isEmpty()) continue
-                if (!figure.any { it.isDigit() }) continue
+                if (isFigure(label)) continue
+                if (!isFigure(figure)) continue
                 val named = sheetWindow.isNotBlank() ||
                     label.contains("فترة") || label.contains("الفترة") ||
                     fields.drop(2).any { it.contains("فترة") }
