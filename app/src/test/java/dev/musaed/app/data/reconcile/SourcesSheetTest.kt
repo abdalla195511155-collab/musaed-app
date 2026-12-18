@@ -125,14 +125,16 @@ class SourcesSheetTest {
 
         val wanted = expected.flatMap { (sheet, cells) -> cells.map { (cell, value) -> "$sheet!$cell" to value } }
         assertTrue("the sheets carry figures to document", wanted.isNotEmpty())
+        // Report the difference by name rather than only by count: a count says a line is wrong,
+        // the two lists say which line and on which side.
+        val missing = wanted.filter { (key, value) -> documented[key] != value }
+        val extra = documented.filterKeys { key -> wanted.none { it.first == key } }
         assertEquals(
-            "one documentation line per figure, and no more",
-            wanted.size,
-            documented.size
+            "every figure in the sheets has a documentation line, and every line names one: " +
+                "missing=$missing extra=$extra",
+            0,
+            missing.size + extra.size
         )
-        for ((key, value) in wanted) {
-            assertEquals("the documentation names the figure at $key", value, documented[key])
-        }
     }
 
     @Test
