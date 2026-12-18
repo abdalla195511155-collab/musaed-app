@@ -616,6 +616,12 @@ object ReconcileReport {
         ordered += monthly.toString()
         ordered += blocks
 
+        // The eighth sheet documents the seven above it, and it is built from their own text: every
+        // number it lists is a field of a row that is already written, read back out of that row.
+        // That is what keeps it from drifting - there is no second list of figures to keep in step,
+        // and a row added to a sheet is documented the moment it exists.
+        ordered += sources(ordered)
+
         for (block in ordered) {
             if (out.length + block.length + 2 > maxChars) {
                 out.append("\n[the rows below were cut at ").append(maxChars)
@@ -630,6 +636,109 @@ object ReconcileReport {
     private fun show(value: Double?): String = if (value == null) "غير مذكور" else Money.format(value)
 
     /** One CSV row, quoted where a field would otherwise break the row apart. */
+
+    /**
+     * «مصادر الأرقام والمعادلات»: every numeric cell of every other sheet, with the row it sits in.
+     *
+     * Each line names the sheet, the cell, the row's own label, the figure, whether it is a formula
+     * or a computed number or an unavailable one, the note the row carries, and the window the
+     * sheet covers. All of it is read back from the blocks that were just built, so a figure cannot
+     * be documented as something it is not, and a row cannot exist without being listed.
+     */
+    private fun sources(blocks: List<String>): String {
+        val out = StringBuilder()
+        out.append("## مصادر الأرقام والمعادلات\n")
+        out.append(
+            row(
+                "الشيت", "الخلية", "البند", "القيمة", "النوع", "ملاحظة الصف", "الفترة", "الحالة"
+            )
+        ).append('\n')
+        for (block in blocks) {
+            val lines = block.lines()
+            if (lines.isEmpty()) continue
+            val title = lines.first().removePrefix("## ").trim()
+            var window = ""
+            for ((lineIndex, line) in lines.drop(1).withIndex()) {
+                if (line.startsWith("الفترة:")) {
+                    window = line.removePrefix("الفترة:").trim()
+                    continue
+                }
+                val fields = csv(line)
+                if (fields.isEmpty()) continue
+                val label = fields.firstOrNull().orEmpty()
+                // The row's address in its own sheet: the line after the "## title" is row 1.
+                val rowNumber = lineIndex + 1
+                for ((index, field) in fields.withIndex()) {
+                    if (!isNumber(field)) continue
+                    val kind = when {
+                        field.startsWith("=") -> "معادلة"
+                        else -> "رقم محسوب"
+                    }
+                    out.append(
+                        row(
+                            title,
+                            columnName(index + 1) + rowNumber,
+                            label,
+                            field,
+                            kind,
+                            fields.getOrNull(2).orEmpty(),
+                            window.ifBlank { "الفترة في أعلى الشيت" },
+                            if (field == "غير متاح") "غير متاح" else "مذكور"
+                        )
+                    ).append('\n')
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    /** The fields of one CSV row, honouring the quotes the writer puts round a field with a comma. */
+    private fun csv(line: String): List<String> {
+        val fields = ArrayList<String>()
+        val current = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < line.length) {
+            val c = line[index]
+            when {
+                quoted && c == '"' && line.getOrNull(index + 1) == '"' -> {
+                    current.append('"'); index++
+                }
+                c == '"' -> quoted = !quoted
+                c == ',' && !quoted -> {
+                    fields += current.toString(); current.clear()
+                }
+                else -> current.append(c)
+            }
+            index++
+        }
+        fields += current.toString()
+        return fields
+    }
+
+    /** A field that carries a figure: money with its separators, an integer, or a formula. */
+    private fun isNumber(field: String): Boolean {
+        if (field == "غير متاح") return true
+        if (field.startsWith("=")) return true
+        val bare = field.replace(",", "")
+        if (bare.isEmpty()) return false
+        if (bare.count { it == '.' } > 1) return false
+        // A date or a month prefix is not a figure, and both are written in these sheets.
+        if (bare.indexOf('-') > 0) return false
+        return bare.all { it.isDigit() || it == '.' || it == '-' } && bare.any { it.isDigit() }
+    }
+
+    private fun columnName(column: Int): String {
+        var value = column
+        val name = StringBuilder()
+        while (value > 0) {
+            val remainder = (value - 1) % 26
+            name.insert(0, ('A' + remainder))
+            value = (value - 1) / 26
+        }
+        return name.toString()
+    }
+
     private fun row(vararg fields: String): String = fields.joinToString(",") { field ->
         val text = field.replace("\r", " ").replace("\n", " ")
         if (text.contains(',') || text.contains('"')) {

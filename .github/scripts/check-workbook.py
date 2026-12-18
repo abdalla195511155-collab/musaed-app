@@ -24,7 +24,10 @@ except ImportError:
 # here, before anyone opens it.
 REQUEST_SHEETS = ["المطابقة", "ملخص", "شهري"]
 CONTRACT_SHEETS = ["التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"]
-SHEETS = REQUEST_SHEETS + CONTRACT_SHEETS
+# The owner approved an eighth sheet: the one that says where every number came from. It sits
+# after the seven so their order is unchanged for anyone reading the workbook the way they did.
+DOCUMENTATION = "مصادر الأرقام والمعادلات"
+SHEETS = REQUEST_SHEETS + CONTRACT_SHEETS + [DOCUMENTATION]
 
 # The contract's sheets by name. They were reached by position while they were the whole workbook;
 # with three sheets in front of them a position says nothing about which sheet is which.
