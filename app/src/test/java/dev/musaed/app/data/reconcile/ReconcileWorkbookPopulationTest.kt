@@ -69,6 +69,24 @@ class ReconcileWorkbookPopulationTest {
             "the daily sheet has to be there too",
             rowsOf(outcome.workbook, "المطابقة اليومية") > 0
         )
+
+        // The three sheets the request names come first, and the four the skill's contract
+        // describes stay behind them: nothing is removed to make room.
+        assertEquals(
+            "«المطابقة» carries one row per statement row",
+            1_500,
+            rowsOf(outcome.workbook, "المطابقة")
+        )
+        assertTrue(
+            "«المطابقة» has a status column, so every row says whether it matched",
+            outcome.workbook.contains("الحالة") && outcome.workbook.contains("غير مطابقة")
+        )
+        assertTrue("«ملخص» is there", rowsOf(outcome.workbook, "ملخص") > 5)
+        assertEquals("«شهري» holds January to September", 9, rowsOf(outcome.workbook, "شهري"))
+        assertTrue(
+            "the request's three sheets come before the contract's four",
+            outcome.workbook.indexOf("## المطابقة\n") < outcome.workbook.indexOf("## التسوية البنكية")
+        )
         assertTrue(
             "the capped chat copy must stay capped, or the model is handed a file",
             outcome.text.length <= ReconcileReport.MAX_CHARS + 400

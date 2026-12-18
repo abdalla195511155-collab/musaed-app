@@ -444,7 +444,80 @@ object ReconcileReport {
         }
         blocks += daily.toString()
 
-        for (block in blocks) {
+        // The three sheets the request named, in its order, before the contract's four.
+        //
+        // A person who names the sheets they want must get them, and the working detail the skill's
+        // contract describes stays behind them rather than replacing them: nothing is removed. The
+        // status on «المطابقة» is the reconciler's own answer - the same pairs the summary counts -
+        // so the sheet and the figures can never disagree.
+        val pairsByBank = result.pairs.associateBy { it.bank.index }
+        val matched = StringBuilder()
+        matched.append("## المطابقة\n")
+        matched.append(
+            row(
+                "رقم الحركة", "التاريخ", "البيان", "مدين", "دائن", "الرصيد", "الحالة",
+                "رقم القيد في الدفتر"
+            )
+        ).append('\n')
+        for (entry in statement.rows) {
+            val pair = pairsByBank[entry.index]
+            matched.append(
+                row(
+                    entry.reference.ifBlank { entry.index.toString() },
+                    entry.date,
+                    entry.description,
+                    if (entry.amount < 0) Money.format(-entry.amount) else "",
+                    if (entry.amount > 0) Money.format(entry.amount) else "",
+                    Money.format(entry.balance),
+                    if (pair == null) "غير مطابقة" else "مطابقة",
+                    pair?.ledger?.journal.orEmpty()
+                )
+            ).append('\n')
+        }
+
+        val figures = StringBuilder()
+        figures.append("## ملخص\n")
+        figures.append(row("البند", "القيمة")).append('\n')
+        fun figure(label: String, value: String) {
+            figures.append(row(label, value)).append('\n')
+        }
+        figure("عدد حركات الكشف", statement.rows.size.toString())
+        figure("حركات مطابقة", result.pairs.size.toString())
+        figure("حركات غير مطابقة", result.bankOnly.size.toString())
+        figure("قيود الدفتر", ledger.rows.size.toString())
+        figure("قيود بلا حركة في الكشف", result.ledgerOnly.size.toString())
+        figure("إجمالي مدين الكشف", Money.format(statement.outTotal))
+        figure("إجمالي دائن الكشف", Money.format(statement.inTotal))
+        figure("إجمالي مدين الدفتر", Money.format(ledger.inTotal))
+        figure("إجمالي دائن الدفتر", Money.format(ledger.outTotal))
+        figure("الفرق في الحركة الداخلة", Money.format(ledger.inTotal - statement.inTotal))
+        figure("الفرق في الحركة الخارجة", Money.format(ledger.outTotal - statement.outTotal))
+        figure("طريقة مقابلة الأعمدة", result.conventionEvidence)
+
+        // January to September, the months the ledger covers, whether or not a month has postings:
+        // a month missing from the table reads as a month with no money in it.
+        val monthly = StringBuilder()
+        monthly.append("## شهري\n")
+        monthly.append(row("الشهر", "مدين الدفتر", "دائن الدفتر")).append('\n')
+        for (month in 1..9) {
+            val prefix = String.format("2026-%02d", month)
+            val postings = ledger.rows.filter { it.date.startsWith(prefix) }
+            monthly.append(
+                row(
+                    prefix,
+                    Money.format(postings.sumOf { it.debit }),
+                    Money.format(postings.sumOf { it.credit })
+                )
+            ).append('\n')
+        }
+
+        val ordered = ArrayList<String>(blocks.size + 3)
+        ordered += matched.toString()
+        ordered += figures.toString()
+        ordered += monthly.toString()
+        ordered += blocks
+
+        for (block in ordered) {
             if (out.length + block.length + 2 > maxChars) {
                 out.append("\n[the rows below were cut at ").append(maxChars)
                     .append(" characters; run the reconciliation on a shorter period to see the rest]\n")
