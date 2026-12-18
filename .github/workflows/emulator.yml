@@ -287,6 +287,7 @@ jobs:
         if: always()
         env:
           LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -uo pipefail
           shopt -s nullglob
@@ -298,20 +299,33 @@ jobs:
             echo "this run asked for ${TEST_CLASS}, not the reconciliation workbook; nothing to compare here"
             exit 0
           fi
+          # Which shard was ever going to write one? The live test that writes the workbook runs
+          # on exactly one shard of three, and this step used to demand a file from all of them:
+          # two green shards went red on "no workbook was written in this live run", which says
+          # nothing about the workpaper and everything about the shard layout. Ownership is read
+          # from this shard's own results, not assumed.
+          ran_live=0
+          for report in app/build/outputs/androidTest-results/connected/**/TEST-*.xml; do
+            if grep -qE 'LiveReconciliationTest|BenchPerfTest' "$report"; then ran_live=1; fi
+          done
           if [ ${#books[@]} -eq 0 ]; then
-            # A live run was asked for a workbook and wrote none: that has proved nothing, and a
-            # green step here is the skip that reads like a pass - the next person sees the tick
-            # and believes a file exists. An ordinary run never asked for one, so it says so and
-            # moves on rather than going red for a file it was never going to produce.
-            if [ "${LIVE_TEST:-false}" = "true" ]; then
-              echo "this live run was asked for a workbook and wrote none, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
-              echo "::error::no workbook was written in this live run"
-              exit 1
+            if [ "${LIVE_TEST:-false}" != "true" ]; then
+              echo "not a live run: no workbook was asked for, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
+              echo "no workbook was asked for in this run"
+              exit 0
             fi
-            echo "not a live run: no workbook was asked for, so there is nothing to check" >> "$GITHUB_STEP_SUMMARY"
-            echo "no workbook was asked for in this run"
-            exit 0
+            if [ "$ran_live" -eq 0 ]; then
+              # Not this shard's workbook, and saying so is the whole point: a green tick here is
+              # true, and a red one was a lie. The verdict job checks that some shard ran it.
+              echo "shard ${SHARD:-?} did not run the live test that writes the workbook; the workbook belongs to the shard that did" >> "$GITHUB_STEP_SUMMARY"
+              echo "shard ${SHARD:-?} does not own the workbook; nothing to check here"
+              exit 0
+            fi
+            echo "shard ${SHARD:-?} ran the live test and wrote no workbook" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::shard ${SHARD:-?} ran the live test and wrote no workbook"
+            exit 1
           fi
+          echo "shard ${SHARD:-?} owns the workbook: $(printf '%s ' "${books[@]}")" >> "$GITHUB_STEP_SUMMARY"
           python3 -m pip install --quiet openpyxl
           failed=0
           for b in "${books[@]}"; do
@@ -450,6 +464,28 @@ jobs:
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Filtered run: the executed-vs-authored guard does not apply." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # The shard step stays quiet on a shard that did not own the workbook, which is right, and
+      # that silence must not be able to become the whole answer: if no shard anywhere ran the live
+      # test, no workbook was produced and the run says nothing about the workpaper. This is the
+      # step that keeps the quiet path from passing by finding nothing.
+      - name: Some shard has to have run the live test
+        if: always()
+        env:
+          LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+        run: |
+          set -uo pipefail
+          if [ "${LIVE_TEST:-false}" != "true" ]; then
+            echo "not a live run: no shard was asked for a workbook" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          owners=$(find reports -name 'TEST-*.xml' -exec grep -lE 'LiveReconciliationTest|BenchPerfTest' {} + 2>/dev/null || true)
+          if [ -z "$owners" ]; then
+            echo "no shard ran the live test, so no workbook exists and nothing was measured" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::no shard ran the live test, so no workbook was produced and this run proves nothing about the workpaper"
+            exit 1
+          fi
+          echo "the live test ran on: $(echo "$owners" | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
 
       # The summary above is prose. This is the verdict: a job that reported success while eight
       # test cases had failed is quoted as "CI is green", so the failure has to reach the exit code.
