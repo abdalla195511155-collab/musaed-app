@@ -151,6 +151,12 @@ object PythonTool {
 
         return try {
             val mounted = mount(files.all(), inputs)
+            // The workbooks this conversation already wrote are inputs too. Without them a run
+            // cannot open the file the app wrote, cannot check a figure in it, and rebuilds the
+            // whole thing by hand: a live turn asked os.path.exists() about the reconciliation
+            // workbook, got nothing, and wrote a second workbook beside the correct one.
+            val (mountedArtifacts, artifactNote) =
+                mountArtifacts(artifacts, conversationId, inputs, mounted)
             val outcome = runner.run(
                 CodeRequest(
                     code = code,
@@ -181,7 +187,10 @@ object PythonTool {
             // workbook: both are things the model can still fix in its next call, so the check
             // goes back with the result instead of into a log nobody reads.
             val check = workbookCheck(runner, outputs)
-            McpToolResult(text(outcome, mounted, written, check), !outcome.ok)
+            McpToolResult(
+                text(outcome, mounted + mountedArtifacts, written, check) + artifactNote,
+                !outcome.ok
+            )
         } finally {
             // The copy is a copy: the file store keeps the originals, and the artifacts keep what
             // the script wrote, so nothing of value lives in the run folder.
@@ -275,6 +284,49 @@ for path in sorted(glob.glob('outputs/*.xlsx')):
 """.trimIndent()
 
     /** Copies the conversation's files into `inputs/`, skipping anything too large to be worth it. */
+    /**
+     * The files this conversation already wrote, inside the run's inputs.
+     *
+     * Only this conversation's artifacts, and only into the run's own temp folder: this is not a
+     * way to read a file the run was never given. When the store cannot supply them the run says
+     * so, because an empty inputs folder reads as "the file is not there" and that is what sent a
+     * live turn off to rebuild a workbook the app had already written correctly.
+     */
+    private fun mountArtifacts(
+        artifacts: ArtifactStore,
+        conversationId: String?,
+        inputs: File,
+        alreadyMounted: List<String>
+    ): Pair<List<String>, String> {
+        if (conversationId.isNullOrBlank()) return emptyList<String>() to ""
+        val mine = artifacts.artifacts.value.filter { it.conversationId == conversationId }
+        if (mine.isEmpty()) return emptyList<String>() to ""
+        val used = alreadyMounted.toMutableSet()
+        val mounted = ArrayList<String>()
+        var budget = MAX_INPUT_BYTES
+        var missing = 0
+        for (artifact in mine) {
+            val source = File(artifacts.pathOf(artifact))
+            if (!source.isFile) {
+                missing++
+                continue
+            }
+            if (source.length() > budget) continue
+            val label = artifact.name.ifBlank { artifact.fileName }
+            val name = unique(label, used)
+            if (runCatching { source.copyTo(File(inputs, name), overwrite = true) }.isSuccess) {
+                mounted += name
+                budget -= source.length()
+            }
+        }
+        val note = if (mounted.isEmpty() && missing > 0) {
+            "\nThis conversation has ${mine.size} file(s) written by earlier calls and none of " +
+                "them could be read from the store, so they are not in inputs/. Do not rebuild a " +
+                "file that already exists: say the file could not be opened."
+        } else ""
+        return mounted to note
+    }
+
     private fun mount(records: List<FileRecord>, inputs: File): List<String> {
         val mounted = mutableListOf<String>()
         var budget = MAX_INPUT_BYTES

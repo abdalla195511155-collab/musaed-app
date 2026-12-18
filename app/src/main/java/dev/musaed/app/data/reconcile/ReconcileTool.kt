@@ -166,10 +166,17 @@ object ReconcileTool {
         } else {
             ReconcileReport.withoutWriteInstruction(figures).trimEnd()
         }
+        // What the workbook holds, and that it is the deliverable. The sentence here used to read
+        // "It holds the four sheets already; there is nothing to pass to write_file" - false twice
+        // over (it holds seven now) and silent about where the file is, which is the moment a live
+        // turn went looking for it, did not find it, and rebuilt it by hand.
+        val handedOver = if (written.isError) "" else
+            "\nThe workbook «$name» is the deliverable: it holds every sheet the skill's workpaper " +
+                "has, and the request's own sheets ahead of them. It is in this conversation's " +
+                "files, and run_python can open it by that name from inputs/ - check its figures " +
+                "there rather than writing a second workbook."
         return McpToolResult(
-            truthful + "\n\n" + written.text +
-                if (written.isError) "" else
-                    "\nIt holds the four sheets already; there is nothing to pass to write_file.",
+            truthful + "\n\n" + written.text + handedOver,
             written.isError,
             // The chat draws the file card from this id, so it never has to read the prose.
             artifactId = written.artifactId

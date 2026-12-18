@@ -256,4 +256,53 @@ class PythonToolTest {
         val allowed = ToolBridge.offered(tools, emptyMap())
         assertEquals(1, allowed[PythonTool.SERVER]!!.size)
     }
+    /**
+     * The workbook an earlier call wrote has to be openable by the next run.
+     *
+     * A live turn called reconcile_files, was told the name of the workbook, asked
+     * os.path.exists() about it in run_python, got nothing back, and rebuilt the whole workbook by
+     * hand beside the correct one. The artifact is this conversation's own file, and it belongs in
+     * the run's inputs - nothing wider.
+     */
+    @Test
+    fun the_conversations_own_workbook_is_in_the_runs_inputs() {
+        artifacts.saveBytes(
+            name = "reconciliation-bench-gl-2026.xlsx",
+            kind = dev.musaed.app.data.ArtifactKind.DOCUMENT,
+            mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            bytes = ByteArray(2048) { 7 },
+            conversationId = "conv-1"
+        )
+        val seen = ArrayList<String>()
+        val runner = FakeRunner(effect = { request ->
+            File(request.workDir, "inputs").listFiles()?.forEach { seen += it.name }
+        })
+        val result = run("""{"code":"print(1)"}""", runner)
+        assertTrue(
+            "the workbook the app wrote is not in inputs/: $seen",
+            seen.any { it.contains("reconciliation-bench-gl-2026.xlsx") }
+        )
+        assertTrue("the run says what it can open: ${result.text}",
+            result.text.contains("reconciliation-bench-gl-2026.xlsx"))
+    }
+
+    /** Another conversation's workbook is not this run's to read. */
+    @Test
+    fun another_conversations_workbook_is_not_mounted() {
+        artifacts.saveBytes(
+            name = "someone-else.xlsx",
+            kind = dev.musaed.app.data.ArtifactKind.DOCUMENT,
+            mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            bytes = ByteArray(64) { 1 },
+            conversationId = "conv-2"
+        )
+        val seen = ArrayList<String>()
+        val runner = FakeRunner(effect = { request ->
+            File(request.workDir, "inputs").listFiles()?.forEach { seen += it.name }
+        })
+        run("""{"code":"print(1)"}""", runner)
+        assertFalse("another conversation's file must not be mounted: $seen",
+            seen.any { it.contains("someone-else") })
+    }
+
 }
