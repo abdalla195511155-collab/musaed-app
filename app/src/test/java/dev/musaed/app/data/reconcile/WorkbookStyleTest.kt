@@ -155,9 +155,14 @@ class WorkbookStyleTest {
             "the credit total sums the ledger sheet's other column",
             summary.contains("<f>-SUM(&apos;دفتر الأستاذ&apos;!I2:I315)</f>")
         )
+        // This used to assert a cross-sheet formula, 'المطابقة اليومية'!I62, for the residual. That
+        // formula pointed at a cell in a sheet the reader had to open and follow, and the polish
+        // pass could not evaluate it - so the cell it fed was filled with an inferred number. The
+        // residual is now a number the report computes from the same daily rows the sheet prints,
+        // and the assertion is that no cross-sheet reference is left in the summary.
         assertTrue(
-            "the residual comes off the daily sheet's running total",
-            summary.contains("!I62</f>")
+            "the residual is a number computed here, not a reference into another sheet",
+            summary.contains("صافي الحركات بلا مقابل") && !summary.contains("المطابقة اليومية&apos;!I")
         )
         assertTrue("the final difference is the two adjusted balances", summary.contains("<f>ROUND(B13-B24,2)</f>"))
     }

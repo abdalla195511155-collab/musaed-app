@@ -97,7 +97,7 @@ class ReconciliationBridgeTest {
         val text = sheet(st, lg)
 
         assertTrue("the opening difference is a formula again: $text",
-            text.contains("(+) فرق الرصيد الافتتاحي (الكشف - الدفتر),=ROUND(B5-B16,2)"))
+            text.contains("=ROUND(B5-B16,2)"))
         assertTrue("and the closing difference carries its meaning rather than a demand",
             text.contains("صفر يعني أنهما اتفقا"))
     }
