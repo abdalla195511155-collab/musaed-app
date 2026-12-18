@@ -25,6 +25,44 @@ class AddOnsSharedReviewTest : AppUiTest() {
         waitForText("استيراد من GitHub", 45_000)
     }
 
+    /**
+     * A GitHub scan, retried while GitHub itself is failing.
+     *
+     * A gate that goes red because someone else's server was down is not a gate: on 18 December the
+     * emulator gate failed twice, forty minutes apart, on `GitHub error 502`, while the identical
+     * test was green on the previous commit. A 5xx says nothing about the app, so it is retried
+     * with a growing wait, and if every attempt is still a 5xx the test is skipped with the status
+     * and the attempt count in the message - a skip that says why is honest, a silent pass is not.
+     * Every other outcome is left to the assertion that follows this call, so a review that never
+     * opens still fails the test exactly as it did before.
+     */
+    private fun scan(source: String, attempts: Int = 3, ready: () -> Boolean) {
+        preview(source)
+        var status: String? = null
+        var tried = 0
+        while (tried < attempts) {
+            tried++
+            val deadline = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < deadline) {
+                if (ready()) return
+                status = serverError()
+                if (status != null) break
+                Thread.sleep(500)
+            }
+            if (status == null) return
+            if (tried < attempts) {
+                Thread.sleep(5_000L * tried)
+                runCatching { tapExact("افحص") }
+                status = null
+            }
+        }
+        org.junit.Assume.assumeTrue("skipped: GitHub answered $status on $tried attempts", false)
+    }
+
+    /** The status when the screen reports a GitHub 5xx, and null for anything else. */
+    private fun serverError(): String? =
+        listOf("500", "502", "503", "504").firstOrNull { hasText("GitHub error $it") }
+
     private fun verifyReviewWithoutInstall(legacyBefore: Int, componentsBefore: Int) {
         awaitTrue(90_000) { hasText("الفحص قبل التثبيت") || hasExactText("finance") }
         assertTrue("The component review was not visible", scrollToExactText("الفحص قبل التثبيت"))
@@ -37,11 +75,10 @@ class AddOnsSharedReviewTest : AppUiTest() {
         requireGitHub("reading the plugin catalog from github.com")
         val legacyBefore = Graph.addOns.addOns.value.size
         val componentsBefore = Graph.extensions.records.value.size
-        preview("https://github.com/anthropics/knowledge-work-plugins.git")
         // The catalog screen says the same thing in two wordings: one when the repo is a single
         // plugin, one when it holds many and the app lists them. Either is the catalog; waiting
         // for one exact heading turned a correct screen into a failure.
-        awaitTrue(90_000) {
+        scan("https://github.com/anthropics/knowledge-work-plugins.git") {
             hasText("البلجنات اللي في الريبو") || hasText("اختار بلجن من القائمة تحت")
         }
         // The catalog is what a repository link produces, and it has to name the plugin. Opening
@@ -64,7 +101,9 @@ class AddOnsSharedReviewTest : AppUiTest() {
         requireGitHub("reading the finance plugin from github.com")
         val legacyBefore = Graph.addOns.addOns.value.size
         val componentsBefore = Graph.extensions.records.value.size
-        preview("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance")
+        scan("https://github.com/anthropics/knowledge-work-plugins/tree/main/finance") {
+            hasText("الفحص قبل التثبيت") || hasExactText("finance")
+        }
         verifyReviewWithoutInstall(legacyBefore, componentsBefore)
     }
 }
