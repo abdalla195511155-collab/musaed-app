@@ -3,10 +3,11 @@
 
 Usage: check-workbook.py WORKBOOK [--expect FIGURES.json]
 
-Asserts the four sheets in their order, that money cells hold numbers rather than text, that the
-bank statement carries real dates, and, when figures are supplied, that the totals in the workbook
-equal figures computed separately from the same documents. Exits non-zero with one line per failed
-check so a CI job fails on the first thing that is wrong and says which.
+Asserts the sheets in their order - the three the request named, then the contract's four - that
+money cells hold numbers rather than text, that the bank statement carries real dates, and, when
+figures are supplied, that the totals in the workbook equal figures computed separately from the
+same documents. Exits non-zero with one line per failed check so a CI job fails on the first thing
+that is wrong and says which.
 """
 import json
 import os
@@ -18,7 +19,18 @@ try:
 except ImportError:
     sys.exit("openpyxl is needed: python -m pip install openpyxl")
 
-SHEETS = ["التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"]
+# The shape, in order: the three sheets the request named, then the contract's four unchanged.
+# This list is the shape check - a workbook with a different set or a different order is refused
+# here, before anyone opens it.
+REQUEST_SHEETS = ["المطابقة", "ملخص", "شهري"]
+CONTRACT_SHEETS = ["التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"]
+SHEETS = REQUEST_SHEETS + CONTRACT_SHEETS
+
+# The contract's sheets by name. They were reached by position while they were the whole workbook;
+# with three sheets in front of them a position says nothing about which sheet is which.
+SUMMARY = "التسوية البنكية"
+LEDGER = "دفتر الأستاذ"
+STATEMENT = "كشف البنك"
 
 
 def data_rows(ws):
@@ -91,7 +103,7 @@ def main(path, expect_path=None):
 
     if expect_path:
         expected = json.load(open(expect_path))
-        ws = wb[SHEETS[1]]
+        ws = wb[LEDGER]
         ledger_rows = sum(1 for r in ws.iter_rows(values_only=True) if any(c is not None for c in r))
         print(f"ledger rows {ledger_rows} against expected {expected.get('ledger_rows', 'not set')}")
         if expected.get("ledger_rows") and ledger_rows != expected["ledger_rows"]:
@@ -100,7 +112,7 @@ def main(path, expect_path=None):
         # The population the statement actually holds, and the chain that proves the reader did not
         # drop or duplicate a line. A missing row usually shows up here before anywhere else.
         if expected.get("statement_rows"):
-            rows = data_rows(wb[SHEETS[2]])
+            rows = data_rows(wb[STATEMENT])
             print(f"statement rows {rows} against expected {expected['statement_rows']}")
             if rows != expected["statement_rows"]:
                 problems.append(
@@ -108,7 +120,7 @@ def main(path, expect_path=None):
                     f"{expected['statement_rows']}"
                 )
         if expected.get("chain") in (True, "zero", "0"):
-            breaks = chain_breaks(wb[SHEETS[2]])
+            breaks = chain_breaks(wb[STATEMENT])
             print(f"balance chain breaks: {len(breaks)}")
             if breaks:
                 problems.append(
@@ -116,7 +128,7 @@ def main(path, expect_path=None):
                     f"{breaks[0]}: {breaks[:5]}"
                 )
         if expected.get("difference") is not None:
-            found = difference_value(wb[SHEETS[0]])
+            found = difference_value(wb[SUMMARY])
             print(f"difference {found} against expected {expected['difference']}")
             if found is None:
                 problems.append("التسوية البنكية has no row that computes the difference")
@@ -148,12 +160,12 @@ def selftest():
         wb.remove(wb.active)
         for name in SHEETS:
             wb.create_sheet(name)
-        summary = wb[SHEETS[0]]
+        summary = wb[SUMMARY]
         summary["A1"] = "التسوية البنكية"
         summary["A5"] = "فحص: المحسوب - الفعلي"
         summary["B5"] = 0
-        wb[SHEETS[1]]["A1"] = "م"
-        statement = wb[SHEETS[2]]
+        wb[LEDGER]["A1"] = "م"
+        statement = wb[STATEMENT]
         header = ["م", "التاريخ", "الوقت", "دائن (إيداع)", "مدين (سحب)", "الصافي",
                   "الرصيد بالكشف", "فحص تسلسل الرصيد", "الوصف"]
         for i, h in enumerate(header, start=1):
@@ -167,7 +179,7 @@ def selftest():
             statement.cell(row=2 + k, column=1, value=k + 1)
             statement.cell(row=2 + k, column=6, value=net)
             statement.cell(row=2 + k, column=7, value=balance)
-        wb[SHEETS[3]]["A1"] = "المطابقة اليومية"
+        wb[CONTRACT_SHEETS[3]]["A1"] = "المطابقة اليومية"
         wb.save(path)
 
     ok = True
@@ -177,13 +189,24 @@ def selftest():
         for name, break_at, want in (("good.xlsx", None, 0), ("bad.xlsx", 3, 1)):
             path = os.path.join(d, name)
             build(path, break_at)
-            breaks = chain_breaks(load_workbook(path)[SHEETS[2]])
+            breaks = chain_breaks(load_workbook(path)[STATEMENT])
             if len(breaks) != want:
                 ok = False
                 print(f"FAIL {name}: {len(breaks)} chain breaks, expected {want}")
-        if difference_value(load_workbook(os.path.join(d, "good.xlsx"))[SHEETS[0]]) != 0:
+        if difference_value(load_workbook(os.path.join(d, "good.xlsx"))[SUMMARY]) != 0:
             ok = False
             print("FAIL the difference row was not read")
+        # The shape check itself has to bite: a workbook holding only the contract's four is the
+        # shape this app wrote until tonight, and it must be refused now rather than pass quietly.
+        four = os.path.join(d, "four.xlsx")
+        wb = Workbook()
+        wb.remove(wb.active)
+        for name in CONTRACT_SHEETS:
+            wb.create_sheet(name)["A1"] = name
+        wb.save(four)
+        if main(four) == 0:
+            ok = False
+            print("FAIL a workbook with only the contract's four sheets was accepted")
     print("check-workbook: " + ("ok" if ok else "FAILED"))
     return 0 if ok else 1
 

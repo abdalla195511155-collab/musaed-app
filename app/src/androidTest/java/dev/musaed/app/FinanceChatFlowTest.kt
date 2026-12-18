@@ -308,7 +308,10 @@ class FinanceChatFlowTest : AppUiTest() {
         // picture says only that something is wrong, not what the screen showed. The preview is
         // awaited first, because a fixed four seconds photographed the outputs list whenever the
         // viewer took longer, and the run then failed with a picture of the wrong screen.
-        val previewed = runCatching { awaitTrue(30_000) { hasText("التسوية البنكية") } }.isSuccess
+        // The viewer lists the sheets in workbook order, and the first one is now the request's
+        // «المطابقة». It waited for «التسوية البنكية», which is the fourth sheet and off the bottom
+        // of the list on a seven-sheet workbook, so the picture was of a viewer that had opened.
+        val previewed = runCatching { awaitTrue(30_000) { hasText("المطابقة") } }.isSuccess
         capture("07-workbook-preview-in-app")
         assertTrue("the workbook did not open in the app's own viewer", previewed)
         capture("07b-workbook-sheets")
