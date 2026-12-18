@@ -70,7 +70,10 @@ class DailyPeriodTest {
 
     @Test
     fun `the review rows count the period's postings, not the whole file's`() {
-        val st = statement("2026-09-10" to 100.0)
+        // Two statement rows, so the period is a month and a posting dated later in it is inside
+        // it. With a single statement row the period is that one day, and the fixture would be
+        // testing the opposite of what it says.
+        val st = statement("2026-09-10" to 100.0, "2026-09-30" to -40.0)
         val lg = ledger("2026-03-01" to 500.0, "2026-09-10" to 100.0, "2026-09-25" to -7.0)
         val result = Reconciler.match(st, lg, windowDays = 2)
         val text = ReconcileReport.text("statement.pdf", st, "gl.xlsx", lg, result)

@@ -29,7 +29,11 @@ class ReconcileToolTest {
     fun `the daily sheet's running difference is the sum of its own rows`() {
         val text = run().text
         val block = text.substringAfter("## المطابقة اليومية\n")
-        val rows = block.lines().filter { it.isNotBlank() && !it.startsWith("[") }
+        // The daily sheet declares the window it covers on its own line above the header, so the
+        // header is not the first line any more. Skip it by what it says rather than by position.
+        val rows = block.lines().filter {
+            it.isNotBlank() && !it.startsWith("[") && !it.startsWith("الفترة:")
+        }
         val body = rows.drop(1).map { it.split(",") }.filter { it.size >= 10 }
         assertTrue("the daily sheet has rows", body.isNotEmpty())
 
