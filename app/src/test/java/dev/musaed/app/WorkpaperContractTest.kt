@@ -573,4 +573,41 @@ class WorkpaperContractTest {
         )
     }
 
+    /**
+     * A reconciliation typed by hand with nothing attached is legitimate work, so the population
+     * cannot be checked and the workbook is still written. What it must not do is read as checked:
+     * the result the model reads has to say the population was never compared with a source, or
+     * "wrote it" is indistinguishable from "3,000 postings checked and right".
+     */
+    @Test
+    fun `a workbook written with no source in hand says its population was not checked`() {
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(ledgerRows = 300, statementRows = 220),
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = emptyList()
+        )
+        assertFalse("an unchecked workbook is written, not refused", result.isError)
+        assertTrue(
+            "the result says the population was not checked: ${result.text}",
+            result.text.contains("NOT CHECKED")
+        )
+    }
+
+    /** The other half of the pair: with the sources in hand the result carries no such sentence. */
+    @Test
+    fun `a workbook written with its sources in hand does not claim it was unchecked`() {
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx",
+            reconciliationBody(ledgerRows = 300, statementRows = 220),
+            contract = WorkpaperContracts.of("reconciliation"),
+            sources = sources(ledger = 300, statement = 220)
+        )
+        assertFalse(result.isError)
+        assertFalse(
+            "a checked workbook must not carry the unchecked note: ${result.text}",
+            result.text.contains("NOT CHECKED")
+        )
+    }
+
 }

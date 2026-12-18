@@ -59,6 +59,29 @@ data class SheetFacts(
 object WorkpaperGate {
 
     /**
+     * What the gate could not check, in words the model can act on.
+     *
+     * A reconciliation typed by hand with nothing attached is legitimate work, so an absent source
+     * population must not refuse the workbook. It must not read as a pass either: the population
+     * rules do not run when nothing was counted, and a result that says only "wrote it" is
+     * indistinguishable from one where 3,000 postings were checked and found right. This is the
+     * sentence that keeps those two apart, and it says what would make it checkable.
+     */
+    fun unchecked(contract: WorkpaperContract?, sources: List<SourcePopulation>): List<String> {
+        if (contract == null) return emptyList()
+        if (contract.populations.isEmpty()) return emptyList()
+        if (sources.isNotEmpty()) return emptyList()
+        val owed = contract.populations.joinToString(", ") { it.label }
+        return listOf(
+            "NOT CHECKED: no source population was available, so this workbook's population " +
+                "($owed rows) was not compared with the files it is built from - only its shape " +
+                "was. If the user attached the statement or the ledger, read it and write the " +
+                "workbook from it, so the population can be counted."
+        )
+    }
+
+
+    /**
      * What is wrong with a workbook, in words the model can act on. Empty when it meets its shape.
      *
      * [sources] are the populations counted from the source documents; empty means the app does not

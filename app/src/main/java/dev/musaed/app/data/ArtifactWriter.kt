@@ -302,7 +302,8 @@ object ArtifactWriter {
             )
             return McpToolResult(
                 "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files " +
-                    "screen under the assistant's outputs, and can be opened or saved from there.",
+                    "screen under the assistant's outputs, and can be opened or saved from there." +
+                    uncheckedNote(contract, sources),
                 false,
                 artifactId = artifact.id
             )
@@ -358,10 +359,24 @@ object ArtifactWriter {
         )
         return McpToolResult(
             "Wrote $fileName, $rowCount rows, ${artifact.sizeBytes} bytes. It is in the Files screen " +
-                "under the assistant's outputs, and can be opened or saved from there.",
+                "under the assistant's outputs, and can be opened or saved from there." +
+                uncheckedNote(contract, sources),
             false,
             artifactId = artifact.id
         )
+    }
+
+    /**
+     * The sentences for what the gate could not check, each on its own line, or nothing when it
+     * checked everything. Kept next to the success message because that message is the verdict the
+     * model reads: a workbook whose population was never counted must not look like one that was.
+     */
+    private fun uncheckedNote(
+        contract: dev.musaed.app.data.workpaper.WorkpaperContract?,
+        sources: List<dev.musaed.app.data.workpaper.SourcePopulation>
+    ): String {
+        val notes = dev.musaed.app.data.workpaper.WorkpaperGate.unchecked(contract, sources)
+        return if (notes.isEmpty()) "" else "\n" + notes.joinToString("\n")
     }
 
     /**
