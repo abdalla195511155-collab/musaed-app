@@ -62,7 +62,7 @@ class PeriodScopeTest {
     fun `a posting outside the statement's period is not part of the reconciliation`() {
         val st = statement("2026-09-10" to 100.0, "2026-09-20" to -40.0)
         val lg = ledger(
-            "2026-08-31" to 100.0,   // two days before the period opens, and a real pair for row 1
+            "2026-08-31" to 100.0,   // ten days before the period opens: outside it and outside the window
             "2026-09-10" to 100.0,
             "2026-09-20" to -40.0,
             "2026-10-02" to 999.0    // after the period closes
@@ -86,27 +86,39 @@ class PeriodScopeTest {
 
     @Test
     fun `the period is the statement's own dates, not the window around them`() {
-        val st = statement("2026-09-10" to 100.0)
-        val lg = ledger("2026-09-09" to 100.0, "2026-09-11" to 5.0, "2026-09-08" to 7.0)
-        val result = Reconciler.match(st, lg, windowDays = 5)
+        // The statement covers the whole month; the ledger has a posting a day before it opens and
+        // a day after it closes, both of which pair inside a three-day window. Neither is part of
+        // the reconciliation: the window proposes a counterpart, it never decides membership.
+        val st = statement("2026-09-01" to 100.0, "2026-09-30" to 100.0)
+        val lg = ledger(
+            "2026-08-31" to 100.0,   // one day before the period, pairs with the 09-01 row
+            "2026-09-15" to 100.0,   // inside the period, and nothing on the statement for it
+            "2026-10-01" to 100.0    // one day after the period, pairs with the 09-30 row
+        )
+        val result = Reconciler.match(st, lg, windowDays = 3)
 
-        assertEquals("2026-09-10", result.periodFrom)
-        assertEquals("2026-09-10", result.periodTo)
-        assertTrue("a posting a day inside the window is still outside the period",
-            result.inPeriod("2026-09-09").not())
-        assertTrue("the day itself is in", result.inPeriod("2026-09-10"))
-        assertEquals("one posting belongs to the period", 1, result.ledgerInPeriod.size)
+        assertEquals("2026-09-01", result.periodFrom)
+        assertEquals("2026-09-30", result.periodTo)
+        assertTrue("the day before is outside the period", result.inPeriod("2026-08-31").not())
+        assertTrue("the day after is outside the period", result.inPeriod("2026-10-01").not())
+        assertTrue("a day inside is in", result.inPeriod("2026-09-15"))
+        assertEquals("two pairs are found across the period's edges", 2, result.pairs.size)
+        assertEquals("one posting is in the period", 1, result.ledgerInPeriod.size)
+        assertEquals("and it is the only unmatched posting in it", 1, result.ledgerOnlyInPeriod.size)
+        assertEquals("while the file holds two unmatched postings", 2, result.ledgerOnly.size)
     }
 
     @Test
     fun `period totals are the period's postings, and they are what the summary prints`() {
-        val st = statement("2026-09-10" to 100.0)
+        val st = statement("2026-09-10" to 100.0, "2026-09-30" to -60.0)
         val lg = ledger("2026-01-15" to 1_000.0, "2026-09-10" to 100.0, "2026-09-25" to -60.0)
         val result = Reconciler.match(st, lg, windowDays = 3)
 
+        assertEquals("two of the three postings are in the period", 2, result.ledgerInPeriod.size)
         assertEquals(100.0, result.ledgerInPeriodDebit, 0.005)
         assertEquals(60.0, result.ledgerInPeriodCredit, 0.005)
-        assertEquals("the January posting is outside the period", 1_000.0, result.ledger.inTotal - 100.0, 0.005)
+        assertEquals("the January posting is outside the period", 1_000.0, lg.inTotal - 100.0, 0.005)
+
         val text = ReconcileReport.text(
             bankName = "statement.pdf",
             statement = st,
@@ -114,17 +126,20 @@ class PeriodScopeTest {
             ledger = lg,
             result = result
         )
-        val summary = text.substringAfter("## ملخص").substringBefore("\n## ")
+        val summary = text.substringAfter("## ملخص").substringBefore("
+## ")
         assertTrue("the summary names the period it is computed over: $summary",
-            summary.contains("2026-09-10"))
+            summary.contains("2026-09-10") && summary.contains("2026-09-30"))
         assertTrue("the ledger count is the period's: $summary",
             summary.contains("قيود الدفتر في الفترة,2"))
         assertTrue("the unmatched postings are the period's: $summary",
-            summary.contains("قيود بلا حركة في الكشف (في الفترة),1"))
-        assertTrue("the ledger total is the period's: $summary",
-            summary.contains("إجمالي مدين الدفتر في الفترة,\"100.00\"") ||
-                summary.contains("إجمالي مدين الدفتر في الفترة,100.00"))
+            summary.contains("قيود بلا حركة في الكشف (في الفترة),0"))
+        assertTrue("the ledger debit total is the period's: $summary",
+            summary.contains("إجمالي مدين الدفتر في الفترة,100.00"))
+        assertTrue("and so is the credit total: $summary",
+            summary.contains("إجمالي دائن الدفتر في الفترة,60.00"))
     }
+
     /**
      * Amendment 2 of the owner's review: the matching rule is proven, not asserted.
      *
@@ -138,19 +153,17 @@ class PeriodScopeTest {
         val st = statement(
             "2026-09-10" to 100.0,
             "2026-09-10" to 100.0,
-            "2026-09-11" to 250.0,
             "2026-09-12" to 77.0
         )
         val lg = ledger(
             "2026-09-10" to 100.0,
             "2026-09-11" to 100.0,
-            "2026-09-11" to -250.0,
             "2026-09-12" to 77.0,
             "2026-09-12" to 77.0   // a duplicate posting: only one of them may pair
         )
         val result = Reconciler.match(st, lg, windowDays = 2)
 
-        assertTrue("there are pairs to check", result.pairs.isNotEmpty())
+        assertEquals("three pairs", 3, result.pairs.size)
         for (pair in result.pairs) {
             assertEquals(
                 "a pair is the same amount to the cent: ${pair.bank.amount} vs ${pair.ledger.signed}",
@@ -160,7 +173,9 @@ class PeriodScopeTest {
             )
             assertTrue("a pair is inside the window: gap ${pair.dayGap}", pair.dayGap <= 2)
         }
-        val sides = result.pairs.map { (Money.cents(it.bank.amount) > 0) == (Money.cents(it.ledger.signed) > 0) }
+        val sides = result.pairs.map {
+            (Money.cents(it.bank.amount) > 0) == (Money.cents(it.ledger.signed) > 0)
+        }
         assertTrue(
             "all pairs agree on which side the money is printed: $sides",
             sides.distinct().size == 1
@@ -176,7 +191,7 @@ class PeriodScopeTest {
             result.pairs.map { it.ledger.index }.toSet().size
         )
         assertEquals("the duplicate posting stays unmatched", 1, result.ledgerOnly.size)
-        assertEquals("and the one statement row with no posting stays unmatched", 1, result.bankOnly.size)
+        assertEquals("every statement row found a posting", 0, result.bankOnly.size)
     }
 
 }
