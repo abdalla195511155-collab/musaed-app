@@ -35,6 +35,19 @@ import java.util.zip.ZipFile
 
 /** Deterministic provider, actual Android picker, app arithmetic, workbook, card and reopen. */
 class FinanceChatFlowTest : AppUiTest() {
+    companion object {
+        /**
+         * The sheets the workbook must have, in order: the three the request names, the contract's
+         * four, then the documentation sheet the owner approved. One list, used by the sheet-order
+         * assertion and by the reader's count, so neither can drift from the other.
+         */
+        private val EXPECTED_SHEETS = listOf(
+            "المطابقة", "ملخص", "شهري",
+            "التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية",
+            "مصادر الأرقام والمعادلات"
+        )
+    }
+
     override val manualClock = true
     private val provider = MockWebServer()
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -260,11 +273,7 @@ class FinanceChatFlowTest : AppUiTest() {
                 // says where every number came from. It comes last, so the seven keep the order a
                 // reader of the earlier workbooks expects.
                 "the request's three sheets, the contract's four, then the documentation",
-                listOf(
-                    "المطابقة", "ملخص", "شهري",
-                    "التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية",
-                    "مصادر الأرقام والمعادلات"
-                ),
+                EXPECTED_SHEETS,
                 names
             )
         }
@@ -345,7 +354,15 @@ class FinanceChatFlowTest : AppUiTest() {
                 if (device.wait(Until.hasObject(once), 1_000)) pickerClick(once, "Just once", 3_000)
             }
             assertTrue("The receiving APK did not read seven worksheets from the granted URI",
-                device.wait(Until.hasObject(By.pkg(receiverPackage).text("Workbook verified: 7 sheets")), 15_000))
+                // The count comes from the list above, so adding a sheet cannot leave this
+                // assertion behind: the reader is required to have read exactly what was written.
+                device.wait(
+                    Until.hasObject(
+                        By.pkg(receiverPackage).text("Workbook verified: " + EXPECTED_SHEETS.size + " sheets")
+                    ),
+                    15_000
+                )
+            )
         } catch (failure: Throwable) {
             captureEvidence("05-workbook-chooser-failure")
             android.util.Log.e("MusaedShots", "Workbook chooser failed: MIME=${file.mime}; foreground=${device.currentPackageName}", failure)
