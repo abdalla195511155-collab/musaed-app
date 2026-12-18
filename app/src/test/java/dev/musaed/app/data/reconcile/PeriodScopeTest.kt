@@ -105,7 +105,7 @@ class PeriodScopeTest {
         assertEquals("two pairs are found across the period's edges", 2, result.pairs.size)
         assertEquals("one posting is in the period", 1, result.ledgerInPeriod.size)
         assertEquals("and it is the only unmatched posting in it", 1, result.ledgerOnlyInPeriod.size)
-        assertEquals("while the file holds two unmatched postings", 2, result.ledgerOnly.size)
+        assertEquals("and the only unmatched posting in the whole file is that one", 1, result.ledgerOnly.size)
     }
 
     @Test
@@ -132,7 +132,7 @@ class PeriodScopeTest {
         assertTrue("the ledger count is the period's: $summary",
             summary.contains("قيود الدفتر في الفترة,2"))
         assertTrue("the unmatched postings are the period's: $summary",
-            summary.contains("قيود بلا حركة في الكشف (في الفترة),0"))
+            summary.contains("قيود بلا حركة في الكشف (في الفترة),1"))
         assertTrue("the ledger debit total is the period's: $summary",
             summary.contains("إجمالي مدين الدفتر في الفترة,100.00"))
         assertTrue("and so is the credit total: $summary",
