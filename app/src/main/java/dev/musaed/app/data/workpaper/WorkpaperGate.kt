@@ -94,11 +94,11 @@ object WorkpaperGate {
         /**
          * The shape the request itself asked for, when it asked for one.
          *
-         * When this is present the arrangement rules come from it rather than from the skill: the
-         * sheets the request named are the sheets required, the columns it named are the columns
-         * required, and the skill's default list is not applied at all. The facts-only rules below
-         * - population, totals, statement integrity - run either way, because a request that omits
-         * a sheet must not be a way to escape the arithmetic.
+         * When this is present its rules are checked in addition to the skill's, not instead of
+         * them: the sheets the request named are required, and the skill's sheets are required
+         * behind them. The facts-only rules below - population, totals, statement integrity - run
+         * either way, because a request that omits a sheet must not be a way to escape the
+         * arithmetic either.
          */
         declared: DeclaredShape? = null
     ): List<String> {
@@ -130,10 +130,12 @@ object WorkpaperGate {
                 }
             }
         }
-        if (declared != null && !declared.isEmpty) {
-            // The request's own arrangement replaces the skill's; the facts are checked below.
-            return factsProblems(contract, sheets, sources, problems, includeAnalyses = false)
-        }
+        // The request's own arrangement is checked IN ADDITION to the skill's, never instead of
+        // it. This branch used to return here, and a request naming three sheets therefore took
+        // the skill's four off the hook: a workbook holding only those three passed, which is how
+        // a model wrote its own three-sheet file beside the app's seven-sheet one and handed that
+        // over as the deliverable.
+        val requestShape = declared != null && !declared.isEmpty
         for (rule in contract.sheets) {
             val matched = sheets.firstOrNull { sheet ->
                 rule.names.any { sheet.name.trim().lowercase().contains(it.trim().lowercase()) }
@@ -172,7 +174,7 @@ object WorkpaperGate {
                     contract.sheets.joinToString("، ") { it.names.first() }
             }
         }
-        return factsProblems(contract, sheets, sources, problems, includeAnalyses = true)
+        return factsProblems(contract, sheets, sources, problems, includeAnalyses = !requestShape)
     }
 
     /**

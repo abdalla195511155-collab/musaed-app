@@ -420,9 +420,11 @@ class WorkpaperContractTest {
     }
 
     @Test
-    fun `a workbook shaped the way the request asked is written, not refused for the default`() {
-        // Three sheets, his names, his two columns. The skill's four-sheet default must not be
-        // required of it: refusing this would be refusing exactly what he asked for.
+    fun `the request's sheets and the skill's are both required, and both are accepted`() {
+        // This used to assert the opposite: that a workbook holding only the request's three
+        // sheets was accepted, because a declared shape replaced the skill's. It does not - the
+        // skill's four are required behind the request's three - so the body carries all seven
+        // and the assertion is that the whole thing is accepted.
         val body = buildString {
             appendLine("## المطابقة")
             appendLine("@ الفترة: سبتمبر 2026")
@@ -436,13 +438,43 @@ class WorkpaperContractTest {
             appendLine("## شهري")
             appendLine("الشهر,مدين,دائن")
             repeat(9) { appendLine("2026-0${it + 1},100.00,0.00") }
+            append(reconciliationBody(ledgerRows = 40, statementRows = 12))
         }
         val result = ArtifactWriter.write(
             store(), "conv-1", "reconciliation.xlsx", "xlsx", body,
             contract = WorkpaperContracts.of("reconciliation"),
             declared = DeclaredShape.from(declaredRequest)
         )
-        assertFalse("the request's own shape is accepted: ${result.text}", result.isError)
+        assertFalse("the request's sheets and the skill's are accepted together: ${result.text}",
+            result.isError)
+    }
+
+    @Test
+    fun `a workbook holding only the request's sheets is refused for the sheets the skill owes`() {
+        // The measured failure of 18 December: the model wrote its own three-sheet workbook, the
+        // declared shape took the skill's four off the hook, and the file was handed over. The
+        // request adds sheets; it never subtracts them.
+        val body = buildString {
+            appendLine("## المطابقة")
+            appendLine("رقم الحركة,التاريخ,المبلغ,الحالة")
+            repeat(12) { appendLine("${it + 1},2026-09-01,100.00,متطابقة") }
+            appendLine("## ملخص")
+            appendLine("البند,القيمة")
+            appendLine("عدد حركات الكشف,12")
+            appendLine("## شهري")
+            appendLine("الشهر,مدين,دائن")
+            repeat(9) { appendLine("2026-0${it + 1},100.00,0.00") }
+        }
+        val result = ArtifactWriter.write(
+            store(), "conv-1", "reconciliation.xlsx", "xlsx", body,
+            contract = WorkpaperContracts.of("reconciliation"),
+            declared = DeclaredShape.from(declaredRequest)
+        )
+        assertTrue("the skill's missing sheets are refused: ${result.text}", result.isError)
+        assertTrue(
+            "the refusal names the sheet the skill owes: ${result.text}",
+            result.text.contains("التسوية البنكية")
+        )
     }
 
     @Test
