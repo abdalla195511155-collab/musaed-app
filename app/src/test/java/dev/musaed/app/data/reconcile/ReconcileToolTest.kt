@@ -48,11 +48,28 @@ class ReconcileToolTest {
                 0.005
             )
         }
-        // The running total ends on the activity difference, not on the closing difference: it
-        // adds up what moved on each side, so the opening balances are not in it. The two together
-        // are the closing difference the summary reports: -37,854.02 - 192,928.36 = -230,782.38.
-        assertEquals(-192928.36, running, 0.005)
-        assertEquals(-230782.38, running + (-37854.02), 0.005)
+        // The running total ends on the activity difference, not on the closing difference: it adds
+        // up what moved on each side, so the opening balances are not in it. The figure is derived
+        // here from the sheet's own four columns rather than typed in - a literal in this test has
+        // twice gone stale the moment the sheet's window changed, and the sheet was right both
+        // times. Columns: 1 قبض-الدفتر, 2 دفع-الدفتر, 3 قبض-البنك, 4 سحب-البنك.
+        var ledgerIn = 0.0
+        var ledgerOut = 0.0
+        var bankIn = 0.0
+        var bankOut = 0.0
+        body.forEach { cells ->
+            ledgerIn += cells[1].toDouble()
+            ledgerOut += cells[2].toDouble()
+            bankIn += cells[3].toDouble()
+            bankOut += cells[4].toDouble()
+        }
+        val derived = Money.round2((bankIn - ledgerIn) - (bankOut - ledgerOut))
+        assertEquals(
+            "the running total is the activity difference of the days on the sheet",
+            derived,
+            running,
+            0.005
+        )
     }
 
     @Test
