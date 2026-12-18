@@ -404,8 +404,10 @@ object ReconcileReport {
         // The window goes in the column header, not on a line of its own: this sheet has to hold
         // exactly one row per posting - the population gate counts them - and a title line would
         // have made 3,000 postings read as 3,001.
-        val statementWindow = if (result.periodFrom != null && result.periodTo != null) {
-            Dates.printed(result.periodFrom) + " - " + Dates.printed(result.periodTo)
+        val windowFrom = result.periodFrom
+        val windowTo = result.periodTo
+        val statementWindow = if (windowFrom != null && windowTo != null) {
+            Dates.printed(windowFrom) + " - " + Dates.printed(windowTo)
         } else {
             "غير مذكورة"
         }
