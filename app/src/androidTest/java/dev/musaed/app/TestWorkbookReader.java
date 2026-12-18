@@ -27,8 +27,8 @@ public final class TestWorkbookReader extends Activity {
         new Thread(() -> {
             String result;
             try {
-                verifyWorkbook();
-                result = "Workbook verified: 4 sheets";
+                int sheets = verifyWorkbook();
+                result = "Workbook verified: " + sheets + " sheets";
             } catch (Exception failure) {
                 android.util.Log.e("MusaedShots", "Reader verification failed", failure);
                 result = "Workbook could not be read";
@@ -38,7 +38,8 @@ public final class TestWorkbookReader extends Activity {
         }, "test-workbook-reader").start();
     }
 
-    private void verifyWorkbook() throws IOException {
+    /** How many worksheets the granted workbook holds. Every one, not a range that stops at four. */
+    private int verifyWorkbook() throws IOException {
         Intent intent = getIntent();
         Uri uri = intent.getData();
         String[] uidPackages = getPackageManager().getPackagesForUid(Process.myUid());
@@ -55,9 +56,12 @@ public final class TestWorkbookReader extends Activity {
         int sheets = 0;
         try (ZipInputStream zip = new ZipInputStream(granted)) {
             for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                if (entry.getName().matches("xl/worksheets/sheet[1-4]\\.xml")) sheets++;
+                // Every worksheet: a pattern that stops at sheet4 counted four out of seven and
+                // said "4 sheets" over a workbook that had seven, which is a check that cannot fail.
+                if (entry.getName().matches("xl/worksheets/sheet[0-9]+\\.xml")) sheets++;
             }
         }
-        if (sheets != 4) throw new IOException("Expected four workbook sheets, got " + sheets);
+        if (sheets < 1) throw new IOException("The granted workbook holds no worksheets");
+        return sheets;
     }
 }

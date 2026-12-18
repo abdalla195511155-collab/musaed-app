@@ -247,7 +247,23 @@ class FinanceChatFlowTest : AppUiTest() {
             file.name.startsWith("reconciliation-gl-") && file.name.endsWith(".xlsx"))
         val bytes = File(Graph.artifacts.pathOf(file))
         assertTrue(bytes.isFile && bytes.length() == file.sizeBytes && file.sizeBytes > 0)
-        ZipFile(bytes).use { zip -> assertNotNull(zip.getEntry("xl/worksheets/sheet4.xml")) }
+        // The sheets by name, in order: the three the request asked for, then the contract's four.
+        // A positional assertion - "sheet4.xml exists" - passed on a workbook that held seven and
+        // said nothing about which sheet was which.
+        ZipFile(bytes).use { zip ->
+            val workbook = zip.getInputStream(zip.getEntry("xl/workbook.xml")).use { it.readBytes() }
+                .toString(Charsets.UTF_8)
+            val names = Regex("<sheet name=\"([^\"]+)\"").findAll(workbook)
+                .map { it.groupValues[1] }.toList()
+            assertEquals(
+                "the request's three sheets, then the contract's four, in that order",
+                listOf(
+                    "المطابقة", "ملخص", "شهري",
+                    "التسوية البنكية", "دفتر الأستاذ", "كشف البنك", "المطابقة اليومية"
+                ),
+                names
+            )
+        }
         val calls = Graph.audit.entries.value.filter { it.connector == "musaed" }
         assertEquals(listOf("reconcile_files"), calls.map { it.tool })
         val receipt = Graph.chat.messages.value.single { it.role == ChatMessage.Role.TOOL && it.toolCallId == callId }.content
@@ -321,13 +337,13 @@ class FinanceChatFlowTest : AppUiTest() {
                 val once = By.text(Pattern.compile("(?i)just once"))
                 if (device.wait(Until.hasObject(once), 1_000)) pickerClick(once, "Just once", 3_000)
             }
-            assertTrue("The receiving APK did not read four worksheets from the granted URI",
-                device.wait(Until.hasObject(By.pkg(receiverPackage).text("Workbook verified: 4 sheets")), 15_000))
+            assertTrue("The receiving APK did not read seven worksheets from the granted URI",
+                device.wait(Until.hasObject(By.pkg(receiverPackage).text("Workbook verified: 7 sheets")), 15_000))
         } catch (failure: Throwable) {
             captureEvidence("05-workbook-chooser-failure")
             android.util.Log.e("MusaedShots", "Workbook chooser failed: MIME=${file.mime}; foreground=${device.currentPackageName}", failure)
             throw failure
         }
-        capture("06-reader-verifies-four-sheets")
+        capture("06-reader-verifies-seven-sheets")
     }
 }
