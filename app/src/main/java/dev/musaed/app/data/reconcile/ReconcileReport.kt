@@ -164,6 +164,51 @@ object ReconcileReport {
         //    items that reconcile the two - with the rows that need review and the notes under
         //    them. Three columns throughout: the label, the figure, and the note explaining it.
         //    Every figure on it is one this run computed; none of it is a layout of its own.
+        // The per-day figures are computed once and used twice: «المطابقة اليومية» prints them and
+        // «صافي الحركات بلا مقابل» on the reconciliation page is their total. Computing the same
+        // number twice is how a sheet and the summary that quotes it start to disagree.
+        class DayLine(
+            val day: String,
+            val ledgerIn: Double,
+            val ledgerOut: Double,
+            val bankIn: Double,
+            val bankOut: Double,
+            val inGap: Double,
+            val outGap: Double,
+            val dayGap: Double,
+            val cumulative: Double
+        )
+
+        val dayKeys = LinkedHashSet<String>()
+        statement.rows.forEach { dayKeys += it.date }
+        ledger.rows.forEach { dayKeys += it.date }
+        val dayLines = ArrayList<DayLine>()
+        var runningGap = 0.0
+        for (day in dayKeys.sorted()) {
+            val ledgerIn = ledger.rows.filter { it.date == day }.sumOf { it.debit }
+            val ledgerOut = ledger.rows.filter { it.date == day }.sumOf { it.credit }
+            val bankIn = statement.rows.filter { it.date == day && it.amount > 0 }.sumOf { it.amount }
+            val bankOut = statement.rows.filter { it.date == day && it.amount < 0 }.sumOf { -it.amount }
+            if (ledgerIn == 0.0 && ledgerOut == 0.0 && bankIn == 0.0 && bankOut == 0.0) continue
+            val inGap = Money.round2(bankIn - ledgerIn)
+            val outGap = Money.round2(bankOut - ledgerOut)
+            val dayGap = Money.round2(inGap - outGap)
+            runningGap = Money.round2(runningGap + dayGap)
+            dayLines += DayLine(
+                day,
+                Money.round2(ledgerIn),
+                Money.round2(ledgerOut),
+                Money.round2(bankIn),
+                Money.round2(bankOut),
+                inGap,
+                outGap,
+                dayGap,
+                runningGap
+            )
+        }
+        // The total of the daily gaps, taken from the same list the sheet prints.
+        val netUnmatched = Money.round2(dayLines.lastOrNull()?.cumulative ?: 0.0)
+
         val summary = StringBuilder()
         summary.append("## التسوية البنكية\n")
         val period = if (statement.periodFrom != null && statement.periodTo != null) {
@@ -180,13 +225,6 @@ object ReconcileReport {
         // The summary needs both matched and unmatched ledger postings. The ledger sheet holds
         // all of them so its totals equal the attached GL and its rows can still be audited.
         val ledgerLastRow = 1 + ledger.rows.size
-        val dailyLastRow = 1 + (statement.rows.map { it.date } + ledger.rows.map { it.date })
-            .distinct()
-            .count { day ->
-                val ledgerMoved = ledger.rows.any { it.date == day && (it.debit != 0.0 || it.credit != 0.0) }
-                val bankMoved = statement.rows.any { it.date == day && it.amount != 0.0 }
-                ledgerMoved || bankMoved
-            }
 
         val bankOpening = statement.openingBalance
         val bankClosing = statement.closingBalance
@@ -224,28 +262,49 @@ object ReconcileReport {
         val adjustedLedger = (ledger.closing ?: 0.0) + openingGap + residual
         val finalGap = bankClosing?.let { it - adjustedLedger }
         summary.append(row("ثالثاً: بنود التسوية على الدفتر", "", "")).append('\n')
+        // The opening-balance difference is only a number when both files state an opening balance.
+        // It used to be =ROUND(B5-B16,2) with B16 holding the text «غير مذكور», and the polish pass
+        // read that word as zero - so 428,350.75 was the statement's opening balance minus nothing,
+        // presented as a difference. A missing input resolves into «غير متاح», never into a number.
+        val canBridgeOpening = statement.openingBalance != null && ledger.opening != null
         summary.append(
             row(
                 "(+) فرق الرصيد الافتتاحي (الكشف - الدفتر)",
-                "=ROUND(B5-B16,2)",
-                "الكشف يبدأ من " + (statement.periodFrom?.let { Dates.printed(it) } ?: "تاريخ غير مذكور")
+                if (canBridgeOpening) "=ROUND(B5-B16,2)" else "غير متاح",
+                if (canBridgeOpening) {
+                    "الكشف يبدأ من " + (statement.periodFrom?.let { Dates.printed(it) } ?: "تاريخ غير مذكور")
+                } else {
+                    "غير متاح لأن B16 «غير مذكور»: ملف الدفتر لا يذكر رصيداً افتتاحياً، فلا يوجد ما يُطرح منه"
+                }
+            )
+        ).append('\n')
+        // A number, computed here from the same daily rows the daily sheet prints, instead of a
+        // cross-sheet formula no reader of this workbook can follow to a cell.
+        summary.append(
+            row(
+                "(-) صافي الحركات بلا مقابل",
+                Money.format(netUnmatched),
+                "مجموع الفروق اليومية في «المطابقة اليومية»؛ " + result.bankOnly.size +
+                    " حركة بالكشف و" + result.ledgerOnly.size + " قيداً بالدفتر"
             )
         ).append('\n')
         summary.append(
             row(
-                "(-) صافي الحركات بلا مقابل",
-                "='المطابقة اليومية'!I$dailyLastRow",
-                result.bankOnly.size.toString() + " حركة بالكشف و" + result.ledgerOnly.size +
-                    " قيداً بالدفتر"
+                "الرصيد الدفتري المعدّل",
+                "=B19+B22+B23",
+                if (canBridgeOpening) "" else "غير متاح لأن أحد بنوده غير متاح"
             )
         ).append('\n')
-        summary.append(row("الرصيد الدفتري المعدّل", "=B19+B22+B23", "")).append('\n')
         summary.append(row("", "", "")).append('\n')
         summary.append(
             row(
                 "الفرق النهائي (البنكي المعدّل - الدفتري المعدّل)",
                 "=ROUND(B13-B24,2)",
-                "يجب أن يكون صفراً"
+                if (canBridgeOpening) {
+                    "الفرق بين الرصيد البنكي المعدّل والرصيد الدفتري المعدّل؛ صفر يعني أنهما اتفقا"
+                } else {
+                    "لا يمكن حسابه: يعتمد على بند غير متاح أعلاه، وغياب رقم ليس صفراً"
+                }
             )
         ).append('\n')
         summary.append(row("", "", "")).append('\n')
@@ -400,9 +459,6 @@ object ReconcileReport {
         blocks += extract.toString()
 
         // 4. The same day by day: how much of each day's activity matched, and how much did not.
-        val days = LinkedHashSet<String>()
-        statement.rows.forEach { days += it.date }
-        ledger.rows.forEach { days += it.date }
         val daily = StringBuilder()
         daily.append("## المطابقة اليومية\n")
         // His ten columns: what each side took in and paid out that day, the two differences, the
@@ -413,31 +469,19 @@ object ReconcileReport {
             "التاريخ,قبض - الدفتر,دفع - الدفتر,قبض - البنك,سحب - البنك,فرق القبض " +
                 "(بنك-دفتر),فرق الدفع (بنك-دفتر),صافي الفرق اليومي,الفرق التراكمي,ملاحظة\n"
         )
-        var cumulative = 0.0
-        days.sorted().forEach { day ->
-            val ledgerIn = ledger.rows.filter { it.date == day }.sumOf { it.debit }
-            val ledgerOut = ledger.rows.filter { it.date == day }.sumOf { it.credit }
-            val bankIn = statement.rows.filter { it.date == day && it.amount > 0 }.sumOf { it.amount }
-            val bankOut = statement.rows.filter { it.date == day && it.amount < 0 }.sumOf { -it.amount }
-            if (ledgerIn == 0.0 && ledgerOut == 0.0 && bankIn == 0.0 && bankOut == 0.0) {
-                return@forEach
-            }
-            val inGap = Money.round2(bankIn - ledgerIn)
-            val outGap = Money.round2(bankOut - ledgerOut)
-            val dayGap = Money.round2(inGap - outGap)
-            cumulative = Money.round2(cumulative + dayGap)
-            val note = if (inGap == 0.0 && outGap == 0.0) "لا فرق" else "فرق من حركات بلا مقابل"
+        for (line in dayLines) {
+            val note = if (line.inGap == 0.0 && line.outGap == 0.0) "لا فرق" else "فرق من حركات بلا مقابل"
             daily.append(
                 row(
-                    day,
-                    Money.format(Money.round2(ledgerIn)),
-                    Money.format(Money.round2(ledgerOut)),
-                    Money.format(Money.round2(bankIn)),
-                    Money.format(Money.round2(bankOut)),
-                    Money.format(inGap),
-                    Money.format(outGap),
-                    Money.format(dayGap),
-                    Money.format(cumulative),
+                    line.day,
+                    Money.format(line.ledgerIn),
+                    Money.format(line.ledgerOut),
+                    Money.format(line.bankIn),
+                    Money.format(line.bankOut),
+                    Money.format(line.inGap),
+                    Money.format(line.outGap),
+                    Money.format(line.dayGap),
+                    Money.format(line.cumulative),
                     note
                 )
             ).append('\n')

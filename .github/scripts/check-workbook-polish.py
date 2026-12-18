@@ -51,6 +51,9 @@ def build(path):
     sheet["B8"] = "=ROUND(B2-B7,2)"
     # And a cell that already carries an error value, as a file written elsewhere can.
     sheet["B9"] = "#VALUE!"
+    # A cell that adds the two unavailable ones: a total that includes an unavailable figure is
+    # itself unavailable, and must not quietly read as a number.
+    sheet["B10"] = "=SUM(B8:B9)"
     # A count, not money: the audit-support control matrix printed «حجم العينة» as 4.00 and 60.00,
     # which reads as an amount. A count keeps a plain format.
     sheet["C1"] = "حجم العينة"
@@ -111,7 +114,7 @@ def main():
         if report.get("cleaned", 0) < 1:
             failures.append("no serialized residue was cleaned: %s" % report)
         if report.get("errors_fixed", 0) < 2:
-            failures.append("an error value was left in the workbook: %s" % report)
+            failures.append("an unavailable cell was not named: %s" % report)
 
         # The residue has to be gone from the digits on disk, not only from the value openpyxl
         # hands back: 613843.07 and 613843.0699999999 are the same double, so a value comparison
@@ -139,10 +142,16 @@ def main():
             failures.append("residue survived in a written cell: %r" % (values["B6"].value,))
         if formulas["B4"].value != "=SUM(B2:B3)":
             failures.append("the formula itself was lost: %r" % (formulas["B4"].value,))
-        if values["B8"].value != 1172502.45:
-            failures.append("the unevaluable formula did not get the implied number: %r" % (values["B8"].value,))
-        if values["B9"].value != 0:
-            failures.append("the error cell was not replaced: %r" % (values["B9"].value,))
+        # The owner's rule, and the reason this check changed: a missing input must never resolve
+        # into a number. B8 reads a cell holding a word and B9 already carried an error value;
+        # both now say «غير متاح» instead of being given 0 or an implied figure, and B10, which
+        # adds them, is unavailable too rather than reporting a total of zeros.
+        if values["B8"].value != "غير متاح":
+            failures.append("an unevaluable formula resolved into a number: %r" % (values["B8"].value,))
+        if values["B9"].value != "غير متاح":
+            failures.append("an error cell was resolved into a number: %r" % (values["B9"].value,))
+        if values["B10"].value != "غير متاح":
+            failures.append("a total over unavailable cells resolved into a number: %r" % (values["B10"].value,))
         for row in formulas.iter_rows():
             for cell in row:
                 if isinstance(cell.value, str) and cell.value.strip().startswith("#"):
@@ -152,7 +161,7 @@ def main():
             if isinstance(cell.value, str) and cell.value.startswith("ملاحظة:")
         ]
         if not notes:
-            failures.append("the sheet does not say which cells were estimated")
+            failures.append("the sheet does not say which cells are unavailable")
         elif "B8" not in notes[0] and "B9" not in notes[0]:
             failures.append("the note does not name the estimated cells: %r" % (notes[0],))
         label = formulas["A2"].value

@@ -307,6 +307,8 @@ class _Evaluator:
         return total
 
 
+UNAVAILABLE = "غير متاح"
+
 ERRORS = re.compile(r"^#(VALUE!|DIV/0!|REF!|NAME\?|N/A|NUM!|NULL!)$", re.I)
 
 
@@ -314,51 +316,99 @@ def _is_error(value):
     return isinstance(value, str) and bool(ERRORS.match(value.strip()))
 
 
-def _no_errors(workbook, computed):
-    """Replaces every error value in the workbook with the number the sheet implies.
+CELL_REF = re.compile(r"(?:'[^']+'|[A-Za-z\u0600-\u06FF0-9_]+)?!?\$?([A-Z]{1,3})\$?(\d+)")
 
-    A finished workbook must not show «#VALUE!» on a phone: it is the fastest way to lose a
-    person's trust in the whole file. A formula that cannot be evaluated strictly is evaluated
-    leniently - a cell holding a word counts as the zero the sheet implies, which is what an
-    unstated opening balance is - and if that fails too the cell becomes 0. Either way the formula
-    is replaced by a number and the sheet says, in Arabic, which cells were estimated and why.
+
+def _referenced_cells(formula, own_sheet):
+    """Every cell a formula names, as (sheet, coordinate) with the formula's own sheet as default."""
+    found = set()
+    for match in CELL_REF.finditer(formula):
+        prefix = match.group(0).split("!")[0].rstrip("!") if "!" in match.group(0) else ""
+        sheet = prefix.strip("'") if prefix else own_sheet
+        found.add((sheet, "%s%s" % (match.group(1), match.group(2))))
+    return found
+
+
+def _no_errors(workbook, computed):
+    """Names every cell whose formula cannot be computed, instead of writing a number for it.
+
+    This used to write a number in every such cell: the formula was evaluated leniently - a cell
+    holding a word counted as the zero the sheet implied - and when even that failed the cell
+    became 0. That is how «فرق الرصيد الافتتاحي» came to read 428,350.75 on a file whose ledger
+    states no opening balance: the word «غير مذكور» was read as zero, and the statement's opening
+    balance was presented as a difference. A missing input must never resolve into a number.
+
+    Two rules, and the second is the one that is easy to get wrong: a formula that names a cell
+    holding «غير متاح» is unavailable too, whatever it computes. Excel's SUM ignores text, so a
+    total over unavailable cells would otherwise read 0 - a number, and a wrong one. The pass
+    repeats until nothing changes, so a cascade is followed wherever it goes.
     """
-    replaced = 0
-    estimated = {}
+    named = {}
+    named_count = 0
+
+    def mark(sheet_title, coordinate):
+        nonlocal named_count
+        named.setdefault(sheet_title, []).append(coordinate)
+        named_count += 1
+
+    # Phase one: a cell that already carries an error value is not a number either.
     for sheet in workbook.worksheets:
         for row in sheet.iter_rows():
             for cell in row:
-                value = cell.value
-                if _is_error(value):
-                    cell.value = 0
-                    replaced += 1
-                    estimated.setdefault(sheet.title, []).append(cell.coordinate)
-                    continue
-                if not _is_formula(value):
-                    continue
-                if (sheet.title, cell.coordinate) in computed:
-                    continue
-                number = None
-                try:
-                    number = _Evaluator(workbook, lenient=True).formula(sheet.title, value)
-                except Exception:
+                if _is_error(cell.value):
+                    cell.value = UNAVAILABLE
+                    mark(sheet.title, cell.coordinate)
+
+    # Phase two: formulas, to a fixpoint, because a formula can depend on one already marked.
+    for _ in range(10):
+        changed = False
+        unavailable = {
+            (sheet.title, cell.coordinate)
+            for sheet in workbook.worksheets
+            for row in sheet.iter_rows()
+            for cell in row
+            if cell.value == UNAVAILABLE
+        }
+        for sheet in workbook.worksheets:
+            for row in sheet.iter_rows():
+                for cell in row:
+                    value = cell.value
+                    if not _is_formula(value):
+                        continue
+                    if (sheet.title, cell.coordinate) in computed:
+                        continue
+                    if cell.coordinate in named.get(sheet.title, []):
+                        continue
+                    if _referenced_cells(value, sheet.title) & unavailable:
+                        cell.value = UNAVAILABLE
+                        mark(sheet.title, cell.coordinate)
+                        changed = True
+                        continue
                     number = None
-                if number is None:
-                    number = 0.0
-                cell.value = _residue(number) if _residue(number) is not None else round(number, 2)
-                replaced += 1
-                estimated.setdefault(sheet.title, []).append(cell.coordinate)
+                    try:
+                        number = _Evaluator(workbook).formula(sheet.title, value)
+                    except Exception:
+                        number = None
+                    if number is None:
+                        cell.value = UNAVAILABLE
+                        mark(sheet.title, cell.coordinate)
+                        changed = True
+                        continue
+                    cell.value = _residue(number) if _residue(number) is not None else round(number, 2)
+        if not changed:
+            break
+
     for sheet in workbook.worksheets:
-        cells = estimated.get(sheet.title)
+        cells = named.get(sheet.title)
         if not cells:
             continue
         row = sheet.max_row + 2
         sheet.cell(row=row, column=1, value=(
-            "ملاحظة: الخلايا التالية كانت معادلات لا يمكن حسابها من الملف، فوُضع فيها الرقم "
-            "الذي يفهم من بقية الشيت (صفر مكان أي قيمة غير مذكورة): %s. راجعها قبل الاعتماد "
-            "عليها." % "، ".join(sorted(set(cells)))
+            "ملاحظة: الخلايا التالية لم يُستنتج لها رقم: %s. تحمل «%s» لأن الملف لا يحمل المدخل "
+            "الذي تحتاجه، ولم يُوضع فيها صفر مكان قيمة غير مذكورة. راجعها قبل الاعتماد عليها."
+            % ("، ".join(sorted(set(cells))), UNAVAILABLE)
         ))
-    return replaced
+    return named_count
 
 
 def _evaluate_formulas(workbook):
