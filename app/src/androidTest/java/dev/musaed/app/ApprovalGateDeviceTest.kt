@@ -52,10 +52,20 @@ class ApprovalGateDeviceTest : AppUiTest() {
         // run with this class in it failed there, on «conv-device» instead of its own conversation
         // id. The files this test made are taken away here, so the reconciliation tests are left
         // exactly as they found them.
+        // ReconcileReceiptTest that follows computes its «added» as artifacts.drop(before), which
+        // only holds when the store is empty when it starts. So this class leaves it empty, and
+        // waits until the deletions have actually landed rather than trusting the call to be
+        // synchronous.
         val mine = setOf(yesBook, deniedBook, allowedBook, timedBook)
         Graph.artifacts.artifacts.value
             .filter { it.name in mine }
             .forEach { runCatching { Graph.artifacts.delete(it.id) } }
+        val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+        while (android.os.SystemClock.elapsedRealtime() < deadline &&
+            Graph.artifacts.artifacts.value.any { it.name in mine }
+        ) {
+            pollPause(50)
+        }
     }
 
     private fun sse(delta: String) = MockResponse()
