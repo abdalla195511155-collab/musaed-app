@@ -1,6 +1,8 @@
 package dev.musaed.app
 
 import android.util.Log
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.python.PythonTool
@@ -99,7 +101,29 @@ class ApprovalGateDeviceTest : AppUiTest() {
         awaitTrue(20_000) { hasText("اسأل أي حاجة") }
         typeIntoField(0, prompt)
         tapDescExact("إرسال")
+        // The send has to land before anything else is waited for. The timeout turn once stopped
+        // here: the tap went nowhere, the composer kept the text, and the test failed sixty
+        // seconds later on a card that had never been asked for. Waiting for the composer to empty
+        // names the send as the failure instead of the card.
+        awaitTrue(20_000) {
+            if (composerText().contains(prompt)) {
+                throw AssertionError(
+                    "the send did not land: the composer still holds «$prompt» after the tap"
+                )
+            }
+            true
+        }
     }
+
+    /** What the chat's composer currently holds, so «typed» and «sent» can be told apart. */
+    private fun composerText(): String = runCatching {
+        compose.onAllNodes(hasSetTextAction())[0]
+            .fetchSemanticsNode()
+            .config
+            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)
+            ?.text
+            .orEmpty()
+    }.getOrDefault("")
 
     private fun artifact(name: String) = Graph.artifacts.artifacts.value.any { it.name == name }
 
@@ -161,19 +185,6 @@ class ApprovalGateDeviceTest : AppUiTest() {
         awaitTrue(15_000) { !hasText("مساعد عايز يشغّل أداة") }
         capture("34-allow-all-no-card")
 
-        // The file on the Files screen, which is where the user looks for it. Last, because the
-        // round trip through another screen between two turns is where the second turn stopped
-        // sending at all: the chat came back with its composer, and the tap landed nowhere.
-        tapDesc("القائمة")
-        tap("الملفات")
-        // The drawer stays composed under the screen it opens, so waiting for its text to go waits
-        // for ever. The Files screen's own heading is the thing to wait for before the picture.
-        waitForText("مخرجات المساعد", 20_000)
-        waitForText(yesBook, 30_000)
-        capture("32-file-in-files")
-        device.pressBack()
-        awaitTrue(20_000) { hasText("اسأل أي حاجة") }
-
         // 5) Nobody answers: the card waits, then the turn gives up on it and says so.
         //
         // The app's own timeout is ten minutes, so this one turn costs twelve. It is asked for on
@@ -188,6 +199,18 @@ class ApprovalGateDeviceTest : AppUiTest() {
             capture("36-after-timeout")
             assertTrue("a card nobody answered wrote no file", !artifact(timedBook))
         }
+
+        // The file on the Files screen, which is where the user looks for it. Last, and after the
+        // twelve-minute turn rather than before it: the round trip through another screen between
+        // two turns is where a turn stopped sending at all, and the turn it broke was the expensive
+        // one. Nothing follows this, so a round trip cannot cost another turn.
+        tapDesc("القائمة")
+        tap("الملفات")
+        // The drawer stays composed under the screen it opens, so waiting for its text to go waits
+        // for ever. The Files screen's own heading is the thing to wait for before the picture.
+        waitForText("مخرجات المساعد", 20_000)
+        waitForText(yesBook, 30_000)
+        capture("32-file-in-files")
 
         // 6) The four rows, read from the app's own report on the device.
         // The report dialog that prints each tool call with its decision was the way to photograph
