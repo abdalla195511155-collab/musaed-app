@@ -77,6 +77,7 @@ class ApprovalGateDeviceTest : AppUiTest() {
             )
         )
         provider.enqueue(sse("{\"content\":\"تم.\"}"))
+        awaitTrue(20_000) { hasText("اسأل أي حاجة") }
         typeIntoField(0, prompt)
         tapDescExact("إرسال")
     }
@@ -126,14 +127,6 @@ class ApprovalGateDeviceTest : AppUiTest() {
         awaitTrue(15_000) { !hasText("مساعد عايز يشغّل أداة") }
         capture("31-after-yes-in-chat")
 
-        // The file on the Files screen, which is where the user looks for it.
-        tapDesc("القائمة")
-        tap("الملفات")
-        waitForText(yesBook, 30_000)
-        capture("32-file-in-files")
-        device.pressBack()
-        awaitTrue(20_000) { hasText("إرسال") || hasDesc("إرسال") }
-
         // 3) No: nothing runs and no file appears.
         turn("c2", "شغّل كود تاني", deniedBook)
         awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
@@ -148,6 +141,16 @@ class ApprovalGateDeviceTest : AppUiTest() {
         awaitTrue(180_000) { artifact(allowedBook) }
         awaitTrue(15_000) { !hasText("مساعد عايز يشغّل أداة") }
         capture("34-allow-all-no-card")
+
+        // The file on the Files screen, which is where the user looks for it. Last, because the
+        // round trip through another screen between two turns is where the second turn stopped
+        // sending at all: the chat came back with its composer, and the tap landed nowhere.
+        tapDesc("القائمة")
+        tap("الملفات")
+        waitForText(yesBook, 30_000)
+        capture("32-file-in-files")
+        device.pressBack()
+        awaitTrue(20_000) { hasText("اسأل أي حاجة") }
 
         // 5) Nobody answers: the card waits, then the turn gives up on it and says so.
         //
