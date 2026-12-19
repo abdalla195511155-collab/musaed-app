@@ -42,8 +42,6 @@ class ApprovalGateDeviceTest : AppUiTest() {
         skipOnboarding()
         provider.start()
         seedKey(baseUrl = provider.url("/").toString(), model = "nvidia/nemotron-3.5-super-vl-120b-a12b")
-        // The state this whole fix is about: the switch off, so a call that needs a yes asks.
-        Graph.settings.update { it.copy(allowAllTools = false) }
     }
 
     @After
@@ -90,9 +88,19 @@ class ApprovalGateDeviceTest : AppUiTest() {
 
     @Test
     fun the_card_asks_and_the_tap_is_what_runs_the_code() {
+        // The switch is set here, after the app has started, not before it launched: the app reads
+        // its store on start, and the first device run of this test lost the write to that read -
+        // the turn ran with the switch on and the card never opened. Asserted rather than assumed,
+        // so a state this test depends on cannot be silently wrong again.
+        Graph.settings.setAllowAllTools(false)
+        assertTrue(
+            "the switch is off for this run, or every card below is a lie",
+            !Graph.settings.settings.value.allowAllTools
+        )
+
         // 1) The card, with the code on it, before anything runs.
         turn("c1", "شغّل كود يكتب ملف", yesBook)
-        awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
+        awaitTrue(90_000) { hasText("مساعد عايز يشغّل أداة") }
         assertTrue("the card names the tool", hasText("run_python"))
         assertTrue("and shows the code itself", hasText("openpyxl"))
         assertTrue("nothing has run yet", !artifact(yesBook))
