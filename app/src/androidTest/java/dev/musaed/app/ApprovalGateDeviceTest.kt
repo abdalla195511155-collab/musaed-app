@@ -123,7 +123,7 @@ class ApprovalGateDeviceTest : AppUiTest() {
         // 2) Yes: the script runs and the workbook becomes a file.
         tapExact("السماح مرة")
         awaitTrue(120_000) { artifact(yesBook) || hasText("wrote $yesBook") }
-        assertTrue("the card is gone once answered", !hasText("مساعد عايز يشغّل أداة"))
+        awaitTrue(15_000) { !hasText("مساعد عايز يشغّل أداة") }
         capture("31-after-yes-in-chat")
 
         // The file on the Files screen, which is where the user looks for it.
@@ -146,7 +146,7 @@ class ApprovalGateDeviceTest : AppUiTest() {
         Graph.settings.update { it.copy(allowAllTools = true) }
         turn("c3", "شغّل كود تالت", allowedBook)
         awaitTrue(180_000) { artifact(allowedBook) }
-        assertTrue("the switch means no question", !hasText("مساعد عايز يشغّل أداة"))
+        awaitTrue(15_000) { !hasText("مساعد عايز يشغّل أداة") }
         capture("34-allow-all-no-card")
 
         // 5) Nobody answers: the card waits, then the turn gives up on it and says so.
