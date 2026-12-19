@@ -47,6 +47,15 @@ class ApprovalGateDeviceTest : AppUiTest() {
     @After
     fun stopProvider() {
         provider.shutdown()
+        // This class runs real turns that write real workbooks. ReconcileReceiptTest, which follows
+        // it in the gate, reads the store's new artifacts and expects only its own; the first gate
+        // run with this class in it failed there, on «conv-device» instead of its own conversation
+        // id. The files this test made are taken away here, so the reconciliation tests are left
+        // exactly as they found them.
+        val mine = setOf(yesBook, deniedBook, allowedBook, timedBook)
+        Graph.artifacts.artifacts.value
+            .filter { it.name in mine }
+            .forEach { runCatching { Graph.artifacts.delete(it.id) } }
     }
 
     private fun sse(delta: String) = MockResponse()
