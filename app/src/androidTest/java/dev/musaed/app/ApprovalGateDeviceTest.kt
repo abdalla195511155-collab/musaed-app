@@ -1,0 +1,147 @@
+package dev.musaed.app
+
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import dev.musaed.app.data.python.PythonTool
+import java.io.File
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The permission card, on the device, through the real turn.
+ *
+ * The unit tests prove the wiring: the card opens, the answer reaches the turn, the audit row says
+ * what happened. This proves the other half, which no unit test can: that the thing the user sees is
+ * the card, that the code is on it before the yes, that the tap is what lets the script run, and
+ * that a no leaves nothing behind.
+ *
+ * The key is a fake and the provider is a mock on the device, so nothing here claims a model
+ * answered. The Python is the app's real interpreter: the file that appears is a real workbook.
+ */
+class ApprovalGateDeviceTest : AppUiTest() {
+
+    override val manualClock = true
+    private val provider = MockWebServer()
+    private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    private val yesBook = "approval-yes.xlsx"
+    private val deniedBook = "approval-no.xlsx"
+    private val allowedBook = "approval-allow-all.xlsx"
+    private val timedBook = "approval-timeout.xlsx"
+
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+        provider.start()
+        seedKey(baseUrl = provider.url("/").toString(), model = "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        // The state this whole fix is about: the switch off, so a call that needs a yes asks.
+        Graph.settings.update { it.copy(allowAllTools = false) }
+    }
+
+    @After
+    fun stopProvider() {
+        provider.shutdown()
+    }
+
+    private fun sse(delta: String) = MockResponse()
+        .setHeader("Content-Type", "text/event-stream")
+        .setBody("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n")
+
+    private fun quote(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    /** One turn: the model asks for run_python, then answers after the tool comes back. */
+    private fun turn(id: String, prompt: String, book: String) {
+        val code = """
+            import musaed, openpyxl
+            book = openpyxl.Workbook()
+            book.active.append(["approval", 1])
+            book.save(musaed.outputs_dir + "/$book")
+            print("wrote $book")
+        """.trimIndent()
+        val arguments = "{\"code\":" + quote(code) + "}"
+        provider.enqueue(
+            sse(
+                "{\"tool_calls\":[{\"index\":0,\"id\":\"$id\",\"function\":" +
+                    "{\"name\":\"musaed__${PythonTool.TOOL}\",\"arguments\":${quote(arguments)}}}]}"
+            )
+        )
+        provider.enqueue(sse("{\"content\":\"تم.\"}"))
+        typeIntoField(0, prompt)
+        tapDescExact("إرسال")
+    }
+
+    private fun artifact(name: String) = Graph.artifacts.artifacts.value.any { it.name == name }
+
+    private fun capture(name: String) {
+        val target = File(app.filesDir, "screenshots/$name.png")
+        target.parentFile?.mkdirs()
+        assertTrue("Could not capture $name", device.takeScreenshot(target))
+        Log.i("MusaedShots", "SHOT $name")
+    }
+
+    @Test
+    fun the_card_asks_and_the_tap_is_what_runs_the_code() {
+        // 1) The card, with the code on it, before anything runs.
+        turn("c1", "شغّل كود يكتب ملف", yesBook)
+        awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
+        assertTrue("the card names the tool", hasText("run_python"))
+        assertTrue("and shows the code itself", hasText("openpyxl"))
+        assertTrue("nothing has run yet", !artifact(yesBook))
+        capture("30-approval-card")
+
+        // 2) Yes: the script runs and the workbook becomes a file.
+        tapExact("السماح مرة")
+        awaitTrue(180_000) { artifact(yesBook) }
+        assertTrue("the card is gone once answered", !hasText("مساعد عايز يشغّل أداة"))
+        capture("31-after-yes-in-chat")
+
+        // The file on the Files screen, which is where the user looks for it.
+        tapDesc("القائمة")
+        tap("الملفات")
+        waitForText(yesBook, 30_000)
+        capture("32-file-in-files")
+        device.pressBack()
+        awaitTrue(20_000) { hasText("إرسال") || hasDesc("إرسال") }
+
+        // 3) No: nothing runs and no file appears.
+        turn("c2", "شغّل كود تاني", deniedBook)
+        awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
+        tapExact("رفض")
+        awaitTrue(60_000) { !hasText("مساعد عايز يشغّل أداة") }
+        capture("33-after-deny")
+        assertTrue("a denied call wrote no file", !artifact(deniedBook))
+
+        // 4) «السماح للكل» on: it runs with no card at all, and the row says why.
+        Graph.settings.update { it.copy(allowAllTools = true) }
+        turn("c3", "شغّل كود تالت", allowedBook)
+        awaitTrue(180_000) { artifact(allowedBook) }
+        assertTrue("the switch means no question", !hasText("مساعد عايز يشغّل أداة"))
+        capture("34-allow-all-no-card")
+
+        // 5) Nobody answers: the card waits, then the turn gives up on it and says so.
+        Graph.settings.update { it.copy(allowAllTools = false) }
+        turn("c4", "شغّل كود رابع", timedBook)
+        awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
+        capture("35-card-waiting")
+        // The app's own timeout is ten minutes; this waits past it rather than around it.
+        awaitTrue(12 * 60_000) { !hasText("مساعد عايز يشغّل أداة") }
+        capture("36-after-timeout")
+        assertTrue("a card nobody answered wrote no file", !artifact(timedBook))
+
+        // 6) The four rows, read from the app's own report on the device.
+        openDeviceReport()
+        capture("37-audit-four-rows")
+    }
+
+    private fun openDeviceReport() {
+        tapDesc("القائمة")
+        tap("الإعدادات")
+        waitForText("اعمل تقرير", 20_000)
+        tapExact("اعمل تقرير")
+        waitForText("تقرير الجهاز", 20_000)
+    }
+}
