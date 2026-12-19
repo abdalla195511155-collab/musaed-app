@@ -171,9 +171,10 @@ data class AppSettings(
      * Run every tool and skill without asking. On by default: the owner of this app asked for the
      * prompt to be gone entirely, and chose Settings as the only place the choice lives.
      *
-     * With it on there is no approval path at all. With it off nothing prompts either: the action
-     * is parked and the turn's own steps say so, because a turn that waits on a question nobody is
-     * looking at is worse than a turn that says what it did not do.
+     * With it on there is no approval path at all. With it off a call that needs a yes opens the
+     * card in the chat and the turn waits for the answer, up to the timeout; a call that needs no
+     * yes runs as before. The switch is about the prompt, not about a skill's declared tools: a
+     * skill that named its tools keeps that limit either way.
      */
     val allowAllTools: Boolean = true,
     /**

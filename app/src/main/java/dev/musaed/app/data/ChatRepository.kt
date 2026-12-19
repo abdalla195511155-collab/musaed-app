@@ -1044,7 +1044,7 @@ class ChatRepository(
                                 )
                             }
                             val startedAt = System.currentTimeMillis()
-                            val run = runTool(use, tools, turnShape)
+                            val run = runTool(use, offeredTools, turnShape)
                             Timings.mark("tool:end", use.name)
                             if (generation != stopGeneration) return
                             val result = run.result
@@ -1478,6 +1478,7 @@ class ChatRepository(
         if (policy == "block") {
             // The policy refused it before the model was ever offered it. Nothing ran, and the row
             // says blocked, not allow: the call is in the transcript and never reached a server.
+            // This stays first: a tool the user blocked is not put to them as a question.
             return ToolRun(
                 McpToolResult("The user blocked ${call.tool}.", true),
                 ToolDecision.BLOCKED
@@ -1486,27 +1487,110 @@ class ChatRepository(
         val tool = tools.entries
             .firstOrNull { ToolBridge.normalize(it.key) == call.server }
             ?.value?.firstOrNull { it.name == call.tool }
-        // «السماح للكل» on means every tool and skill runs straight away, with no question and
-        // nothing that can hold a turn open. Off means the action is parked and the turn's steps
-        // say so: the app never puts a permission question in the chat.
-        val allowedBySettings = settings.settings.value.allowAllTools
-        val wouldAsk = !allowedBySettings &&
-            (tool == null || ToolBridge.needsApproval(tool, policy))
 
-        if (wouldAsk) {
+        // A skill that declares its tools limits the call, not only the menu. The offer above
+        // already hides everything the skill did not name; without this gate a name the model
+        // invented, or one it carried over from an earlier round, ran anyway. This gate reads the
+        // declaration and nothing else: «السماح للكل» does not widen a skill's own contract, so the
+        // switch cannot turn a declared limit into decoration.
+        val skill = _selected.value
+        val scope = skillPolicy(skill)?.allowedTools.orEmpty()
+        if (scope.isNotEmpty() && !inScope(scope, call, key)) {
             return ToolRun(
                 McpToolResult(
-                    "${call.tool} was not run: «السماح للكل» is off in Settings.",
+                    "${call.tool} is not one of ${skill?.name}'s tools. " +
+                        "Allowed: ${scope.joinToString(", ")}. Nothing ran.",
                     true
                 ),
-                ToolDecision.DECLINED
+                ToolDecision.OUT_OF_SCOPE
             )
         }
 
-        // Past this line the call runs. What the row records is the decision that let it, taken
-        // here rather than inferred from the answer that comes back.
-        val decided = ToolDecision.ALLOWED
-        return ToolRun(runDecided(call, use.callId, turnShape), decided)
+        // An app tool that does not exist is refused outright: the list is rebuilt every turn, so a
+        // name from an older turn is not a call to run. A connector tool missing from the map is a
+        // different case - its listing may have timed out - and keeps the behaviour below.
+        if (tool == null && call.server == SkillFiles.SERVER) {
+            return ToolRun(
+                McpToolResult("${call.tool} is not an app tool. Nothing ran.", true),
+                ToolDecision.UNKNOWN
+            )
+        }
+
+        // Permission, the last gate and the only one that can hold the turn open.
+        val needsAsk = tool == null || ToolBridge.needsApproval(tool, policy)
+        if (!needsAsk) {
+            // Past this line the call runs. What the row records is the decision that let it, taken
+            // here rather than inferred from the answer that comes back.
+            return ToolRun(runDecided(call, use.callId, turnShape), ToolDecision.ALLOWED)
+        }
+        if (settings.settings.value.allowAllTools) {
+            // The switch is why it ran, and the row says so: a reader can tell a call that needed
+            // nothing from one that ran because «السماح للكل» is on.
+            return ToolRun(runDecided(call, use.callId, turnShape), ToolDecision.ALLOWED_BY_SETTING)
+        }
+        return when (val answer = askForApproval(use, call, tool, key)) {
+            ToolDecision.APPROVED ->
+                ToolRun(runDecided(call, use.callId, turnShape), ToolDecision.APPROVED)
+            else -> ToolRun(
+                McpToolResult(
+                    when (answer) {
+                        ToolDecision.DECLINED -> "${call.tool} did not run: you denied it."
+                        else -> "${call.tool} did not run: the approval timed out."
+                    },
+                    true
+                ),
+                answer
+            )
+        }
+    }
+
+    /**
+     * The card, opened and waited for.
+     *
+     * The surface was built and never called: nothing ever assigned [approvalGate], so a yes or a no
+     * had nowhere to go and [resolveApproval] completed a gate that was always null. One card at a
+     * time: a second call that arrives while one is open is refused rather than taking the first
+     * card's answer. The timeout is the one the field always carried and nobody read, so a turn does
+     * not wait forever on someone who left the phone.
+     */
+    private suspend fun askForApproval(
+        use: StreamEvent.ToolUse,
+        call: ToolBridge.ToolCall,
+        tool: McpTool?,
+        policyKey: String
+    ): ToolDecision {
+        if (approvalGate != null) return ToolDecision.DECLINED
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        approvalGate = gate
+        _approval.value = ToolApproval(
+            id = use.callId,
+            server = call.server,
+            tool = call.tool,
+            argumentsJson = use.argumentsJson,
+            policyKey = policyKey,
+            changeNote = ToolBridge.changeNote(tool),
+            // Code execution is the one call where a summary is not enough: the card shows the
+            // script, so the yes is given to the code that will actually run.
+            code = if (call.tool == PythonTool.TOOL) ApprovalPreview.code(use.argumentsJson) else ""
+        )
+        return try {
+            when (kotlinx.coroutines.withTimeoutOrNull(approvalTimeoutMs) { gate.await() }) {
+                true -> ToolDecision.APPROVED
+                false -> ToolDecision.DECLINED
+                null -> ToolDecision.NO_ANSWER
+            }
+        } finally {
+            // Every path takes the card down: yes, no, timeout, stop. A card left up on a turn that
+            // has ended is a question nobody can answer.
+            approvalGate = null
+            _approval.value = null
+        }
+    }
+
+    /** Whether a call is inside the tools a skill declared, by bare name or by qualified name. */
+    private fun inScope(scope: List<String>, call: ToolBridge.ToolCall, key: String): Boolean {
+        val wanted = scope.map { it.trim().lowercase() }.toSet()
+        return call.tool.lowercase() in wanted || key.lowercase() in wanted
     }
 
     internal suspend fun runLocalWorkbook(work: () -> McpToolResult): McpToolResult = coroutineScope {

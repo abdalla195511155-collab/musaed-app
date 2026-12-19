@@ -267,7 +267,7 @@ fun SettingsScreen(
                                     "كل أداة ومهارة بتشتغل على طول من غير سؤال. " +
                                         "اللي بيحصل بتشوفه في خطوات الدور."
                                 } else {
-                                    "الأدوات اللي محتاجة إذن مش هتشتغل، وهيتكتب في خطوات الدور إنها اتوقفت."
+                                    "هنسألك قبل كل أداة بتغيّر حاجة، والبطاقة تظهر جوه المحادثة."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

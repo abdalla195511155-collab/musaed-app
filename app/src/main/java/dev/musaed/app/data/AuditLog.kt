@@ -22,6 +22,12 @@ enum class ToolDecision(val wire: String) {
     /** Offered, needed no prompt, and ran. */
     ALLOWED("allow"),
 
+    /** «السماح للكل» is on, so the call ran without asking. It says why, which [ALLOWED] does not. */
+    ALLOWED_BY_SETTING("allow_all"),
+
+    /** The call is outside the tools the skill in play declared. Nothing ran, and nobody was asked. */
+    OUT_OF_SCOPE("out_of_scope"),
+
     /** The user said yes at the approval card, and it ran. */
     APPROVED("approved"),
 
