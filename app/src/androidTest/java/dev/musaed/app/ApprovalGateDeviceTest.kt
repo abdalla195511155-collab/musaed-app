@@ -176,8 +176,12 @@ class ApprovalGateDeviceTest : AppUiTest() {
 
     private fun openDeviceReport() {
         tapDesc("القائمة")
-        tap("الإعدادات")
+        // Settings sits at the bottom of the drawer, below the fold on this screen: the rows the
+        // drawer shows first end at المهارات.
+        scrollToText("الإعدادات")
+        tapExact("الإعدادات")
         waitForText("اعمل تقرير", 20_000)
+        scrollToText("اعمل تقرير")
         tapExact("اعمل تقرير")
         waitForText("تقرير الجهاز", 20_000)
     }
