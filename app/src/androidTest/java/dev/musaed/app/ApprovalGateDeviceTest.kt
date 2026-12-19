@@ -99,8 +99,18 @@ class ApprovalGateDeviceTest : AppUiTest() {
         )
 
         // 1) The card, with the code on it, before anything runs.
+        //
+        // Two runs died on this wait without saying which half was missing: the repository's
+        // approval state, or the chat drawing it. This waits for either and then names which one
+        // arrived, so the next failure says where to look.
         turn("c1", "شغّل كود يكتب ملف", yesBook)
-        awaitTrue(90_000) { hasText("مساعد عايز يشغّل أداة") }
+        awaitTrue(90_000) { Graph.chat.approval.value != null || hasText("مساعد عايز يشغّل أداة") }
+        val opened = Graph.chat.approval.value
+        assertTrue(
+            "the repository opened a card for this call: ${opened?.tool} ${opened?.code?.take(40)}",
+            opened != null
+        )
+        awaitTrue(30_000) { hasText("مساعد عايز يشغّل أداة") }
         assertTrue("the card names the tool", hasText("run_python"))
         assertTrue("and shows the code itself", hasText("openpyxl"))
         assertTrue("nothing has run yet", !artifact(yesBook))
