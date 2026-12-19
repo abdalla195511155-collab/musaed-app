@@ -177,6 +177,14 @@ else
   echo "no live key supplied: the reconciliation test will skip"
 fi
 
+# The approval card's timeout turn waits out the app's own ten minutes, so it is asked for
+# explicitly on its own dispatch and skipped in the standing gate. It needs no key: the turn it
+# drives is a mock provider, and the wait is the app's real timeout.
+if [ "${MUSAED_APPROVAL_TIMEOUT:-false}" = "true" ]; then
+  echo "the approval timeout turn was asked for: this run will wait ten minutes for one row"
+  LIVE_ARGS+=(-Pandroid.testInstrumentationRunnerArguments.musaedApprovalTimeout="true")
+fi
+
 # The workflow's own token, not only on live runs: the two classes that read a real repository hit
 # GitHub's 60-an-hour unauthenticated budget from a shared runner IP and were being skipped or
 # failed for it. With the token the budget is 1,000 an hour for this repository. Absent on a fork,

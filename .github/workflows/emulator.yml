@@ -32,6 +32,10 @@ on:
         description: 'Optional: only these finance skills, comma separated (financial-statements,sox-testing,reconciliation). Leave empty for all eight.'
         required: false
         default: ''
+      approval_timeout:
+        description: 'Run the ten-minute approval-timeout turn in ApprovalGateDeviceTest. Its own dispatch only: it waits out the app''s real timeout, so the standing gate leaves it off.'
+        required: false
+        default: 'false'
 
 concurrency:
   group: emulator-${{ github.ref }}
@@ -96,6 +100,9 @@ jobs:
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
       MUSAED_FINANCE_SKILLS: ${{ github.event.inputs.skills }}
+      # The one device turn that has to wait out the app's ten-minute approval timeout. Off in the
+      # gate on purpose: twelve minutes per run to earn one audit row is a cost that adds up.
+      MUSAED_APPROVAL_TIMEOUT: ${{ github.event.inputs.approval_timeout }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -28,6 +28,11 @@ class ApprovalGateDeviceTest : AppUiTest() {
     private val provider = MockWebServer()
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
+    /** The ten-minute turn, off unless this run asked for it. */
+    private val timeoutTurn: Boolean
+        get() = InstrumentationRegistry.getArguments()
+            .getString("musaedApprovalTimeout")?.trim() == "true"
+
     private val yesBook = "approval-yes.xlsx"
     private val deniedBook = "approval-no.xlsx"
     private val allowedBook = "approval-allow-all.xlsx"
@@ -123,18 +128,25 @@ class ApprovalGateDeviceTest : AppUiTest() {
         capture("34-allow-all-no-card")
 
         // 5) Nobody answers: the card waits, then the turn gives up on it and says so.
-        Graph.settings.update { it.copy(allowAllTools = false) }
-        turn("c4", "شغّل كود رابع", timedBook)
-        awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
-        capture("35-card-waiting")
-        // The app's own timeout is ten minutes; this waits past it rather than around it.
-        awaitTrue(12 * 60_000) { !hasText("مساعد عايز يشغّل أداة") }
-        capture("36-after-timeout")
-        assertTrue("a card nobody answered wrote no file", !artifact(timedBook))
+        //
+        // The app's own timeout is ten minutes, so this one turn costs twelve. It is asked for on
+        // its own dispatch (approval_timeout=true) and skipped in the standing gate: twelve minutes
+        // on every run to earn one audit row is a cost that adds up without anyone noticing.
+        if (timeoutTurn) {
+            Graph.settings.update { it.copy(allowAllTools = false) }
+            turn("c4", "شغّل كود رابع", timedBook)
+            awaitTrue(60_000) { hasText("مساعد عايز يشغّل أداة") }
+            capture("35-card-waiting")
+            awaitTrue(12 * 60_000) { !hasText("مساعد عايز يشغّل أداة") }
+            capture("36-after-timeout")
+            assertTrue("a card nobody answered wrote no file", !artifact(timedBook))
+        }
 
         // 6) The four rows, read from the app's own report on the device.
+        // Three rows in the gate (approved, deny, allow_all) and the fourth, no_answer, only on the
+        // dispatch that ran the timeout turn above. The picture says which run it came from.
         openDeviceReport()
-        capture("37-audit-four-rows")
+        capture("37-audit-rows")
     }
 
     private fun openDeviceReport() {
