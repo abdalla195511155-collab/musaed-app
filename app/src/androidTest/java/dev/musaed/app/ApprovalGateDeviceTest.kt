@@ -181,7 +181,7 @@ class ApprovalGateDeviceTest : AppUiTest() {
         tapDesc("القائمة")
         // Settings is not a drawer row: the drawer's last row is the account, and the account sheet
         // is where «الإعدادات» lives.
-        tap("عبدالله أحمد")
+        tap("عبدالله")
         waitForText("الإعدادات", 15_000)
         tapExact("الإعدادات")
         waitForText("اعمل تقرير", 20_000)
