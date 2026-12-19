@@ -97,7 +97,11 @@ class PythonToolLoopTest {
     private fun quote(value: String): String =
         "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 
-    private fun repository(runner: CodeRunner, ask: Boolean): ChatRepository {
+    private fun repository(
+        runner: CodeRunner,
+        ask: Boolean,
+        approvalTimeoutMs: Long? = null
+    ): ChatRepository {
         val app = ApplicationProvider.getApplicationContext<Application>()
         // «السماح للكل» off is what parks a call now: there is no approval surface to answer.
         settings.setAllowAllTools(!ask)
@@ -114,7 +118,8 @@ class PythonToolLoopTest {
             audit = AuditStore(app),
             artifacts = artifacts,
             fileRecords = FileRecordStore(app),
-            codeRunner = runner
+            codeRunner = runner,
+            approvalTimeoutMs = approvalTimeoutMs ?: (10 * 60 * 1000L)
         )
     }
 
@@ -214,17 +219,101 @@ class PythonToolLoopTest {
         assertTrue(toolTurn.content, toolTurn.content.contains("blocked"))
     }
 
+    // ------------------------------------------------------------------ the approval gate
+    //
+    // These three replace one test that asserted the opposite: «a python call is parked, not asked
+    // about, while allow-all is off». That test was right about the code as it was and wrong about
+    // the app: the card, the gate and the timeout were all built and nothing ever opened them. With
+    // «السماح للكل» off a call that needs a yes now asks, so the old expectation is the bug.
+
     @Test
-    fun `a python call is parked, not asked about, while allow-all is off`() = runBlocking {
+    fun `a python call asks, and runs only after yes`() = runBlocking {
         val python = FakePython("done")
-        script({ toolCall("c1", "musaed__run_python", """{"code":"print('hello from python')"}""") },
-            { answer("تم.") })
+        script(
+            { toolCall("c1", "musaed__run_python", """{"code":"print('hello')"}""") },
+            { answer("تم.") }
+        )
 
         val chat = repository(python, ask = true)
-        chat.send("شغّل كود")
+        val turn = launch { chat.send("شغّل كود") }
 
-        assertNull("no approval surface exists in the chat any more", chat.approval.value)
-        assertTrue("and nothing ran while the switch is off", python.requests.isEmpty())
-        assertEquals("تم.", chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }.content)
+        withTimeout(5_000) {
+            while (chat.approval.value == null) delay(10)
+        }
+        assertEquals("musaed__run_python", chat.approval.value!!.tool)
+        assertTrue(
+            "the card shows the code itself: ${chat.approval.value!!.code}",
+            chat.approval.value!!.code.contains("print('hello')")
+        )
+        assertTrue("nothing runs before the answer", python.requests.isEmpty())
+
+        chat.resolveApproval(true)
+        turn.join()
+
+        assertEquals(
+            "the model's code is what ran, and it ran after the yes",
+            "print('hello')",
+            python.requests.firstOrNull()?.code
+        )
+        assertEquals(
+            "the audit row says the user approved it",
+            "approved",
+            AuditStore(ApplicationProvider.getApplicationContext()).entries.value
+                .last { it.tool == "run_python" }.decision
+        )
     }
+
+    @Test
+    fun `a python call does not run when the card is denied`() = runBlocking {
+        val python = FakePython("done")
+        script(
+            { toolCall("c1", "musaed__run_python", """{"code":"print('nope')"}""") },
+            { answer("ماشي.") }
+        )
+
+        val chat = repository(python, ask = true)
+        val turn = launch { chat.send("شغّل كود") }
+
+        withTimeout(5_000) {
+            while (chat.approval.value == null) delay(10)
+        }
+        chat.resolveApproval(false)
+        turn.join()
+
+        assertTrue("a denied call runs nothing", python.requests.isEmpty())
+        assertEquals(
+            "the audit row says the user denied it",
+            "deny",
+            AuditStore(ApplicationProvider.getApplicationContext()).entries.value
+                .last { it.tool == "run_python" }.decision
+        )
+        val told = chat.messages.value.last { it.role == ChatMessage.Role.TOOL }.content
+        assertTrue("and the model is told it did not run: $told", told.contains("did not run"))
+    }
+
+    @Test
+    fun `a card nobody answers times out, runs nothing, and the turn ends with an answer`() =
+        runBlocking {
+            val python = FakePython("done")
+            script(
+                { toolCall("c1", "musaed__run_python", """{"code":"print('timed out')"}""") },
+                { answer("مش هينفع أكمل.") }
+            )
+
+            val chat = repository(python, ask = true, approvalTimeoutMs = 50)
+            chat.send("شغّل كود")
+
+            assertTrue("a timeout runs nothing", python.requests.isEmpty())
+            assertEquals(
+                "the row says nobody answered, not that the user refused",
+                "no_answer",
+                AuditStore(ApplicationProvider.getApplicationContext()).entries.value
+                    .last { it.tool == "run_python" }.decision
+            )
+            assertEquals(
+                "and the turn still ends with the model's answer",
+                "مش هينفع أكمل.",
+                chat.messages.value.last { it.role == ChatMessage.Role.ASSISTANT }.content
+            )
+        }
 }
