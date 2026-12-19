@@ -147,6 +147,9 @@ class ApprovalGateDeviceTest : AppUiTest() {
         // sending at all: the chat came back with its composer, and the tap landed nowhere.
         tapDesc("القائمة")
         tap("الملفات")
+        // The drawer stays composed while the screen behind it changes, so a capture taken the
+        // moment the row is tapped photographs the drawer. Waited out before the picture.
+        awaitTrue(10_000) { !hasText("بحث في المحادثات") }
         waitForText(yesBook, 30_000)
         capture("32-file-in-files")
         device.pressBack()
@@ -180,6 +183,7 @@ class ApprovalGateDeviceTest : AppUiTest() {
         // drawer shows first end at المهارات.
         scrollToText("الإعدادات")
         tapExact("الإعدادات")
+        awaitTrue(10_000) { !hasText("بحث في المحادثات") }
         waitForText("اعمل تقرير", 20_000)
         scrollToText("اعمل تقرير")
         tapExact("اعمل تقرير")
