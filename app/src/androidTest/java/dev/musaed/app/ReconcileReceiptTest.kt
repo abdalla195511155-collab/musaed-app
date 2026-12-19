@@ -68,7 +68,6 @@ class ReconcileReceiptTest {
             )
         )
         val artifacts = ArtifactStore(context)
-        val before = artifacts.artifacts.value.size
 
         val result = ReconcileTool.run(
             files = files,
@@ -82,7 +81,10 @@ class ReconcileReceiptTest {
             "the call has to return the artifact id the chat persists",
             !result.artifactId.isNullOrBlank()
         )
-        val added = artifacts.artifacts.value.drop(before)
+        // The store is process-wide, and other device tests write into it, so «what this call
+        // added» is selected by this test's own conversation id rather than by slicing the list.
+        // Slicing by size returned whatever older artifact happened to be sitting in the store.
+        val added = artifacts.artifacts.value.filter { it.conversationId == "receipt-test-conversation" }
         assertEquals("exactly one workbook has to be written", 1, added.size)
         val artifact = added.single()
         assertTrue("the name has to be an xlsx: ${artifact.name}", artifact.name.endsWith(".xlsx"))
