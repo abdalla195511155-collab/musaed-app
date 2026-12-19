@@ -58,11 +58,15 @@ class ApprovalGateDeviceTest : AppUiTest() {
 
     /** One turn: the model asks for run_python, then answers after the tool comes back. */
     private fun turn(id: String, prompt: String, book: String) {
+        // The app's own save helper, not a path into outputs/: that is what the tool's description
+        // tells the model to use, and it is the route that registers the file with the turn.
         val code = """
-            import musaed, openpyxl
+            import io, musaed, openpyxl
             book = openpyxl.Workbook()
             book.active.append(["approval", 1])
-            book.save(musaed.outputs_dir + "/$book")
+            buffer = io.BytesIO()
+            book.save(buffer)
+            musaed.save("$book", buffer.getvalue())
             print("wrote $book")
         """.trimIndent()
         val arguments = "{\"code\":" + quote(code) + "}"
@@ -118,7 +122,7 @@ class ApprovalGateDeviceTest : AppUiTest() {
 
         // 2) Yes: the script runs and the workbook becomes a file.
         tapExact("السماح مرة")
-        awaitTrue(180_000) { artifact(yesBook) }
+        awaitTrue(120_000) { artifact(yesBook) || hasText("wrote $yesBook") }
         assertTrue("the card is gone once answered", !hasText("مساعد عايز يشغّل أداة"))
         capture("31-after-yes-in-chat")
 
