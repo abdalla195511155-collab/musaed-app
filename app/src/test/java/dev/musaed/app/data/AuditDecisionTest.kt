@@ -146,30 +146,35 @@ class AuditDecisionTest {
     }
 
     @Test
-    fun `a parked call is recorded as deny`() = runBlocking {
+    fun `a call the user denies is recorded as deny`() = runBlocking {
         settings.setAllowAllTools(false)
         script(writeCall, { answer("طيب.") })
 
-        repository().send("اكتب ملف")
+        val chat = repository()
+        val turn = launch { chat.send("اكتب ملف") }
+        withTimeout(5_000) { while (chat.approval.value == null) delay(10) }
+        chat.resolveApproval(false)
+        turn.join()
 
         assertEquals("nothing ran, and the row says so", "deny", row().decision)
+        assertTrue("the tool did not run", row().isError)
     }
 
     @Test
-    fun `nothing ever waits for an answer`() = runBlocking {
+    fun `a card nobody answers is recorded as no_answer`() = runBlocking {
         settings.setAllowAllTools(false)
         script(writeCall, { answer("مفيش رد.") })
 
-        // The gate that used to hold a turn open for ten minutes is gone: the turn ends, and the
-        // only trace is the parked call in the row.
+        // The card waits, and the wait is bounded: nobody answering is a decision of its own, not a
+        // deny and not an allow. The turn ends and says the call did not run.
         val chat = repository(approvalTimeoutMs = 150L)
         chat.send("اكتب ملف")
 
-        assertNull("no approval surface exists to wait on", chat.approval.value)
+        assertNull("the card is taken down when the wait ends", chat.approval.value)
         val entry = row()
-        assertNotEquals("it is not written down as an allow", "allow", entry.decision)
+        assertEquals("nobody answered, and the row says that", "no_answer", entry.decision)
         assertTrue("the tool did not run", entry.isError)
-        assertTrue("and the result says why", entry.result.contains("السماح للكل"))
+        assertTrue("and the result says why: ${entry.result}", entry.result.contains("timed out"))
     }
 
     @Test
@@ -181,16 +186,24 @@ class AuditDecisionTest {
         chat.send("اكتب ملف")
 
         assertNull("the chat never shows a permission surface", chat.approval.value)
-        assertEquals("and the row records that it was allowed", "allow", row().decision)
+        assertEquals(
+            "and the row says the setting is what let it run, not that it needed nothing",
+            "allow_all",
+            row().decision
+        )
     }
 
     @Test
-    fun `a call that needed no prompt is recorded as allowed`() = runBlocking {
-        settings.setAllowAllTools(true)
-        script(writeCall, { answer("تم.") })
+    fun `a tool the user allowed in its own policy runs with no card, even with the switch off`() =
+        runBlocking {
+            settings.setAllowAllTools(false)
+            settings.setToolPolicy("musaed__write_file", "allow")
+            script(writeCall, { answer("تم.") })
 
-        repository().send("اكتب ملف")
+            val chat = repository()
+            chat.send("اكتب ملف")
 
-        assertEquals("nothing asked, so nothing was approved", "allow", row().decision)
-    }
+            assertNull("a policy allow is the user's choice for this tool", chat.approval.value)
+            assertEquals("and the row records a plain allow", "allow", row().decision)
+        }
 }

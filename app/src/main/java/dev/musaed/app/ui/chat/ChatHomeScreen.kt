@@ -592,6 +592,20 @@ private fun Conversation(
                 onRegenerate = onRegenerate
             )
         }
+        // The permission card. The conversation has taken `approval` and its three answers as
+        // parameters since the gate was built and never drew them, so a turn could wait on a
+        // question that was never on the screen. Drawn here as the last row, which is the index the
+        // scroll above already aims at when an approval arrives.
+        if (approval != null) {
+            item(key = "approval-" + approval.id) {
+                ToolApprovalCard(
+                    approval = approval,
+                    onAllowOnce = onAllowOnce,
+                    onAlways = onAlways,
+                    onDeny = onDeny
+                )
+            }
+        }
         item { Spacer(Modifier.size(8.dp)) }
     }
 }

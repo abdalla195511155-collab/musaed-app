@@ -240,7 +240,7 @@ class PythonToolLoopTest {
         withTimeout(5_000) {
             while (chat.approval.value == null) delay(10)
         }
-        assertEquals("musaed__run_python", chat.approval.value!!.tool)
+        assertEquals("run_python", chat.approval.value!!.tool)
         assertTrue(
             "the card shows the code itself: ${chat.approval.value!!.code}",
             chat.approval.value!!.code.contains("print('hello')")
