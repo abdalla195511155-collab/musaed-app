@@ -128,6 +128,10 @@ class ApprovalGateDeviceTest : AppUiTest() {
     private fun artifact(name: String) = Graph.artifacts.artifacts.value.any { it.name == name }
 
     private fun capture(name: String) {
+        // This test drives the clock itself, so a frame is only painted when the clock moves. A
+        // picture taken without moving it catches the screen from before the thing it is meant to
+        // show: «35-card-waiting» once showed the turn still thinking with no card on it.
+        compose.mainClock.advanceTimeBy(500)
         val target = File(app.filesDir, "screenshots/$name.png")
         target.parentFile?.mkdirs()
         assertTrue("Could not capture $name", device.takeScreenshot(target))

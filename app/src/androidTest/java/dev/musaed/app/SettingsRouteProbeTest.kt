@@ -46,11 +46,13 @@ class SettingsRouteProbeTest : AppUiTest() {
         // is what a finger does.
         device.click(bounds.centerX(), bounds.centerY())
         compose.mainClock.advanceTimeBy(1_000)
-        shoot("41-account-sheet")
 
-        // The sheet's own rows are what say it opened: none of them exists in the drawer.
+        // The sheet's own rows are what say it opened: none of them exists in the drawer. The
+        // picture comes after that, not before it: a sheet is a window of its own and its rows are
+        // composed from its enter animation, so a picture taken on the tap catches the chat behind.
         awaitTrue(30_000) { hasText("تسجيل الخروج") }
         assertTrue("the sheet says who is signed in", hasText("مش مسجل دخول"))
+        shoot("41-account-sheet")
 
         // 3) And Settings is the first row in it.
         tap("الإعدادات")

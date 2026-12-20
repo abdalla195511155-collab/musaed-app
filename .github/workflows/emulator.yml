@@ -96,7 +96,10 @@ jobs:
       # repository, which is hundreds of file reads: the five minute ceiling killed it mid-scan and
       # the message named no stage, so the run said "timed out" about work that was still going.
       # Ten minutes only costs anything when a test has already stopped working.
-      TEST_TIMEOUT_MSEC: ${{ github.event.inputs.live_test == 'true' && '4800000' || '600000' }}
+      # The approval-timeout turn waits out the app's real ten-minute timeout, so a ten-minute
+      # per-test ceiling kills the test before the app gives up: it did, with TestTimedOutException
+      # at 600000ms. That dispatch needs the same long ceiling the live run gets.
+      TEST_TIMEOUT_MSEC: ${{ (github.event.inputs.live_test == 'true' || github.event.inputs.approval_timeout == 'true') && '4800000' || '600000' }}
       MUSAED_BASE_URL: ${{ vars.MUSAED_BASE_URL }}
       MUSAED_MODEL: ${{ vars.MUSAED_MODEL }}
       MUSAED_FINANCE_SKILLS: ${{ github.event.inputs.skills }}
