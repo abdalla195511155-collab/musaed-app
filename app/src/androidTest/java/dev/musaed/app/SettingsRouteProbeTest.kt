@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,9 +37,9 @@ class SettingsRouteProbeTest : AppUiTest() {
         compose.mainClock.advanceTimeBy(600)
         shoot("40-drawer")
 
-        val row = device.findObject(By.textContains("على الجهاز"))
-        assertTrue("the account row is on screen in the drawer", row.waitForExists(10_000))
-        val bounds = row.visibleBounds
+        val row = device.wait(Until.findObject(By.textContains("على الجهاز")), 10_000)
+        assertTrue("the account row is on screen in the drawer", row != null)
+        val bounds = row!!.visibleBounds
         Log.i("MusaedUi", "account row bounds: $bounds")
 
         // 2) A tap by coordinates on the row, not a tap by text: whatever a selector thinks, this
