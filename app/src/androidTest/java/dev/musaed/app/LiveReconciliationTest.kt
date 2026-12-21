@@ -88,10 +88,19 @@ class LiveReconciliationTest : AppUiTest() {
 
         tapDesc("ضيف مفتاح")
         waitForText("مفتاح API")
-        typeIntoDialogField(0, "مفتاح التجربة")
-        typeIntoDialogField(1, baseUrl)
-        typeIntoDialogField(2, model)
-        typeIntoDialogField(3, key)
+        // By label, not by index: the dialog gained a model picker, the indexes below it moved,
+        // and this run typed the model into the API-key field and the key into a field that does
+        // not exist, so the store held a key the runner never gave it. KeysTest learned the same
+        // lesson first and says so in its own comment.
+        typeIntoLabelledField("الاسم", "مفتاح التجربة")
+        typeIntoLabelledField("الرابط الأساسي", baseUrl)
+        typeIntoLabelledField("مفتاح API", key)
+        // The model comes from the app's own list, through the route a person takes: the row is a
+        // picker, and its sheet offers "not in the list? type it" for exactly this case.
+        tapDesc("اختَر الموديل")
+        waitForText("اختَر الموديل")
+        tap("مش في القائمة؟ اكتبه")
+        typeIntoLabelledField("الموديل", model)
         tap("حفظ")
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
         step("key saved")
