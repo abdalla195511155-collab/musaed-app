@@ -156,6 +156,17 @@ jobs:
       # An upload is never worth failing a run that already proved something: the store can be full,
       # and a red build for that reason says nothing about the code.
       - name: Upload debug APK
+      # The engine's own workbook on the device fixtures, so a comparison against another
+      # assistant's file has something to hold up even when the device run is red at the picker.
+      # It is an engine artefact: it proves the workbook the engine writes, nothing about the chat.
+      - name: Upload the engine workbook
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-workbook-${{ github.sha }}
+          path: app/build/engine-bench/*.xlsx
+          if-no-files-found: ignore
+
         # Always: the APK is also how the app's size is measured, and a red unit test should not
         # hide the artifact that says how much Python added to it. The job still fails, so nothing
         # is green because of this.
