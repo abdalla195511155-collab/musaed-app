@@ -160,14 +160,21 @@ echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n
 # broadcast below each push is a no-op on modern Android, so the index is asked directly and the
 # answer is printed. This is the evidence that tells "the app hides a PDF" apart from "the device
 # never indexed it".
-indexed_before=$(adb shell content query --uri content://media/external/file --projection _display_name --where "_data LIKE '%/Download/%'" 2>/dev/null | tr -d '\r' | tr '\n' ' ' || true)
-echo "indexed under Downloads: ${indexed_before:0:1500}"
+# adb shell splits its own arguments, so the whole query goes in as one string; the first version
+# passed it as several and adb answered with its own usage text.
+indexed_before=$(adb shell "content query --uri content://media/external/file --projection _display_name --where \"_data LIKE '%/Download/%'\"" 2>&1 | tr -d '\r' | tr '\n' ' ' | head -c 1500 || true)
+echo "indexed under Downloads: ${indexed_before}"
 # And ask for a rescan of the folder, which is the documented way to make the index catch up.
 adb shell cmd media_scanner scan /sdcard/Download >/dev/null 2>&1 || true
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download >/dev/null 2>&1 || true
 sleep 2
-indexed_after=$(adb shell content query --uri content://media/external/file --projection _display_name --where "_data LIKE '%/Download/%'" 2>/dev/null | tr -d '\r' | tr '\n' ' ' || true)
-echo "indexed after rescan: ${indexed_after:0:1500}"
+indexed_after=$(adb shell "content query --uri content://media/external/file --projection _display_name --where \"_data LIKE '%/Download/%'\"" 2>&1 | tr -d '\r' | tr '\n' ' ' | head -c 1500 || true)
+echo "indexed after rescan: ${indexed_after}"
+# The emulator's own network, because a scan that cannot resolve github.com fails for a reason
+# that is not the app: this morning's run reported "Failed to connect to api.github.com/127.0.0.2:443",
+# which is the emulator's DNS answering loopback.
+echo "emulator dns: $(adb shell getprop | grep -E 'net.dns|net.eth0.dns' | tr -d '\r' | tr '\n' ' ' | head -c 400)"
+echo "resolves api.github.com: $(adb shell "ping -c1 -W2 api.github.com" 2>&1 | tr -d '\r' | tr '\n' ' ' | head -c 300)"
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
 # wholesale, and the first version of this silently dropped the key whenever a class was chosen.

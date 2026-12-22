@@ -156,11 +156,16 @@ class LiveReconciliationTest : AppUiTest() {
             )
             if (scanned) break
         }
-        assertTrue(
-            "the scan did not reach the review screen in two attempts; the app says: " +
-                (if (hasText("GitHub رفض الطلب")) "GitHub refused the request (rate limit)" else "nothing"),
-            scanned && hasText("تثبيت")
-        )
+        if (!(scanned && hasText("تثبيت"))) {
+            // The app's own words and a picture, not "nothing": the scan's failure is rendered on
+            // the screen, and the earlier message only looked for two strings and called the rest
+            // nothing. A red that carries its evidence is worth three greens.
+            shoot("import-scan-failed")
+            throw AssertionError(
+                "the scan did not reach the review screen in two attempts; the app says: " +
+                    screenText().take(600)
+            )
+        }
         step("review screen is up")
         // The install button sits at the end of the review list, under the skills, the connectors
         // and the permissions: scroll it into view and tap the button itself, not the first node
