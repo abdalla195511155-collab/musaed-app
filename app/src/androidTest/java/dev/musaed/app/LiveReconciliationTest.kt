@@ -98,9 +98,15 @@ class LiveReconciliationTest : AppUiTest() {
         // The model comes from the app's own list, through the route a person takes: the row is a
         // picker, and its sheet offers "not in the list? type it" for exactly this case.
         tapDesc("اختَر الموديل")
-        waitForText("اختَر الموديل")
+        // The row is already on screen, so waiting for its own description waits for nothing and
+        // passes on the screen from before the tap. The sheet's own row is what says it opened.
+        awaitTrue(20_000) { hasText("مش في القائمة؟ اكتبه") }
         tap("مش في القائمة؟ اكتبه")
         typeIntoLabelledField("الموديل", model)
+        // And the sheet has to be gone before the dialog's button is tapped: a tap on a sheet that
+        // is still closing left the dialog open, the save taken, and every step after it running
+        // against a Settings screen that never changed.
+        awaitTrue(20_000) { !hasText("مش في القائمة؟ اكتبه") }
         tap("حفظ")
         awaitTrue(30_000) { Graph.settings.settings.value.enabledKeys.any { it.apiKey == key } }
         step("key saved")
@@ -109,10 +115,11 @@ class LiveReconciliationTest : AppUiTest() {
         // settings, and every step after that then looks for the drawer on the wrong screen, so
         // the state is waited for and named rather than assumed: a dialog that never closes is
         // the screen the failure should point at.
-        val dialogClosed = runCatching {
-            awaitTrue(20_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
-        }.isSuccess
-        step("key dialog closed=$dialogClosed")
+        // The dialog's own title is what says it closed. "no dialog is open" was satisfied by a
+        // screen where the model sheet had closed and the key dialog had not, and the run then
+        // walked on through Settings believing it had left.
+        awaitTrue(30_000) { !hasText("ضيف مفتاح API") }
+        step("key dialog closed")
 
 
         // 2. The finance plugin, imported from github.com over the real network.
@@ -210,6 +217,9 @@ class LiveReconciliationTest : AppUiTest() {
         // the device's Downloads through the system picker, one at a time, because the picker's
         // multi-select needs a long press and this path is the same one a person takes.
         step("attach the three files")
+        // The composer is the thing that says the chat is in front: the drawer and the sheets keep
+        // their own text composed, so a check for any other screen's text passes on the wrong one.
+        awaitTrue(20_000) { hasText("إيه اللي في دماغك") || hasText("اسأل أي حاجة") }
         val artifactsBefore = artifactCount()
         attachFromDownloads("gl.xlsx", 1)
         attachFromDownloads("sep.pdf", 2)
@@ -615,6 +625,9 @@ class LiveReconciliationTest : AppUiTest() {
         // to show up only as a 20 s wait for a file in a window that never appeared.
         val opened = device.wait(Until.hasObject(By.pkg("com.android.documentsui")), 15_000)
         step("picker: open = $opened")
+        // A picker that never opened used to be a log line and then twenty seconds of swiping on
+        // whatever screen was really there. It is an assertion, and it names the attach tap.
+        assertTrue("the attach tap has to open the system picker", opened)
         step("picker: waiting for $probe")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
         if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
