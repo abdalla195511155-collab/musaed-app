@@ -710,6 +710,39 @@ abstract class AppUiTest {
         }
     }
 
+    /**
+     * Clicks a file row in the system picker, scrolling the list until the row is on screen.
+     *
+     * Downloads holds every finance fixture as well as the statements, and the picker lists the
+     * newest rows first: the statements were pushed before them and sat below the fold, where a
+     * plain find cannot see them. This is the one copy of that loop - the live reconciliation test
+     * and the finance chat flow test both pick files this way - and it matches the exact name first
+     * and a visible prefix second, because a narrow screen truncates a long file name.
+     */
+    protected fun pickerScrollTo(name: String, timeoutMs: Long = 20_000) {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val row = runCatching { device.findObject(androidx.test.uiautomator.By.text(name)) }.getOrNull()
+                ?: runCatching {
+                    device.findObject(androidx.test.uiautomator.By.textStartsWith(name.take(14)))
+                }.getOrNull()
+            if (row != null) {
+                row.click()
+                return
+            }
+            device.swipe(
+                device.displayWidth / 2,
+                (device.displayHeight * 0.8f).toInt(),
+                device.displayWidth / 2,
+                (device.displayHeight * 0.3f).toInt(),
+                24
+            )
+            pollPause(250)
+        }
+        throw AssertionError("The picker never listed $name, even after scrolling")
+    }
+
     protected fun openDrawer() = withManualClock { tapDesc("القائمة") }
 
     protected fun drawer(label: String) = withManualClock {

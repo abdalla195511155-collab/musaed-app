@@ -625,25 +625,11 @@ class LiveReconciliationTest : AppUiTest() {
             device.findObject(By.text("Downloads"))?.click()
             device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
         }
-        var file = device.findObject(By.textStartsWith(probe))
         // Downloads also holds every finance fixture now, and the picker lists the newest rows
-        // first: the statements were pushed before them and sat below the fold.
-        var swipes = 0
-        while (file == null && swipes < 8) {
-            device.swipe(
-                device.displayWidth / 2,
-                (device.displayHeight * 0.8f).toInt(),
-                device.displayWidth / 2,
-                (device.displayHeight * 0.3f).toInt(),
-                24
-            )
-            pollPause(250)
-            file = device.findObject(By.textStartsWith(probe))
-            swipes++
-        }
-        step("picker: $probe found after $swipes swipes = ${file != null}")
-        assertNotNull("the picker has to offer the file whose name starts with $probe ($name)", file)
-        file.click()
+        // first: the statements were pushed before them and sat below the fold. The loop that
+        // scrolls until the row appears lives in the base class, so this picks files with the same
+        // code the finance chat flow test uses rather than a third copy that gives up early.
+        pickerScrollTo(probe, 20_000)
         // The picker is another app: wait until the app is in front again before touching
         // Compose again, or the next query lands while a different window has focus.
         val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)

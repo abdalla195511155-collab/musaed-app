@@ -100,26 +100,6 @@ class FinanceChatFlowTest : AppUiTest() {
      * a plain findObject cannot see them. The window hierarchy captured at that failure shows the
      * picker open on Downloads with aug.pdf and the f1-f5 books, and neither gl.xlsx nor sep.pdf.
      */
-    private fun pickerScrollTo(name: String, timeoutMs: Long) {
-        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            val row = runCatching { device.findObject(By.text(name)) }.getOrNull()
-            if (row != null) {
-                row.click()
-                return
-            }
-            device.swipe(
-                device.displayWidth / 2,
-                (device.displayHeight * 0.8f).toInt(),
-                device.displayWidth / 2,
-                (device.displayHeight * 0.3f).toInt(),
-                24
-            )
-            pollPause(250)
-        }
-        throw AssertionError("The picker never listed $name, even after scrolling")
-    }
-
     private fun pickerClick(selector: BySelector, label: String, timeoutMs: Long) {
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         var staleCount = 0
