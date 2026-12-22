@@ -160,12 +160,14 @@ echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n
 # broadcast below each push is a no-op on modern Android, so the index is asked directly and the
 # answer is printed. This is the evidence that tells "the app hides a PDF" apart from "the device
 # never indexed it".
-echo "indexed under Downloads: $(adb shell content query --uri content://media/external/file --projection _display_name --where "\"_data LIKE '%/Download/%'\" 2>/dev/null | tr -d '\r' | tr '\n' ' ' | head -c 2000)"
+indexed_before=$(adb shell content query --uri content://media/external/file --projection _display_name --where "_data LIKE '%/Download/%'" 2>/dev/null | tr -d '\r' | tr '\n' ' ' || true)
+echo "indexed under Downloads: ${indexed_before:0:1500}"
 # And ask for a rescan of the folder, which is the documented way to make the index catch up.
 adb shell cmd media_scanner scan /sdcard/Download >/dev/null 2>&1 || true
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download >/dev/null 2>&1 || true
 sleep 2
-echo "indexed after rescan: $(adb shell content query --uri content://media/external/file --projection _display_name --where "\"_data LIKE '%/Download/%'\" 2>/dev/null | tr -d '\r' | tr '\n' ' ' | head -c 2000)"
+indexed_after=$(adb shell content query --uri content://media/external/file --projection _display_name --where "_data LIKE '%/Download/%'" 2>/dev/null | tr -d '\r' | tr '\n' ' ' || true)
+echo "indexed after rescan: ${indexed_after:0:1500}"
 
 # The live test's arguments live in their own array: the class filter below replaces SELECTION
 # wholesale, and the first version of this silently dropped the key whenever a class was chosen.
