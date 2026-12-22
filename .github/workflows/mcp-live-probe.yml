@@ -1,0 +1,88 @@
+name: MCP live probe
+
+# Its own workflow on purpose. This is the only test in the project that talks to a public MCP
+# server, and a third party having a bad day must never turn the merge gate red: a flaky server
+# would read as a regression on main. Here it reports on its own, and a red run says "the handshake
+# failed today", which is a different sentence from "the code broke".
+#
+# It answers one question: does our client speak the protocol to a server we did not write?
+on:
+  workflow_dispatch:
+  schedule:
+    # Once a day, early, so the answer is waiting rather than being asked for.
+    - cron: '0 5 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      # Chaquopy builds the app's Python packages with a Python of the same minor version, so the
+      # module does not compile without this even though the probe itself never touches Python.
+      - name: Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # One real handshake, against a public server that needs no credential. The flag is what the
+      # test itself checks; without it the test skips, and a skipped probe is not a proof.
+      - name: One real MCP handshake
+        run: |
+          set -uo pipefail
+          MCP_LIVE_PROBE=1 bash .github/scripts/gradle-retry.sh ./gradlew testDebugUnitTest \
+            --tests '*LiveConnectorProbeTest*' --no-daemon --stacktrace
+
+      - name: Say what the server answered
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "### MCP live probe" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          found=0
+          for report in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            [ -f "$report" ] || continue
+            found=1
+            python3 - "$report" >> "$GITHUB_STEP_SUMMARY" <<'PYEOF'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for case in root.iter("testcase"):
+              bad = list(case.findall("failure")) + list(case.findall("error"))
+              skipped = list(case.findall("skipped"))
+              if bad:
+                  print(f"- ❌ {case.get('classname')}.{case.get('name')} failed")
+                  for node in bad:
+                      print("  " + "  ".join((node.text or "").strip().splitlines()[:6]))
+              elif skipped:
+                  print(f"- ⏭ {case.get('classname')}.{case.get('name')} skipped: the flag was not set")
+              else:
+                  print(f"- ✅ {case.get('classname')}.{case.get('name')} passed")
+              out = case.find("system-out")
+              if out is not None and (out.text or "").strip():
+                  for line in (out.text or "").strip().splitlines():
+                      if line.strip():
+                          print("  " + line.strip()[:400])
+          PYEOF
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "- no test report was produced, so the probe did not run" >> "$GITHUB_STEP_SUMMARY"
+          fi
