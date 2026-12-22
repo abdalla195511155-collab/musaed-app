@@ -642,11 +642,28 @@ class LiveReconciliationTest : AppUiTest() {
         // first: the statements were pushed before them and sat below the fold. The loop that
         // scrolls until the row appears lives in the base class, so this picks files with the same
         // code the finance chat flow test uses rather than a third copy that gives up early.
-        pickerScrollTo(probe, 20_000)
+        val rowsBefore = pickerRows()
+        step("picker rows: $rowsBefore")
+        runCatching { pickerScrollTo(probe, 20_000) }.onFailure { missing ->
+            // The rows the picker was actually showing, not a guess about why it did not show the
+            // file: the file is on the device - the run's own staging log lists it - so the answer
+            // is in this list.
+            throw AssertionError("${missing.message}; the picker was showing: ${pickerRows()}")
+        }
         // The picker is another app: wait until the app is in front again before touching
         // Compose again, or the next query lands while a different window has focus.
         val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
         step("picker: closed, app in front = $back")
+    }
+
+    /** The rows the system picker is showing, as the device reports them. */
+    private fun pickerRows(): String {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val rows = runCatching {
+            device.findObjects(By.clazz("android.widget.TextView")).mapNotNull { it.text }
+                .filter { it.isNotBlank() }
+        }.getOrElse { emptyList() }
+        return rows.joinToString(" | ").take(600)
     }
 
     private fun exportArtifacts() {
