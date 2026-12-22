@@ -155,6 +155,23 @@ if [ -d app/src/androidTest/assets/bench ]; then
   echo "bench fixtures staged: ${BENCH[*]}"
 fi
 echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
+
+# Private DNS off and the resolver asked directly, before anything else runs. The emulator has
+# answered api.github.com with 127.0.0.2 on this runner twice, which fails the plugin import after
+# twenty minutes and reads like a code failure. Ten seconds here names the runner instead.
+adb shell settings put global private_dns_mode off >/dev/null 2>&1 || true
+resolved=$(adb shell "ping -c1 -W3 api.github.com" 2>&1 | tr -d '\r' | head -1)
+echo "preflight: api.github.com -> ${resolved}"
+case "$resolved" in
+  *"(127."*|*"(0.0.0.0"*)
+    echo "::error::the emulator's resolver answered api.github.com with loopback (${resolved}); this is the runner's network, not the app"
+    exit 1
+    ;;
+esac
+if ! printf '%s' "$resolved" | grep -qE 'api\.github\.com \([0-9]+\.'; then
+  echo "::warning::api.github.com did not resolve inside the emulator (${resolved}); the plugin import will fail and that is the runner's network"
+fi
+
 # A file on the filesystem is not a file the picker can see: the system picker's Downloads root is
 # served from MediaStore, and a file pushed by adb is only there once it has been indexed. The scan
 # broadcast below each push is a no-op on modern Android, so the index is asked directly and the
