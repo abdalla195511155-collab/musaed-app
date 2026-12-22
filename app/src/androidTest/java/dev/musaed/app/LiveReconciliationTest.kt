@@ -161,9 +161,15 @@ class LiveReconciliationTest : AppUiTest() {
             // the screen, and the earlier message only looked for two strings and called the rest
             // nothing. A red that carries its evidence is worth three greens.
             shoot("import-scan-failed")
+            val onScreen = screenText()
+            // The runner's network is not the app's import. A resolution failure is reported as
+            // one, so a red is attributed to the emulator rather than to the plugin path.
+            val network = listOf("Network error", "Failed to connect", "Unable to resolve host")
+                .any { onScreen.contains(it) }
             throw AssertionError(
-                "the scan did not reach the review screen in two attempts; the app says: " +
-                    screenText().take(600)
+                (if (network) "the emulator could not resolve github.com, so this is the runner's network, not the import: "
+                else "the scan did not reach the review screen in two attempts; the app says: ") +
+                    onScreen.take(600)
             )
         }
         step("review screen is up")
@@ -632,7 +638,15 @@ class LiveReconciliationTest : AppUiTest() {
         step("picker: open = $opened")
         // A picker that never opened used to be a log line and then twenty seconds of swiping on
         // whatever screen was really there. It is an assertion, and it names the attach tap.
-        assertTrue("the attach tap has to open the system picker", opened)
+        if (!opened) {
+            shoot("picker-did-not-open")
+            throw AssertionError("the attach tap did not open the system picker; on screen: " + screenText().take(400))
+        }
+        // The picker opens on its Recent tab, and Recents is empty for files that were pushed to
+        // the device rather than opened: the first attachment passed there by luck and the second
+        // found «No items». Downloads is the folder these files are in, so the picker is driven
+        // there every time, through the roots drawer, and Recents is never relied on.
+        openDownloadsRoot(device)
         step("picker: waiting for $probe")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
         if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
@@ -650,6 +664,7 @@ class LiveReconciliationTest : AppUiTest() {
         val rowsBefore = pickerRows()
         step("picker rows: $rowsBefore")
         runCatching { pickerScrollTo(probe, 20_000) }.onFailure { missing ->
+            shoot("picker-missing-$probe")
             // The rows the picker was actually showing, not a guess about why it did not show the
             // file: the file is on the device - the run's own staging log lists it - so the answer
             // is in this list.
@@ -659,6 +674,41 @@ class LiveReconciliationTest : AppUiTest() {
         // Compose again, or the next query lands while a different window has focus.
         val back = device.wait(Until.hasObject(By.pkg("dev.musaed.app")), 20_000)
         step("picker: closed, app in front = $back")
+    }
+
+    /**
+     * Puts the system picker on Downloads, whatever tab it opened on.
+     *
+     * The picker keeps the last place it was used, and a file pushed by adb is not in Recents at
+     * all: the second attachment landed on «Recent | No items» while all three files sat indexed
+     * in Downloads. So the roots drawer is opened and Downloads chosen, every time, and the wait is
+     * for the folder's own name before anything looks for a file in it.
+     */
+    private fun openDownloadsRoot(device: UiDevice) {
+        if (device.wait(Until.hasObject(By.text("Downloads")), 2_000) &&
+            runCatching { device.findObject(By.text("Downloads"))?.text == "Downloads" }.getOrDefault(false)
+        ) {
+            // The drawer's own row is on screen; whether it is open or closed is decided by the
+            // file rows below, which the next wait checks.
+        }
+        val roots = device.findObject(By.descContains("Show roots"))
+            ?: device.findObject(By.descContains("Show root"))
+        if (roots != null) {
+            roots.click()
+            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+        }
+        device.findObjects(By.text("Downloads")).lastOrNull()?.click()
+        // A row that never comes means the folder did not open, and the picture says what was
+        // there instead.
+        val listed = device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 15_000) ||
+            device.wait(Until.hasObject(By.textStartsWith("aug.pdf")), 5_000)
+        step("picker: Downloads listed = $listed")
+        if (!listed) {
+            shoot("picker-downloads-empty")
+            val rows = device.findObjects(By.clazz("android.widget.TextView")).mapNotNull { it.text }
+                .filter { it.isNotBlank() }
+            throw AssertionError("the picker did not list Downloads; it is showing: " + rows.joinToString(" | ").take(400))
+        }
     }
 
     /** The rows the system picker is showing, as the device reports them. */
