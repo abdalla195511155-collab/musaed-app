@@ -7,8 +7,10 @@ import dev.musaed.app.data.python.CodeOutcome
 import dev.musaed.app.data.python.CodeRequest
 import dev.musaed.app.data.python.PythonProcessRunner
 import dev.musaed.app.data.python.PythonService
+import dev.musaed.app.data.python.isInterpreterProcess
 import dev.musaed.app.data.python.pythonPidFrom
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -136,21 +138,34 @@ class PythonProcessTest {
     fun thePidFileIsOnlyTrustedWhenItNamesTheInterpreter() {
         val servicePid = pid()
         val file = File(app.filesDir, PythonService.PID_FILE)
+        val written = file.readText().trim()
         assertEquals(
-            "the file the service wrote does not name its own process",
+            "the service did not write its own pid: the file says '$written', the interpreter is $servicePid",
+            servicePid.toString(),
+            written
+        )
+        assertTrue(
+            "the interpreter's own pid was not recognised as the interpreter",
+            isInterpreterProcess(app, servicePid)
+        )
+        // This is the assertion that fails if the check is removed: the app's own process is not
+        // the interpreter, and a check that says it is would end the app instead of the script.
+        assertFalse(
+            "the app's own process was taken for the interpreter",
+            isInterpreterProcess(app, android.os.Process.myPid())
+        )
+        assertEquals(
+            "a pid that is the interpreter was not accepted",
             servicePid.toLong(),
-            (pythonPidFrom(app.filesDir) ?: -1).toLong()
+            (pythonPidFrom(app) ?: -1).toLong()
         )
 
-        // A pid is not an identity. With the command-line check removed, this returns the app's own
-        // pid and the assertion fails - which is the point: a check that passes when it is deleted
-        // is not a check.
         val original = file.readText()
         try {
             file.writeText(android.os.Process.myPid().toString())
             assertNull(
                 "the pid file named the app's own process and was still trusted",
-                pythonPidFrom(app.filesDir)
+                pythonPidFrom(app)
             )
         } finally {
             file.writeText(original)

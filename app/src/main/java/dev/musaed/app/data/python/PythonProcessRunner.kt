@@ -1,5 +1,6 @@
 package dev.musaed.app.data.python
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -126,8 +127,7 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
 
     /** Ends the interpreter's process, by the pid [pythonPidFrom] vouches for. */
     private fun killProcess() {
-        val pid = pythonPidFrom(context.applicationContext.filesDir) ?: return
-        if (pid == Process.myPid()) return
+        val pid = pythonPidFrom(context.applicationContext) ?: return
         runCatching { Process.killProcess(pid) }
     }
 
@@ -145,13 +145,31 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
  *
  * The file is written by the process itself, but a pid is not an identity: they are reused, and
  * the app has a second process of its own (`:crash`), so a stale file could otherwise end the
- * wrong thing. The process's own command line is what says whether this pid is the interpreter.
+ * wrong thing. [isInterpreterProcess] is what says whether this pid is the interpreter.
  */
-internal fun pythonPidFrom(filesDir: File): Int? {
+internal fun pythonPidFrom(context: Context): Int? {
     val pid = runCatching {
-        File(filesDir, PythonService.PID_FILE).readText().trim().toInt()
+        File(context.filesDir, PythonService.PID_FILE).readText().trim().toInt()
     }.getOrNull() ?: return null
-    if (pid <= 0) return null
+    if (pid <= 0 || pid == Process.myPid()) return null
+    return if (isInterpreterProcess(context, pid)) pid else null
+}
+
+/**
+ * Whether this pid is the app's Python process.
+ *
+ * Two independent answers, because neither is reliable everywhere: the activity manager lists the
+ * app's own processes with their names, and `/proc/<pid>/cmdline` names the process itself. The
+ * command line is the fallback for the case where the activity manager will not list a process;
+ * the activity manager is the fallback for the case where the command line cannot be read.
+ */
+internal fun isInterpreterProcess(context: Context, pid: Int): Boolean {
+    if (pid <= 0) return false
+    val named = runCatching {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        manager.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+    }.getOrNull()
+    if (named != null && named.endsWith(":python")) return true
     val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrDefault("")
-    return if (cmdline.contains(":python")) pid else null
+    return cmdline.contains(":python")
 }
