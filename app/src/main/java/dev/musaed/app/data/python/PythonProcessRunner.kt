@@ -42,14 +42,24 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
     /** The runs waiting on the interpreter, so a dying process can end them all at once. */
     private val waiting = java.util.concurrent.CopyOnWriteArrayList<Wait>()
 
-    private class Wait {
+    /**
+     * Which binding is current. A connection's callbacks are ignored once a newer binding exists:
+     * the process that was killed keeps reporting itself dead for a moment after the next one is
+     * up, and an unguarded callback ends the new run with the old process's death.
+     */
+    private var generation = 0
+
+    private class Wait(val generation: Int) {
         val answered = CountDownLatch(1)
         @Volatile var outcome: CodeOutcome? = null
         @Volatile var died = false
     }
 
     override fun run(request: CodeRequest): CodeOutcome {
-        val wait = Wait()
+        val to = boundMessenger() ?: return CodeOutcome(
+            failure = "The Python process did not start on this device, so the script was not run."
+        )
+        val wait = Wait(generation)
         val replyHandler = Handler(Looper.getMainLooper()) { message ->
             if (message.what == PythonService.MSG_DONE) {
                 wait.outcome = message.data.toOutcome()
@@ -57,10 +67,6 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
             }
             true
         }
-
-        val to = boundMessenger() ?: return CodeOutcome(
-            failure = "The Python process did not start on this device, so the script was not run."
-        )
         waiting.add(wait)
         val sent = runCatching {
             to.send(
@@ -107,8 +113,11 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
     private fun boundMessenger(): Messenger? = synchronized(lock) {
         messenger?.let { return it }
         val connected = CountDownLatch(1)
+        val mine = generation + 1
+        generation = mine
         val fresh = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (mine != generation) return
                 messenger = service?.let { Messenger(it) }
                 connected.countDown()
             }
@@ -116,10 +125,16 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
             // The process behind the binder died. For a script that crashed the interpreter this
             // is the whole signal: there is no reply coming, and the next call binds again.
             override fun onServiceDisconnected(name: ComponentName?) {
+                if (mine != generation) return
                 messenger = null
                 connection = null
                 connected.countDown()
-                waiting.forEach { it.died = true; it.answered.countDown() }
+                waiting.forEach {
+                    if (it.generation == mine) {
+                        it.died = true
+                        it.answered.countDown()
+                    }
+                }
             }
         }
         val bound = runCatching {
@@ -137,10 +152,13 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
 
     private fun dropBinding() {
         synchronized(lock) {
-            val open = connection ?: return
+            // Bumping the generation first makes this connection's late callbacks - and the death
+            // of the process just ended - somebody else's news, not the next run's.
+            generation += 1
+            val open = connection
             connection = null
             messenger = null
-            runCatching { context.applicationContext.unbindService(open) }
+            if (open != null) runCatching { context.applicationContext.unbindService(open) }
         }
     }
 
