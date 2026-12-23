@@ -124,20 +124,10 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
         }
     }
 
-    /**
-     * Ends the interpreter's process, by the pid it wrote down when it started.
-     *
-     * The pid is checked against the process's own command line before anything is killed: pids
-     * are reused, and the app has a second process of its own (`:crash`), so a stale file must not
-     * be able to end the wrong thing.
-     */
+    /** Ends the interpreter's process, by the pid [pythonPidFrom] vouches for. */
     private fun killProcess() {
-        val pid = runCatching {
-            File(context.applicationContext.filesDir, PythonService.PID_FILE).readText().trim().toInt()
-        }.getOrNull() ?: return
-        if (pid <= 0 || pid == Process.myPid()) return
-        val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrDefault("")
-        if (!cmdline.contains(":python")) return
+        val pid = pythonPidFrom(context.applicationContext.filesDir) ?: return
+        if (pid == Process.myPid()) return
         runCatching { Process.killProcess(pid) }
     }
 
@@ -148,4 +138,20 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
         /** How long past the script's own deadline before its process is ended. */
         const val GRACE_MS = 10_000L
     }
+}
+
+/**
+ * The pid of the interpreter's process, or null when the pid file does not name it.
+ *
+ * The file is written by the process itself, but a pid is not an identity: they are reused, and
+ * the app has a second process of its own (`:crash`), so a stale file could otherwise end the
+ * wrong thing. The process's own command line is what says whether this pid is the interpreter.
+ */
+internal fun pythonPidFrom(filesDir: File): Int? {
+    val pid = runCatching {
+        File(filesDir, PythonService.PID_FILE).readText().trim().toInt()
+    }.getOrNull() ?: return null
+    if (pid <= 0) return null
+    val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrDefault("")
+    return if (cmdline.contains(":python")) pid else null
 }
