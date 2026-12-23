@@ -65,7 +65,7 @@ class SkillScriptTest {
 
     private fun run(code: String, timeoutMs: Long = 120_000): dev.musaed.app.data.McpToolResult =
         PythonTool.run(
-            files = records,
+            files = records.all(),
             artifacts = artifacts,
             conversationId = "skill-script",
             argumentsJson = buildJsonObject {
