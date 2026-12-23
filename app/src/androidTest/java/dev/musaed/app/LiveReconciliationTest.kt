@@ -645,34 +645,23 @@ class LiveReconciliationTest : AppUiTest() {
         // A picture the moment the picker is up, before anything drives it: a screen that changes
         // under the test is the whole question, and one failure frame cannot show the flip.
         captureScreen("picker-open-$name")
-        // The picker opens on its Recent tab, and Recents is empty for files that were pushed to
-        // the device rather than opened: the first attachment passed there by luck and the second
-        // found «No items». Downloads is the folder these files are in, so the picker is driven
-        // there every time, through the roots drawer, and Recents is never relied on.
+        // The picker opens on Recents, and a file pushed to the device is not in Recents at all.
+        // Downloads is where these files are, and it is opened once - never a second time after
+        // the folder is already listing files, which is the round trip that left the picker back
+        // on Recent with «No items» on 4a9b4f4.
         openDownloadsRoot(device, name)
-        step("picker: waiting for $probe")
-        // The picker opens on Recents; the pushed file is there, and in Downloads.
-        if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
-            // Not in Recents: open the roots drawer and choose Downloads itself. The old fallback
-            // clicked "Show roots" and then waited for a file that was still one tap away.
-            device.findObject(By.descContains("Show roots"))?.click()
-            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
-            device.findObject(By.text("Downloads"))?.click()
-            device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)
-        }
-        // Downloads also holds every finance fixture now, and the picker lists the newest rows
-        // first: the statements were pushed before them and sat below the fold. The loop that
-        // scrolls until the row appears lives in the base class, so this picks files with the same
-        // code the finance chat flow test uses rather than a third copy that gives up early.
+        // Downloads holds every finance fixture too, and the grid shows four tiles at a time: the
+        // statements and gl.xlsx sit below the fold, where a text wait can never see them. The
+        // tile is found by scrolling the grid until it is on screen, and the scroll taps it.
         val rowsBefore = pickerRows()
         step("picker rows: $rowsBefore")
         captureScreen("picker-before-scroll-$name")
-        runCatching { pickerScrollTo(probe, 20_000) }.onFailure { missing ->
+        runCatching { pickerScrollTo(probe, 25_000) }.onFailure { missing ->
             captureScreen("picker-missing-$probe")
             // The rows the picker was actually showing, not a guess about why it did not show the
             // file: the file is on the device - the run's own staging log lists it - so the answer
             // is in this list.
-            throw AssertionError("${missing.message}; the picker was showing: ${pickerRows()}")
+            throw AssertionError("${missing.message} (attaching $name); the picker was showing: ${pickerRows()}")
         }
         // The picker is another app: wait until the app is in front again before touching
         // Compose again, or the next query lands while a different window has focus.
@@ -681,36 +670,38 @@ class LiveReconciliationTest : AppUiTest() {
     }
 
     /**
-     * Puts the system picker on Downloads, whatever tab it opened on.
+     * Puts the system picker on Downloads, once, and only when the file is not already on screen.
      *
-     * The picker keeps the last place it was used, and a file pushed by adb is not in Recents at
-     * all: the second attachment landed on «Recent | No items» while all three files sat indexed
-     * in Downloads. So the roots drawer is opened and Downloads chosen, every time, and the wait is
-     * for the folder's own name before anything looks for a file in it.
+     * The picker opens on Recent, and a file pushed by adb is not in Recents at all, so the roots
+     * drawer is opened and Downloads chosen. It is never re-navigated: on 4a9b4f4 the folder was
+     * already listing files, the old code drove the drawer a second time anyway, and the run's own
+     * pictures show the picker back on «Recent | No items» 41 s later.
      */
     private fun openDownloadsRoot(device: UiDevice, name: String) {
-        // A filename that is staged on the device and short enough for the picker to show in full.
-        // The earlier probe waited for the word «Downloads» and passed on a screen showing an empty
-        // Recent tab, which is exactly the kind of check that proves nothing.
-        fun listed() = device.findObject(By.textStartsWith("gl.xlsx")) != null ||
-            device.findObject(By.textStartsWith("aug.pdf")) != null
-
-        if (device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 5_000) || listed()) {
-            step("picker: already listing the files")
+        // The exact name, and nothing beside it: the old probe accepted gl.xlsx or aug.pdf, so
+        // «listed = true» passed on a screen that did not hold the file being attached, and the
+        // four pictures from 4a9b4f4 show aug.pdf and the bench books with gl.xlsx nowhere.
+        if (device.hasObject(By.text(name))) {
+            step("picker: already showing $name")
+            captureScreen("picker-downloads-$name")
             return
         }
-        val roots = device.findObject(By.descContains("Show roots"))
-            ?: device.findObject(By.descContains("Show root"))
-        if (roots != null) {
-            roots.click()
-            device.wait(Until.hasObject(By.text("Downloads")), 10_000)
-            device.findObjects(By.text("Downloads")).lastOrNull()?.click()
+        // The toolbar carries the open folder's name, so «Downloads» on screen means the drawer
+        // has nothing left to do and a second navigation is the defect this replaces.
+        if (!device.hasObject(By.text("Downloads"))) {
+            val roots = device.findObject(By.descContains("Show roots"))
+                ?: device.findObject(By.descContains("Show root"))
+            if (roots != null) {
+                roots.click()
+                device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+                // The drawer's own row is the last match: the app-bar title carries the same word.
+                device.findObjects(By.text("Downloads")).lastOrNull()?.click()
+            }
         }
-        val ok = device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 15_000) || listed()
-        step("picker: Downloads listed = $ok")
+        val inFolder = device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+        step("picker: Downloads open = $inFolder")
         captureScreen("picker-downloads-$name")
-        if (!ok) {
-            shoot("picker-downloads-empty")
+        if (!inFolder) {
             val rows = device.findObjects(By.clazz("android.widget.TextView")).mapNotNull { it.text }
                 .filter { it.isNotBlank() }
             throw AssertionError(
