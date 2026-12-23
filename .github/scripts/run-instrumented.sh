@@ -156,6 +156,19 @@ if [ -d app/src/androidTest/assets/bench ]; then
 fi
 echo "staged in Downloads: $(adb shell ls /sdcard/Download | tr -d '\r' | tr '\n' ' ')"
 
+# The system picker opens on its Recent tab, and Recents is empty for files pushed by adb, so the
+# live test found «No items» while every file sat indexed in Downloads. DocumentsUI keeps the last
+# place it was used; this opens it once, directly on the Downloads folder, and closes it, so the
+# next launch starts where the files are instead of on an empty Recents. Harness only: the app's
+# own intent is untouched.
+adb shell am start -a android.intent.action.OPEN_DOCUMENT -c android.intent.category.OPENABLE \
+  -t "*/*" --eu android.provider.extra.INITIAL_URI \
+  "content://com.android.externalstorage.documents/document/primary%3ADownload" >/dev/null 2>&1 || true
+sleep 3
+adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+adb shell am force-stop com.android.documentsui >/dev/null 2>&1 || true
+sleep 1
+
 # Private DNS off and the resolver asked directly, before anything else runs. The emulator has
 # answered api.github.com with 127.0.0.2 on this runner twice, which fails the plugin import after
 # twenty minutes and reads like a code failure. Ten seconds here names the runner instead.

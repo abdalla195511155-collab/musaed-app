@@ -665,6 +665,7 @@ class LiveReconciliationTest : AppUiTest() {
         step("picker rows: $rowsBefore")
         runCatching { pickerScrollTo(probe, 20_000) }.onFailure { missing ->
             shoot("picker-missing-$probe")
+            step("picker: gave up on $probe, picture picker-missing-$probe.png")
             // The rows the picker was actually showing, not a guess about why it did not show the
             // file: the file is on the device - the run's own staging log lists it - so the answer
             // is in this list.
@@ -685,29 +686,32 @@ class LiveReconciliationTest : AppUiTest() {
      * for the folder's own name before anything looks for a file in it.
      */
     private fun openDownloadsRoot(device: UiDevice) {
-        if (device.wait(Until.hasObject(By.text("Downloads")), 2_000) &&
-            runCatching { device.findObject(By.text("Downloads"))?.text == "Downloads" }.getOrDefault(false)
-        ) {
-            // The drawer's own row is on screen; whether it is open or closed is decided by the
-            // file rows below, which the next wait checks.
+        // A filename that is staged on the device and short enough for the picker to show in full.
+        // The earlier probe waited for the word «Downloads» and passed on a screen showing an empty
+        // Recent tab, which is exactly the kind of check that proves nothing.
+        fun listed() = device.findObject(By.textStartsWith("gl.xlsx")) != null ||
+            device.findObject(By.textStartsWith("aug.pdf")) != null
+
+        if (device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 5_000) || listed()) {
+            step("picker: already listing the files")
+            return
         }
         val roots = device.findObject(By.descContains("Show roots"))
             ?: device.findObject(By.descContains("Show root"))
         if (roots != null) {
             roots.click()
             device.wait(Until.hasObject(By.text("Downloads")), 10_000)
+            device.findObjects(By.text("Downloads")).lastOrNull()?.click()
         }
-        device.findObjects(By.text("Downloads")).lastOrNull()?.click()
-        // A row that never comes means the folder did not open, and the picture says what was
-        // there instead.
-        val listed = device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 15_000) ||
-            device.wait(Until.hasObject(By.textStartsWith("aug.pdf")), 5_000)
-        step("picker: Downloads listed = $listed")
-        if (!listed) {
+        val ok = device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 15_000) || listed()
+        step("picker: Downloads listed = $ok")
+        if (!ok) {
             shoot("picker-downloads-empty")
             val rows = device.findObjects(By.clazz("android.widget.TextView")).mapNotNull { it.text }
                 .filter { it.isNotBlank() }
-            throw AssertionError("the picker did not list Downloads; it is showing: " + rows.joinToString(" | ").take(400))
+            throw AssertionError(
+                "the picker is not showing the Downloads folder: " + rows.joinToString(" | ").take(400)
+            )
         }
     }
 
