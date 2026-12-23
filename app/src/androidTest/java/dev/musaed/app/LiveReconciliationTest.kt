@@ -619,7 +619,20 @@ class LiveReconciliationTest : AppUiTest() {
         // substring matching tapped that instead of the attach button.
         tapDescExact("مرفق")
         pickFromDownloads(name)
-        awaitTrue(45_000) { attachedCount() >= expected }
+        // The picker hands the file back to the app, and until the app is in front again there is
+        // no Compose hierarchy to read: the wait throws «No compose hierarchies found» instead of
+        // reporting that the app never came back. On 25a1012 that is exactly how this failed - the
+        // picker closed, the app was not in front twenty seconds later, and the failure carried no
+        // picture and no screen text. This is that blind spot closed.
+        val landed = runCatching { awaitTrue(45_000) { attachedCount() >= expected } }
+        if (landed.isFailure) {
+            captureScreen("attach-failed-$name")
+            throw AssertionError(
+                "the picker closed but $name did not reach the composer: " +
+                    (landed.exceptionOrNull()?.message ?: "no reason given") +
+                    "; on screen: " + screenText().take(400)
+            )
+        }
     }
 
     private fun attachedCount(): Int =
