@@ -639,14 +639,17 @@ class LiveReconciliationTest : AppUiTest() {
         // A picker that never opened used to be a log line and then twenty seconds of swiping on
         // whatever screen was really there. It is an assertion, and it names the attach tap.
         if (!opened) {
-            shoot("picker-did-not-open")
+            captureScreen("picker-did-not-open")
             throw AssertionError("the attach tap did not open the system picker; on screen: " + screenText().take(400))
         }
+        // A picture the moment the picker is up, before anything drives it: a screen that changes
+        // under the test is the whole question, and one failure frame cannot show the flip.
+        captureScreen("picker-open-$name")
         // The picker opens on its Recent tab, and Recents is empty for files that were pushed to
         // the device rather than opened: the first attachment passed there by luck and the second
         // found «No items». Downloads is the folder these files are in, so the picker is driven
         // there every time, through the roots drawer, and Recents is never relied on.
-        openDownloadsRoot(device)
+        openDownloadsRoot(device, name)
         step("picker: waiting for $probe")
         // The picker opens on Recents; the pushed file is there, and in Downloads.
         if (!device.wait(Until.hasObject(By.textStartsWith(probe)), 20_000)) {
@@ -663,9 +666,9 @@ class LiveReconciliationTest : AppUiTest() {
         // code the finance chat flow test uses rather than a third copy that gives up early.
         val rowsBefore = pickerRows()
         step("picker rows: $rowsBefore")
+        captureScreen("picker-before-scroll-$name")
         runCatching { pickerScrollTo(probe, 20_000) }.onFailure { missing ->
-            shoot("picker-missing-$probe")
-            step("picker: gave up on $probe, picture picker-missing-$probe.png")
+            captureScreen("picker-missing-$probe")
             // The rows the picker was actually showing, not a guess about why it did not show the
             // file: the file is on the device - the run's own staging log lists it - so the answer
             // is in this list.
@@ -685,7 +688,7 @@ class LiveReconciliationTest : AppUiTest() {
      * in Downloads. So the roots drawer is opened and Downloads chosen, every time, and the wait is
      * for the folder's own name before anything looks for a file in it.
      */
-    private fun openDownloadsRoot(device: UiDevice) {
+    private fun openDownloadsRoot(device: UiDevice, name: String) {
         // A filename that is staged on the device and short enough for the picker to show in full.
         // The earlier probe waited for the word «Downloads» and passed on a screen showing an empty
         // Recent tab, which is exactly the kind of check that proves nothing.
@@ -705,6 +708,7 @@ class LiveReconciliationTest : AppUiTest() {
         }
         val ok = device.wait(Until.hasObject(By.textStartsWith("gl.xlsx")), 15_000) || listed()
         step("picker: Downloads listed = $ok")
+        captureScreen("picker-downloads-$name")
         if (!ok) {
             shoot("picker-downloads-empty")
             val rows = device.findObjects(By.clazz("android.widget.TextView")).mapNotNull { it.text }
@@ -713,6 +717,23 @@ class LiveReconciliationTest : AppUiTest() {
                 "the picker is not showing the Downloads folder: " + rows.joinToString(" | ").take(400)
             )
         }
+    }
+
+    /**
+     * A picture of whatever is on the screen, including another app's window.
+     *
+     * `shoot()` captures the app's Compose root, which does not exist while the system picker is
+     * in front: two picker failures came back with «no compose hierarchies found» and no image.
+     * The device's own screenshot has no such blind spot, and the picker is the screen in question.
+     */
+    private fun captureScreen(name: String) {
+        val target = File(app.filesDir, "screenshots/$name.png")
+        target.parentFile?.mkdirs()
+        val taken = runCatching {
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(target)
+        }.getOrDefault(false)
+        Log.i("MusaedShots", "device picture $name = $taken")
+        step("picture: $name (device=$taken)")
     }
 
     /** The rows the system picker is showing, as the device reports them. */
