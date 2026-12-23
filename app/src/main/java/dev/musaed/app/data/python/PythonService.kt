@@ -46,6 +46,10 @@ class PythonService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
+    // The app starts this service so the interpreter stays warm between calls; a started service
+    // is not destroyed when the last client unbinds, and it comes back if the system ends it.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
     override fun onDestroy() {
         // The pid file is left behind on purpose: it is a record of the process that last ran the
         // interpreter, and a pid that is no longer that process is rejected by the identity check

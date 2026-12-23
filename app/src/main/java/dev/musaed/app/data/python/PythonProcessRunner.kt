@@ -29,149 +29,103 @@ import java.util.concurrent.TimeUnit
  * Both are containment, not isolation: the processes share one uid, so a script can still read
  * what the app can read. Nothing here claims otherwise.
  *
- * The binding is kept between calls on purpose. A bound service is destroyed when its last client
- * unbinds, so unbinding after every script would tear the interpreter down and start CPython again
- * for the next one. It is dropped when the process behind it dies, and the next call binds again.
+ * The service is *started* once and bound per call. A bound service is destroyed when its last
+ * client unbinds, so a binding held across calls would have torn the interpreter down between
+ * scripts; a binding held across calls also kept a messenger pointing at a process that had died,
+ * which is how one device run reported the next script as "the process stopped" before it ran.
+ * Started, the interpreter stays warm; bound per call, nothing about a finished call survives it.
  */
 class PythonProcessRunner(private val context: Context) : CodeRunner {
 
-    private val lock = Any()
-    private var messenger: Messenger? = null
-    private var connection: ServiceConnection? = null
-
-    /** The runs waiting on the interpreter, so a dying process can end them all at once. */
-    private val waiting = java.util.concurrent.CopyOnWriteArrayList<Wait>()
-
-    /**
-     * Which binding is current. A connection's callbacks are ignored once a newer binding exists:
-     * the process that was killed keeps reporting itself dead for a moment after the next one is
-     * up, and an unguarded callback ends the new run with the old process's death.
-     */
-    private var generation = 0
-
-    private class Wait(val generation: Int) {
+    private class Wait {
         val answered = CountDownLatch(1)
         @Volatile var outcome: CodeOutcome? = null
         @Volatile var died = false
     }
 
     override fun run(request: CodeRequest): CodeOutcome {
-        val to = boundMessenger() ?: return CodeOutcome(
-            failure = "The Python process did not start on this device, so the script was not run."
-        )
-        val wait = Wait(generation)
-        val replyHandler = Handler(Looper.getMainLooper()) { message ->
-            if (message.what == PythonService.MSG_DONE) {
-                wait.outcome = message.data.toOutcome()
-                wait.answered.countDown()
-            }
-            true
-        }
-        waiting.add(wait)
-        val sent = runCatching {
-            to.send(
-                Message.obtain(null, PythonService.MSG_RUN).apply {
-                    data = request.toBundle()
-                    replyTo = Messenger(replyHandler)
-                }
-            )
-        }
-        if (sent.isFailure) {
-            waiting.remove(wait)
-            // The process died between the bind and the send: drop the binding so the next call
-            // starts a new one, and say what happened.
-            dropBinding()
-            return CodeOutcome(
-                failure = "The Python process stopped before the script was sent. " +
-                    "The next call starts a new one."
-            )
-        }
-        val finished = wait.answered.await(request.timeoutMs + GRACE_MS, TimeUnit.MILLISECONDS)
-        waiting.remove(wait)
-        if (!finished) {
-            // The script is still inside the interpreter, and an interpreter inside a C call
-            // cannot be interrupted from outside. The process is what ends it.
-            killProcess()
-            return CodeOutcome(
-                timedOut = true,
-                failure = "Stopped after ${request.timeoutMs / 1000} seconds: the script did not " +
-                    "reach a point where it could be interrupted. Nothing it wrote is kept, and " +
-                    "the next call starts a new Python process."
-            )
-        }
-        return wait.outcome ?: CodeOutcome(
-            failure = if (wait.died) {
-                "The Python process stopped while the script was running, so nothing it wrote is " +
-                    "kept. The next call starts a new one."
-            } else {
-                "The Python process stopped without answering, so nothing it wrote is kept."
-            }
-        )
-    }
+        val app = context.applicationContext
+        val intent = Intent(app, PythonService::class.java)
+        // Started, not only bound: the interpreter is started once and stays warm between calls.
+        // Wrapped because a background start is refused on newer Android; the bind below still
+        // works on its own, it just pays for the interpreter each time.
+        runCatching { app.startService(intent) }
 
-    /** The interpreter's messenger, binding first if this is the first call or the last one died. */
-    private fun boundMessenger(): Messenger? = synchronized(lock) {
-        messenger?.let { return it }
         val connected = CountDownLatch(1)
-        val mine = generation + 1
-        generation = mine
-        val fresh = object : ServiceConnection {
+        val wait = Wait()
+        var messenger: Messenger? = null
+        val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                if (mine != generation) return
                 messenger = service?.let { Messenger(it) }
                 connected.countDown()
             }
 
             // The process behind the binder died. For a script that crashed the interpreter this
-            // is the whole signal: there is no reply coming, and the next call binds again.
+            // is the whole signal: there is no reply coming.
             override fun onServiceDisconnected(name: ComponentName?) {
-                if (mine != generation) return
-                messenger = null
-                connection = null
+                wait.died = true
                 connected.countDown()
-                waiting.forEach {
-                    if (it.generation == mine) {
-                        it.died = true
-                        it.answered.countDown()
-                    }
-                }
+                wait.answered.countDown()
             }
         }
-        val bound = runCatching {
-            context.applicationContext.bindService(
-                Intent(context.applicationContext, PythonService::class.java),
-                fresh,
-                Context.BIND_AUTO_CREATE
-            )
-        }.getOrDefault(false)
-        if (!bound) return null
-        connection = fresh
-        if (!connected.await(CONNECT_MS, TimeUnit.MILLISECONDS)) return messenger
-        return messenger
-    }
 
-    private fun dropBinding() {
-        synchronized(lock) {
-            // Bumping the generation first makes this connection's late callbacks - and the death
-            // of the process just ended - somebody else's news, not the next run's.
-            generation += 1
-            val open = connection
-            connection = null
-            messenger = null
-            if (open != null) runCatching { context.applicationContext.unbindService(open) }
+        val bound = runCatching {
+            app.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+        if (!bound) {
+            return CodeOutcome(
+                failure = "The Python process did not start on this device, so the script was not run."
+            )
+        }
+
+        try {
+            if (!connected.await(CONNECT_MS, TimeUnit.MILLISECONDS)) {
+                return CodeOutcome(
+                    failure = "The Python process did not answer within ${CONNECT_MS / 1000} seconds, " +
+                        "so the script was not run."
+                )
+            }
+            val to = messenger ?: return CodeOutcome(
+                failure = if (wait.died) STOPPED else UNAVAILABLE
+            )
+            val sent = runCatching {
+                to.send(
+                    Message.obtain(null, PythonService.MSG_RUN).apply {
+                        data = request.toBundle()
+                        replyTo = Messenger(Handler(Looper.getMainLooper()) { message ->
+                            if (message.what == PythonService.MSG_DONE) {
+                                wait.outcome = message.data.toOutcome()
+                                wait.answered.countDown()
+                            }
+                            true
+                        })
+                    }
+                )
+            }
+            if (sent.isFailure) {
+                return CodeOutcome(failure = "The Python process stopped before the script was sent. $RESTARTED")
+            }
+            if (!wait.answered.await(request.timeoutMs + GRACE_MS, TimeUnit.MILLISECONDS)) {
+                // The script is still inside the interpreter, and an interpreter inside a C call
+                // cannot be interrupted from outside. The process is what ends it.
+                killProcess()
+                return CodeOutcome(
+                    timedOut = true,
+                    failure = "Stopped after ${request.timeoutMs / 1000} seconds: the script did not " +
+                        "reach a point where it could be interrupted. Nothing it wrote is kept, and " +
+                        "the next call starts a new Python process."
+                )
+            }
+            return wait.outcome ?: CodeOutcome(failure = if (wait.died) STOPPED else UNAVAILABLE)
+        } finally {
+            runCatching { app.unbindService(connection) }
         }
     }
 
     /** Ends the interpreter's process, by the pid [pythonPidFrom] vouches for. */
     private fun killProcess() {
-        val pid = pythonPidFrom(context.applicationContext)
-        if (pid == null) {
-            // Nothing to end, but the binding still points at a process that will not answer.
-            dropBinding()
-            return
-        }
+        val pid = pythonPidFrom(context.applicationContext) ?: return
         runCatching { Process.killProcess(pid) }
-        dropBinding()
     }
 
     private companion object {
@@ -180,6 +134,14 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
 
         /** How long past the script's own deadline before its process is ended. */
         const val GRACE_MS = 10_000L
+
+        const val STOPPED = "The Python process stopped while the script was running, so nothing " +
+            "it wrote is kept. The next call starts a new one."
+
+        const val UNAVAILABLE = "The Python process stopped without answering, so nothing it wrote " +
+            "is kept. The next call starts a new one."
+
+        const val RESTARTED = "The next call starts a new one."
     }
 }
 
