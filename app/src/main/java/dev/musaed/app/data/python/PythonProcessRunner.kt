@@ -43,7 +43,19 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
         @Volatile var died = false
     }
 
+    private class Attempt(val outcome: CodeOutcome, val died: Boolean = false)
+
     override fun run(request: CodeRequest): CodeOutcome {
+        val first = attempt(request)
+        if (!first.died) return first.outcome
+        // A process that died before it answered was already on its way out when this call bound
+        // to it: the previous script's kill, or the crash of the script before. Asking once more,
+        // after that process is really gone, is the difference between "the interpreter is dead"
+        // and "the next call works" - and it is one retry, not a loop.
+        return attempt(request).outcome
+    }
+
+    private fun attempt(request: CodeRequest): Attempt {
         val app = context.applicationContext
         val intent = Intent(app, PythonService::class.java)
         // Started, not only bound: the interpreter is started once and stays warm between calls.
@@ -73,21 +85,26 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
             app.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
         if (!bound) {
-            return CodeOutcome(
-                failure = "The Python process did not start on this device, so the script was not run."
+            return Attempt(
+                CodeOutcome(
+                    failure = "The Python process did not start on this device, so the script was not run."
+                )
             )
         }
 
         try {
             if (!connected.await(CONNECT_MS, TimeUnit.MILLISECONDS)) {
-                return CodeOutcome(
-                    failure = "The Python process did not answer within ${CONNECT_MS / 1000} seconds, " +
-                        "so the script was not run."
+                return Attempt(
+                    CodeOutcome(
+                        failure = "The Python process did not answer within ${CONNECT_MS / 1000} " +
+                            "seconds, so the script was not run."
+                    )
                 )
             }
-            val to = messenger ?: return CodeOutcome(
-                failure = if (wait.died) STOPPED else UNAVAILABLE
-            )
+            val to = messenger ?: run {
+                awaitGone()
+                return Attempt(CodeOutcome(failure = if (wait.died) STOPPED else UNAVAILABLE), wait.died)
+            }
             val sent = runCatching {
                 to.send(
                     Message.obtain(null, PythonService.MSG_RUN).apply {
@@ -103,22 +120,51 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
                 )
             }
             if (sent.isFailure) {
-                return CodeOutcome(failure = "The Python process stopped before the script was sent. $RESTARTED")
+                awaitGone()
+                return Attempt(
+                    CodeOutcome(failure = "The Python process stopped before the script was sent. $RESTARTED"),
+                    died = true
+                )
             }
             if (!wait.answered.await(request.timeoutMs + GRACE_MS, TimeUnit.MILLISECONDS)) {
                 // The script is still inside the interpreter, and an interpreter inside a C call
                 // cannot be interrupted from outside. The process is what ends it.
                 killProcess()
-                return CodeOutcome(
-                    timedOut = true,
-                    failure = "Stopped after ${request.timeoutMs / 1000} seconds: the script did not " +
-                        "reach a point where it could be interrupted. Nothing it wrote is kept, and " +
-                        "the next call starts a new Python process."
+                awaitGone()
+                return Attempt(
+                    CodeOutcome(
+                        timedOut = true,
+                        failure = "Stopped after ${request.timeoutMs / 1000} seconds: the script did " +
+                            "not reach a point where it could be interrupted. Nothing it wrote is " +
+                            "kept, and the next call starts a new Python process."
+                    )
                 )
             }
-            return wait.outcome ?: CodeOutcome(failure = if (wait.died) STOPPED else UNAVAILABLE)
+            wait.outcome?.let { return Attempt(it) }
+            awaitGone()
+            return Attempt(CodeOutcome(failure = if (wait.died) STOPPED else UNAVAILABLE), wait.died)
         } finally {
             runCatching { app.unbindService(connection) }
+        }
+    }
+
+    /**
+     * Waits until the interpreter's process is really gone.
+     *
+     * A killed process keeps its pid for a moment, and a bind in that moment reaches the dying
+     * process: the answer is a disconnect with nothing behind it. Waiting for the pid to disappear
+     * is what makes the next call start on a new interpreter instead of inheriting the corpse.
+     */
+    private fun awaitGone() {
+        val pid = pythonPidFrom(context.applicationContext)
+        if (pid == null) {
+            Thread.sleep(300)
+            return
+        }
+        val deadline = System.currentTimeMillis() + GONE_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (!File("/proc/$pid").exists()) return
+            Thread.sleep(50)
         }
     }
 
@@ -134,6 +180,9 @@ class PythonProcessRunner(private val context: Context) : CodeRunner {
 
         /** How long past the script's own deadline before its process is ended. */
         const val GRACE_MS = 10_000L
+
+        /** How long to wait for a killed process to disappear before asking again. */
+        const val GONE_MS = 5_000L
 
         const val STOPPED = "The Python process stopped while the script was running, so nothing " +
             "it wrote is kept. The next call starts a new one."
