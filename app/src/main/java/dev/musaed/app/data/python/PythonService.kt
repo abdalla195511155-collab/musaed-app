@@ -47,7 +47,10 @@ class PythonService : Service() {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onDestroy() {
-        runCatching { File(filesDir, PID_FILE).delete() }
+        // The pid file is left behind on purpose: it is a record of the process that last ran the
+        // interpreter, and a pid that is no longer that process is rejected by the identity check
+        // before anything is killed. Deleting it here made it vanish between two calls, which is
+        // how a device run ended up with a script that ran and no pid to vouch for it.
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -79,7 +82,6 @@ class PythonService : Service() {
             MSG_STOP -> {
                 // Asked to stop from outside: the run in flight cannot be interrupted from here
                 // either, so this process ends and the app starts another when it needs one.
-                runCatching { File(filesDir, PID_FILE).delete() }
                 Process.killProcess(Process.myPid())
             }
         }
