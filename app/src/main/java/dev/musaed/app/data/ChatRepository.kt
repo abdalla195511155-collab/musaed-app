@@ -16,7 +16,7 @@ import dev.musaed.app.data.extensions.ExtensionSkills
 import dev.musaed.app.data.extensions.SkillPolicy
 import dev.musaed.app.TurnKeepAlive
 import dev.musaed.app.data.python.CodeRunner
-import dev.musaed.app.data.python.PythonRuntime
+import dev.musaed.app.data.python.PythonProcessRunner
 import dev.musaed.app.data.python.WorkbookPolish
 import dev.musaed.app.data.python.PythonTool
 import dev.musaed.app.data.reconcile.ReconcileTool
@@ -99,7 +99,9 @@ class ChatRepository(
     /** The clock the budget is measured on, so a test can compress three minutes into a millisecond. */
     private val clock: () -> Long = System::currentTimeMillis,
     /** The Python behind run_python. A test passes a fake so no interpreter is needed. */
-    private val codeRunner: CodeRunner = PythonRuntime(context),
+    // The interpreter runs in its own process: a script that crashes it or will not stop costs
+    // that process, and the app ends it and starts another one.
+    private val codeRunner: CodeRunner = PythonProcessRunner(context),
     /** How long a connector gets to list its tools before the turn goes on without them. */
     private val toolLookupTimeoutMs: Long = TOOL_LOOKUP_TIMEOUT_MS,
     /** How long an approval card waits for an answer. A test passes a short one. */
@@ -1775,7 +1777,10 @@ class ChatRepository(
             }
             if (call.tool == PythonTool.TOOL) {
                 return PythonTool.runOffThread(
-                    files = fileRecords,
+                    // Only this conversation's files. The tool used to mount every file in the
+                    // app - every project, every other chat - into inputs/, so a script asked for
+                    // one statement could open anything the user had ever added.
+                    files = filesForConversation(_messages.value, fileRecords.all()),
                     artifacts = artifacts,
                     conversationId = _currentId.value,
                     argumentsJson = call.arguments.toString(),

@@ -51,6 +51,31 @@ data class FileRecord(
 }
 
 /**
+ * The files one conversation was given, chosen out of everything the app holds.
+ *
+ * `run_python` used to mount every ready file in the app into `inputs/` - every project, every
+ * other chat's documents - so a script asked for one statement could open anything the user had
+ * ever added. A conversation names its files by attaching them, so its own messages are what
+ * select the records: nothing attached means nothing mounted, which is what the tool's
+ * description already promised.
+ *
+ * The cost, stated plainly: a file the user added in another chat, or filed in a project but never
+ * attached here, is no longer readable from this conversation's `inputs/`. A skill that expects to
+ * see the whole library has to be handed the file in this chat.
+ */
+internal fun filesForConversation(messages: List<ChatMessage>, all: List<FileRecord>): List<FileRecord> {
+    val named = messages
+        .flatMap { message -> message.attachments.map { it.name } }
+        .filter { it.isNotBlank() }
+        .toSet()
+    if (named.isEmpty()) return emptyList()
+    return all.filter { record ->
+        record.status == FileStatus.READY &&
+            (record.originalName in named || record.displayName in named)
+    }
+}
+
+/**
  * The file records, in one JSON file next to the conversations and projects.
  *
  * Same storage decision as the rest of the app: a small index file written atomically through

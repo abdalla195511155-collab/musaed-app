@@ -78,6 +78,14 @@
                 android:resource="@xml/artifact_paths" />
         </provider>
         <!-- One turn, one service: it stops itself when the turn ends or at the stated limit. -->
+        <!--
+          CPython in its own process, same uid. A script that crashes the interpreter or will not
+          stop costs this process and nothing else; the app ends it by pid and starts another.
+        -->
+        <service
+            android:name=".data.python.PythonService"
+            android:exported="false"
+            android:process=":python" />
         <service
             android:name=".TurnService"
             android:exported="false"

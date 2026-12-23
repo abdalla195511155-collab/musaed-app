@@ -306,10 +306,15 @@ jobs:
           # statements, journal entry - and judging those against the reconciliation's shape
           # failed four files that were exactly what their own skills asked for. Their presence
           # here is not a defect and this check is not their gate.
+          #
+          # The name is matched anywhere in the basename, not at its start: the app writes the
+          # workbook as <run-uuid>-reconciliation-<date>.xlsx, so an anchored pattern reported
+          # "wrote no reconciliation workbook" over a 399,977-byte workbook sitting in the same
+          # folder. A check that states something false about the app is worse than a red.
           books=()
           for candidate in exports/*.xlsx; do
             case "$(basename "$candidate")" in
-              reconciliation-*) books+=("$candidate") ;;
+              *reconciliation-*) books+=("$candidate") ;;
             esac
           done
           echo "reconciliation workbooks in this shard's exports: ${books[*]:-none}" 

@@ -65,7 +65,7 @@ class RunPythonRouteTest {
 
     private fun run(fileName: String, bytes: ByteArray, contract: Boolean, allowCsv: Boolean = false) =
         PythonTool.run(
-            files = records,
+            files = records.all(),
             artifacts = artifacts,
             conversationId = "chat-1",
             argumentsJson = """{"code":"$write"}""",

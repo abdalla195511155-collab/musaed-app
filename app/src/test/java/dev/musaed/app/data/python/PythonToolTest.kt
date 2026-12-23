@@ -76,7 +76,7 @@ class PythonToolTest {
 
     private fun run(arguments: String, runner: CodeRunner): dev.musaed.app.data.McpToolResult =
         PythonTool.run(
-            files = records,
+            files = records.all(),
             artifacts = artifacts,
             conversationId = "conv-1",
             argumentsJson = arguments,
@@ -89,7 +89,7 @@ class PythonToolTest {
         runner: CodeRunner
     ): dev.musaed.app.data.McpToolResult =
         PythonTool.runOffThread(
-            files = records,
+            files = records.all(),
             artifacts = artifacts,
             conversationId = "conv-1",
             argumentsJson = arguments,
@@ -158,6 +158,38 @@ class PythonToolTest {
         } finally {
             caller.close()
         }
+    }
+
+    /**
+     * The tool mounts what it is handed and nothing else.
+     *
+     * It used to mount the whole store, so every project and every other chat's documents were in
+     * `inputs/` for any script that asked. The selection itself lives in `filesForConversation`
+     * (and has its own test); this is the other half: a record outside the list stays out.
+     */
+    @Test
+    fun `a file the caller did not pass is not in inputs`() {
+        val mine = record("statement.pdf", "pdf bytes")
+        val elsewhere = record("another-chat-tax.pdf", "not this conversation's")
+        records.add(mine)
+        records.add(elsewhere)
+
+        var mounted: List<String> = emptyList()
+        val runner = FakeRunner(CodeOutcome(stdout = "ok")) { request ->
+            mounted = File(request.workDir, "inputs").listFiles()!!.map { it.name }.sorted()
+        }
+
+        val result = PythonTool.run(
+            files = listOf(mine),
+            artifacts = artifacts,
+            conversationId = "conv-1",
+            argumentsJson = """{"code":"print(1)"}""",
+            runner = runner,
+            root = File(dir, "python")
+        )
+
+        assertFalse(result.isError)
+        assertEquals(listOf("statement.pdf"), mounted)
     }
 
     @Test

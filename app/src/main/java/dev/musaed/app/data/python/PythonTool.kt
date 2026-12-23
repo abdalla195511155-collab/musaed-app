@@ -4,7 +4,6 @@ import android.content.Context
 import dev.musaed.app.data.ArtifactKind
 import dev.musaed.app.data.ArtifactStore
 import dev.musaed.app.data.FileRecord
-import dev.musaed.app.data.FileRecordStore
 import dev.musaed.app.data.FileStatus
 import dev.musaed.app.data.McpTool
 import dev.musaed.app.data.McpToolResult
@@ -111,7 +110,7 @@ object PythonTool {
 
     /** Runs one call: mount the files, run the script, collect what it wrote. */
     fun run(
-        files: FileRecordStore,
+        files: List<FileRecord>,
         artifacts: ArtifactStore,
         conversationId: String?,
         argumentsJson: String,
@@ -150,7 +149,7 @@ object PythonTool {
         }
 
         return try {
-            val mounted = mount(files.all(), inputs)
+            val mounted = mount(files, inputs)
             // The workbooks this conversation already wrote are inputs too. Without them a run
             // cannot open the file the app wrote, cannot check a figure in it, and rebuilds the
             // whole thing by hand: a live turn asked os.path.exists() about the reconciliation
@@ -208,7 +207,7 @@ object PythonTool {
      * turn, not a blocked thread, which is why every caller goes through here.
      */
     suspend fun runOffThread(
-        files: FileRecordStore,
+        files: List<FileRecord>,
         artifacts: ArtifactStore,
         conversationId: String?,
         argumentsJson: String,
