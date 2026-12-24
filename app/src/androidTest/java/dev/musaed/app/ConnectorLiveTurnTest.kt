@@ -120,13 +120,19 @@ class ConnectorLiveTurnTest : AppUiTest() {
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         await("the chat is in front", 30_000) { hasText("إيه اللي في دماغك") || hasText("اسأل أي حاجة") }
 
+        // The approval switch, off. It defaults to ON, and with it on nothing ever asks: the call
+        // runs and the audit row says "allow_all". That is the fact this test has to control,
+        // because the path being proven is the one where the app stops and asks the person.
+        step("the approval switch off")
+        Graph.settings.setAllowAllTools(false)
+
         Graph.audit.clear()
         val before = Graph.chat.messages.value.size
         step("send the turn")
         typeIntoField(
             0,
             "لازم تستخدم كونكتور deepwiki: نادي أداة ask_wiki_question على الريبو " +
-                "JetBrains/kotlinx.coroutines واسألها عن إيه، وبعدين لخّص اللي رجع في سطرين."
+                "Kotlin/kotlinx.coroutines واسألها عن إيه، وبعدين لخّص اللي رجع في سطرين."
         )
 
         // The tap on send is the one gesture in this test that fails silently: a tap delivered
