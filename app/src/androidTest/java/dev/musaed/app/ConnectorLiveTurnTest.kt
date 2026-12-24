@@ -125,14 +125,14 @@ class ConnectorLiveTurnTest : AppUiTest() {
         tap("الأدوات")
         await("the server's tools listed", 30_000) { hasText("ask_wiki_question") }
         captureScreen("connector-tools")
-        val before = Graph.settings.settings.value.toolPolicies
-        step("policies before: $before")
+        val policiesBefore = Graph.settings.settings.value.toolPolicies
+        step("policies before: $policiesBefore")
         tapScrolling("اسأل")
         val recorded = runCatching {
             awaitTrue(10_000) { Graph.settings.settings.value.toolPolicies.values.any { it == "ask" } }
         }.isSuccess
-        val after = Graph.settings.settings.value.toolPolicies
-        step("policy recorded = $recorded, policies after: $after")
+        val policiesAfter = Graph.settings.settings.value.toolPolicies
+        step("policy recorded = $recorded, policies after: $policiesAfter")
 
         // 3. Back to the chat, and one turn that needs the tool.
         step("back to the chat")
