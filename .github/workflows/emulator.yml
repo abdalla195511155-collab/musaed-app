@@ -494,12 +494,24 @@ jobs:
         if: always()
         env:
           LIVE_TEST: ${{ github.event.inputs.live_test || 'false' }}
+          TEST_CLASS: ${{ github.event.inputs.test_class }}
         run: |
           set -uo pipefail
           if [ "${LIVE_TEST:-false}" != "true" ]; then
             echo "not a live run: no shard was asked for a workbook" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # The live flag does two jobs: it hands the runner the API key, and it asks for the
+          # reconciliation workbook. A run that asked for a different class wanted the first and
+          # not the second - the connector's live turn is one - and demanding a workbook from it
+          # reported a red verdict over a green test, which is a false statement about the app.
+          case "${TEST_CLASS:-}" in
+            ""|dev.musaed.app.LiveReconciliationTest|dev.musaed.app.BenchPerfTest) ;;
+            *)
+              echo "this run asked for ${TEST_CLASS}: the live flag was for the key, and no workbook was asked for" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+          esac
           owners=$(find reports -name 'TEST-*.xml' -exec grep -lE 'LiveReconciliationTest|BenchPerfTest' {} + 2>/dev/null || true)
           if [ -z "$owners" ]; then
             echo "no shard ran the live test, so no workbook exists and nothing was measured" >> "$GITHUB_STEP_SUMMARY"
