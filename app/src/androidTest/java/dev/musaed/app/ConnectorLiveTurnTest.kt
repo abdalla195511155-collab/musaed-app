@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ChatMessage
+import dev.musaed.app.data.ChatStatus
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -158,6 +159,10 @@ class ConnectorLiveTurnTest : AppUiTest() {
         // after the answer. That card is what makes this a turn and not a shortcut.
         step("wait for the approval card")
         await("the approval card", 180_000) { hasText("السماح مرة") }
+        // The card is the last thing in the conversation, and the list is still settling on the
+        // thinking block above it: a picture taken on the same frame shows the reasoning and not
+        // the question. One beat, then the picture.
+        pollPause(2_000)
         captureScreen("connector-approval")
         step("approve the tool call")
         tap("السماح مرة")
@@ -180,11 +185,13 @@ class ConnectorLiveTurnTest : AppUiTest() {
             call.decision.isNotBlank() && call.decision != "blocked"
         )
 
-        // 5. And the answer comes back in words, in the same turn.
-        await("the answer", 180_000) {
-            Graph.chat.messages.value.drop(before).any {
-                it.role == ChatMessage.Role.ASSISTANT && it.content.trim().length > 40
-            }
+        // 5. And the turn finishes. Not "an answer is streaming": a turn that is still running has
+        // an assistant message with text in it, and on ebf2acb that is what the test read as the
+        // answer - the picture taken at that moment shows the stop button, not a finished turn.
+        await("the turn to finish", 240_000) {
+            val status = Graph.chat.status.value
+            (status is ChatStatus.Idle || status is ChatStatus.Failed) &&
+                Graph.chat.messages.value.drop(before).none { it.streaming }
         }
         val answer = Graph.chat.messages.value.drop(before)
             .lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content.orEmpty()
