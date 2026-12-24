@@ -1,0 +1,182 @@
+package dev.musaed.app
+
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import dev.musaed.app.data.ChatMessage
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * A connector configured in the app, and one of its tools called inside a finished chat turn.
+ *
+ * Everything before this proved a piece: the client speaks MCP to mcp.deepwiki.com from a JVM
+ * probe, and the connectors screen adds, tests and saves a server against a mock. What has never
+ * happened is the whole path in one run on a device - a real public MCP server typed into the
+ * screen, its tools listed, a tool policy set to ask, the model choosing one of those tools in a
+ * real turn, the approval card answered, and the tool's result reaching the answer.
+ *
+ * The server is mcp.deepwiki.com because it needs no credential and it is not ours, so a green run
+ * is not the app agreeing with itself. It skips, not fails, when no key is handed to the runner,
+ * and the model comes from the runner's own arguments, so an ordinary gate run stays green and
+ * makes no network claim.
+ */
+class ConnectorLiveTurnTest : AppUiTest() {
+
+    private val apiKey: String? by lazy {
+        InstrumentationRegistry.getArguments().getString("musaedApiKey")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private val arg = { name: String, fallback: String ->
+        InstrumentationRegistry.getArguments().getString(name)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: fallback
+    }
+
+    private val baseUrl: String get() = arg("musaedBaseUrl", "https://integrate.api.nvidia.com/v1")
+    private val model: String get() = arg("musaedModel", "nvidia/nemotron-3.5-lightning-30b-a3b")
+
+    // The connectors screen is the subject of the first half, so the app opens on it; the chat is
+    // underneath it, and back returns there, which is the stack a person has after tapping through.
+    override val startRoute: String get() = "connectors"
+    override val manualClock: Boolean get() = true
+
+    override fun onBeforeLaunch() {
+        skipOnboarding()
+    }
+
+    private fun step(name: String) {
+        Log.i("MusaedConnector", "step: $name")
+    }
+
+    /**
+     * A picture of whatever is on the screen.
+     *
+     * The device's own screenshot, not the Compose root: the approval card and the picker are
+     * windows Compose does not own, and two failures were reported with no image at all because
+     * the capture looked for a Compose hierarchy that was not there.
+     */
+    private fun captureScreen(name: String) {
+        val target = File(app.filesDir, "screenshots/$name.png")
+        target.parentFile?.mkdirs()
+        val taken = runCatching {
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(target)
+        }.getOrDefault(false)
+        Log.i("MusaedShots", "device picture $name = $taken")
+        step("picture: $name (device=$taken)")
+    }
+
+    /** Waits, and on a timeout says what was on screen instead of only that a condition failed. */
+    private fun await(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val reached = runCatching { awaitTrue(timeoutMs, condition) }
+        if (reached.isFailure) {
+            captureScreen("failed-" + what.replace(' ', '-'))
+            throw AssertionError(
+                "$what never happened in ${timeoutMs / 1000}s: " +
+                    (reached.exceptionOrNull()?.message ?: "") + "; on screen: " + screenText().take(400)
+            )
+        }
+    }
+
+    @Test
+    fun aConnectorToolIsCalledInsideARealTurn() {
+        assumeTrue("no musaedApiKey was passed to the runner", apiKey != null)
+        // The key is not what this test is about, and the key screen has its own tests: it goes in
+        // through the store so the run spends its time on the connector.
+        seedKey(label = "مفتاح التجربة", baseUrl = baseUrl, model = model, apiKey = apiKey!!)
+
+        // 1. The connector, typed into the real screen, tested against the real server.
+        step("connectors screen")
+        waitForText("ضيف كونكتور")
+        typeIntoField(0, "deepwiki")
+        typeIntoField(1, ENDPOINT)
+        step("test the connection against mcp.deepwiki.com")
+        tap("اختبار الاتصال")
+        await("the connection test", 90_000) { hasText("اتصل بنجاح") }
+        captureScreen("connector-connected")
+        step("save")
+        tapExact("حفظ")
+        await("the connector saved", 30_000) {
+            Graph.settings.settings.value.mcpServers.any { it.url == ENDPOINT }
+        }
+
+        // 2. Its tools, and one of them set to ask. The approval path is the point: a tool that
+        // runs without anybody being asked proves less than one that stops and waits.
+        step("open the tool list")
+        compose.onAllNodesWithText("الأدوات", substring = true).onFirst().performClick()
+        await("the server's tools listed", 30_000) { hasText("ask_wiki_question") }
+        captureScreen("connector-tools")
+        step("policy: ask")
+        compose.onAllNodesWithText("اسأل", substring = false).onFirst().performClick()
+        await("the ask policy recorded", 15_000) {
+            Graph.settings.settings.value.toolPolicies.values.any { it == "ask" }
+        }
+        val policy = Graph.settings.settings.value.toolPolicies
+            .entries.firstOrNull { it.value == "ask" }?.key.orEmpty()
+        step("policy recorded for $policy")
+
+        // 3. Back to the chat, and one turn that needs the tool.
+        step("back to the chat")
+        device.pressBack()
+        await("the chat is in front", 30_000) { hasText("إيه اللي في دماغك") || hasText("اسأل أي حاجة") }
+
+        Graph.audit.clear()
+        val before = Graph.chat.messages.value.size
+        step("send the turn")
+        typeIntoField(
+            0,
+            "لازم تستخدم كونكتور deepwiki: نادي أداة ask_wiki_question على الريبو " +
+                "JetBrains/kotlinx.coroutines واسألها عن إيه، وبعدين لخّص اللي رجع في سطرين."
+        )
+        tapDesc("إرسال")
+
+        // 4. The model asks for the tool, the app stops and asks the person, and the call runs only
+        // after the answer. That card is what makes this a turn and not a shortcut.
+        step("wait for the approval card")
+        await("the approval card", 180_000) { hasText("السماح مرة") }
+        captureScreen("connector-approval")
+        step("approve the tool call")
+        tap("السماح مرة")
+
+        await("the connector call", 120_000) {
+            Graph.audit.entries.value.any { it.tool.contains("ask_wiki_question") }
+        }
+        val call = Graph.audit.entries.value.first { it.tool.contains("ask_wiki_question") }
+        step(
+            "call: ${call.tool} ${call.durationMs}ms error=${call.isError} " +
+                "decision=${call.decision} args=${call.argumentsJson.take(160)}"
+        )
+        assertTrue(
+            "the connector's call failed: ${call.tool} error=${call.isError} " +
+                "decision=${call.decision} args=${call.argumentsJson.take(200)}",
+            !call.isError
+        )
+        assertTrue(
+            "the call did not go through the approval path (decision=${call.decision})",
+            call.decision.isNotBlank() && call.decision != "blocked"
+        )
+
+        // 5. And the answer comes back in words, in the same turn.
+        await("the answer", 180_000) {
+            Graph.chat.messages.value.drop(before).any {
+                it.role == ChatMessage.Role.ASSISTANT && it.content.trim().length > 40
+            }
+        }
+        val answer = Graph.chat.messages.value.drop(before)
+            .lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content.orEmpty()
+        captureScreen("connector-answer")
+        step("answer: " + answer.replace('\n', ' ').take(300))
+        assertTrue(
+            "the turn ran the connector but answered nothing: [$answer]",
+            answer.trim().length > 40
+        )
+    }
+
+    private companion object {
+        /** A public MCP server nobody here wrote, and one that needs no credential. */
+        const val ENDPOINT = "https://mcp.deepwiki.com/mcp"
+    }
+}
