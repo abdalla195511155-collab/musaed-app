@@ -1,8 +1,6 @@
 package dev.musaed.app
 
 import android.util.Log
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ChatMessage
@@ -108,11 +106,12 @@ class ConnectorLiveTurnTest : AppUiTest() {
         // 2. Its tools, and one of them set to ask. The approval path is the point: a tool that
         // runs without anybody being asked proves less than one that stops and waits.
         step("open the tool list")
-        compose.onAllNodesWithText("الأدوات", substring = true).onFirst().performClick()
+        tap("الأدوات")
         await("the server's tools listed", 30_000) { hasText("ask_wiki_question") }
         captureScreen("connector-tools")
         step("policy: ask")
-        compose.onAllNodesWithText("اسأل", substring = false).onFirst().performClick()
+        // Exact, because the composer placeholder is «اسأل أي حاجة» and a substring match would tap it.
+        tapExact("اسأل")
         await("the ask policy recorded", 15_000) {
             Graph.settings.settings.value.toolPolicies.values.any { it == "ask" }
         }
