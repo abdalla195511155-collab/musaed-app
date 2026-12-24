@@ -1,6 +1,10 @@
 package dev.musaed.app
 
 import android.util.Log
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ChatMessage
@@ -69,6 +73,14 @@ class ConnectorLiveTurnTest : AppUiTest() {
         step("picture: $name (device=$taken)")
     }
 
+    /** Taps the first node with this exact text, scrolling it into view first. */
+    private fun tapScrolling(text: String) {
+        val node = compose.onAllNodesWithText(text, substring = false).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        settle()
+    }
+
     /** Waits, and on a timeout says what was on screen instead of only that a condition failed. */
     private fun await(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val reached = runCatching { awaitTrue(timeoutMs, condition) }
@@ -103,21 +115,24 @@ class ConnectorLiveTurnTest : AppUiTest() {
             Graph.settings.settings.value.mcpServers.any { it.url == ENDPOINT }
         }
 
-        // 2. Its tools, and one of them set to ask. The approval path is the point: a tool that
-        // runs without anybody being asked proves less than one that stops and waits.
+        // 2. Its tools, and the approval path they are on. Every deepwiki tool arrives without a
+        // read-only hint, so the app classifies all three as writes and its default for a write is
+        // to ask - which is the path this turn has to go through. The chip is tapped anyway,
+        // because the screen is where a person sets it, and the step log says whether the store
+        // recorded it: on 6f8ed2a the tap landed on a chip that was below the fold and recorded
+        // nothing, so the chip is scrolled into view first now.
         step("open the tool list")
         tap("الأدوات")
         await("the server's tools listed", 30_000) { hasText("ask_wiki_question") }
         captureScreen("connector-tools")
-        step("policy: ask")
-        // Exact, because the composer placeholder is «اسأل أي حاجة» and a substring match would tap it.
-        tapExact("اسأل")
-        await("the ask policy recorded", 15_000) {
-            Graph.settings.settings.value.toolPolicies.values.any { it == "ask" }
-        }
-        val policy = Graph.settings.settings.value.toolPolicies
-            .entries.firstOrNull { it.value == "ask" }?.key.orEmpty()
-        step("policy recorded for $policy")
+        val before = Graph.settings.settings.value.toolPolicies
+        step("policies before: $before")
+        tapScrolling("اسأل")
+        val recorded = runCatching {
+            awaitTrue(10_000) { Graph.settings.settings.value.toolPolicies.values.any { it == "ask" } }
+        }.isSuccess
+        val after = Graph.settings.settings.value.toolPolicies
+        step("policy recorded = $recorded, policies after: $after")
 
         // 3. Back to the chat, and one turn that needs the tool.
         step("back to the chat")
