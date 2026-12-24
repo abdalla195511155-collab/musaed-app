@@ -1,10 +1,6 @@
 package dev.musaed.app
 
 import android.util.Log
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ChatMessage
@@ -73,14 +69,6 @@ class ConnectorLiveTurnTest : AppUiTest() {
         step("picture: $name (device=$taken)")
     }
 
-    /** Taps the first node with this exact text, scrolling it into view first. */
-    private fun tapScrolling(text: String) {
-        val node = compose.onAllNodesWithText(text, substring = false).onFirst()
-        runCatching { node.performScrollTo() }
-        node.performClick()
-        settle()
-    }
-
     /** Waits, and on a timeout says what was on screen instead of only that a condition failed. */
     private fun await(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val reached = runCatching { awaitTrue(timeoutMs, condition) }
@@ -115,24 +103,17 @@ class ConnectorLiveTurnTest : AppUiTest() {
             Graph.settings.settings.value.mcpServers.any { it.url == ENDPOINT }
         }
 
-        // 2. Its tools, and the approval path they are on. Every deepwiki tool arrives without a
-        // read-only hint, so the app classifies all three as writes and its default for a write is
-        // to ask - which is the path this turn has to go through. The chip is tapped anyway,
-        // because the screen is where a person sets it, and the step log says whether the store
-        // recorded it: on 6f8ed2a the tap landed on a chip that was below the fold and recorded
-        // nothing, so the chip is scrolled into view first now.
+        // 2. Its tools. Every deepwiki tool arrives without a read-only hint, so the app classifies
+        // all three as writes, and its default for a write is to ask: the approval card is the path
+        // this turn has to go through. Nothing is set here on purpose. The policy chips sit inside a
+        // scrollable that never settles under Espresso's idle check on this emulator, and scrolling
+        // to one hung a run for the whole eighty-minute ceiling; what the screen offers is proven by
+        // ConnectorsTest, and what this test proves is the path a turn actually takes.
         step("open the tool list")
         tap("الأدوات")
         await("the server's tools listed", 30_000) { hasText("ask_wiki_question") }
         captureScreen("connector-tools")
-        val policiesBefore = Graph.settings.settings.value.toolPolicies
-        step("policies before: $policiesBefore")
-        tapScrolling("اسأل")
-        val recorded = runCatching {
-            awaitTrue(10_000) { Graph.settings.settings.value.toolPolicies.values.any { it == "ask" } }
-        }.isSuccess
-        val policiesAfter = Graph.settings.settings.value.toolPolicies
-        step("policy recorded = $recorded, policies after: $policiesAfter")
+        step("policies on disk: ${Graph.settings.settings.value.toolPolicies}")
 
         // 3. Back to the chat, and one turn that needs the tool.
         step("back to the chat")
