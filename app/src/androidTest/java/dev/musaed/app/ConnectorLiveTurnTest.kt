@@ -191,7 +191,11 @@ class ConnectorLiveTurnTest : AppUiTest() {
         await("the turn to finish", 240_000) {
             val status = Graph.chat.status.value
             (status is ChatStatus.Idle || status is ChatStatus.Failed) &&
-                Graph.chat.messages.value.drop(before).none { it.streaming }
+                Graph.chat.messages.value.drop(before).none { it.streaming } &&
+                // And the button a person reads: it is «إيقاف» while the turn runs and «إرسال»
+                // when it is over. The state said Idle on e1dfe1d while the screen still showed
+                // the stop button, so the screen is part of the condition, not decoration.
+                hasDesc("إرسال") && !hasDesc("إيقاف")
         }
         val answer = Graph.chat.messages.value.drop(before)
             .lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content.orEmpty()

@@ -439,7 +439,7 @@ jobs:
             echo "no emulator attached: its log lines are already in the step above"
             exit 0
           fi
-          timeout 120 adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V | tail -300
+          timeout 120 adb logcat -d -v time -s MusaedShots:V MusaedUi:V MusaedScan:V MusaedConnector:V | tail -300
 
       # Nothing is uploaded as an artifact here on purpose. The artifact store filled up and a run
       # that had proved everything died at its upload step; logs carry what we need, so the workbook
