@@ -128,7 +128,25 @@ class ConnectorLiveTurnTest : AppUiTest() {
             "لازم تستخدم كونكتور deepwiki: نادي أداة ask_wiki_question على الريبو " +
                 "JetBrains/kotlinx.coroutines واسألها عن إيه، وبعدين لخّص اللي رجع في سطرين."
         )
+
+        // The tap on send is the one gesture in this test that fails silently: a tap delivered
+        // while the composer is still settling is swallowed, and the run then waits three minutes
+        // for a card from a turn that never started - which is exactly how 9dd2d69 ended, with the
+        // prompt typed in the field and the chat still empty. So the message appearing is what says
+        // the send landed, and a second tap is the retry.
+        await("the send button", 15_000) { hasDesc("إرسال") }
         tapDesc("إرسال")
+        val sent = runCatching {
+            awaitTrue(20_000) { Graph.chat.messages.value.any { it.role == ChatMessage.Role.USER } }
+        }.isSuccess
+        if (!sent) {
+            step("the first send did not take, tapping again")
+            tapDesc("إرسال")
+        }
+        await("the message sent", 30_000) {
+            Graph.chat.messages.value.any { it.role == ChatMessage.Role.USER }
+        }
+        step("message sent")
 
         // 4. The model asks for the tool, the app stops and asks the person, and the call runs only
         // after the answer. That card is what makes this a turn and not a shortcut.
