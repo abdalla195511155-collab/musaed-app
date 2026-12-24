@@ -1,6 +1,7 @@
 package dev.musaed.app
 
 import android.util.Log
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.musaed.app.data.ChatMessage
@@ -120,7 +121,7 @@ class ConnectorLiveTurnTest : AppUiTest() {
 
         // 3. Back to the chat, and one turn that needs the tool.
         step("back to the chat")
-        device.pressBack()
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         await("the chat is in front", 30_000) { hasText("إيه اللي في دماغك") || hasText("اسأل أي حاجة") }
 
         Graph.audit.clear()
